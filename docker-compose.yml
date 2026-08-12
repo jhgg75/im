@@ -1,0 +1,38 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: imapp-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      DatabaseProvider: SQLite
+      ConnectionStrings__DefaultConnection: Data Source=/app/data/IMDatabase.db
+      Jwt__Key: change-this-secret-key-to-at-least-32-characters
+      Jwt__Issuer: IMApp
+      Jwt__Audience: IMAppClient
+      Jwt__ExpireHours: 168
+    volumes:
+      - imapp-data:/app/data
+      - imapp-uploads:/app/wwwroot/uploads
+      - imapp-logs:/app/logs
+    ports:
+      - "58034:8080"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: imapp-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  imapp-data:
+  imapp-uploads:
+  imapp-logs:

@@ -1,0 +1,26 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+
+COPY IMApp.sln ./
+COPY src/IMApp.Domain/IMApp.Domain.csproj src/IMApp.Domain/
+COPY src/IMApp.Application/IMApp.Application.csproj src/IMApp.Application/
+COPY src/IMApp.Infrastructure/IMApp.Infrastructure.csproj src/IMApp.Infrastructure/
+COPY src/IMApp.API/IMApp.API.csproj src/IMApp.API/
+RUN dotnet restore src/IMApp.API/IMApp.API.csproj
+
+COPY src ./src
+RUN dotnet publish src/IMApp.API/IMApp.API.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+
+ENV ASPNETCORE_URLS=http://+:8080
+ENV ASPNETCORE_ENVIRONMENT=Production
+ENV DatabaseProvider=SQLite
+ENV ConnectionStrings__DefaultConnection="Data Source=/app/data/IMDatabase.db"
+
+COPY --from=build /app/publish .
+RUN mkdir -p /app/data /app/logs /app/wwwroot/uploads/avatars
+
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "IMApp.API.dll"]

@@ -1,0 +1,16 @@
+using IMApp.Application.DTOs.Requests;
+using IMApp.Application.DTOs.Responses;
+
+namespace IMApp.Application.Services;
+
+/// <summary>
+/// 认证服务接口
+/// </summary>
+public interface IAuthService
+{
+    Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default);
+    Task<LoginResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
+    Task<RefreshTokenResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default);
+    Task<OperationResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<OperationResult> LogoutAsync(Guid userId, CancellationToken cancellationToken = default);
+}

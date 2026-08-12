@@ -1,0 +1,15 @@
+.git
+.vs
+.agents
+.codex
+.buildcheck
+.dbg
+**/bin
+**/obj
+IMApp.Client/node_modules
+IMApp.Client/dist
+src/IMApp.API/IMDatabase.db
+src/IMApp.API/logs
+src/IMApp.API/wwwroot/uploads
+*.user
+*.suo

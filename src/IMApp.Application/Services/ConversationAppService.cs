@@ -1,0 +1,533 @@
+using System.Text.Json;
+using IMApp.Application.Common.Interfaces;
+using IMApp.Application.DTOs.Requests;
+using IMApp.Application.DTOs.Responses;
+using IMApp.Domain.Common.Interfaces;
+using IMApp.Domain.Entities;
+using IMApp.Domain.Enums;
+using IMApp.Domain.Repositories;
+
+namespace IMApp.Application.Services;
+
+public class ConversationAppService : IConversationService
+{
+    private readonly IConversationRepository _conversationRepository;
+    private readonly IContactRepository _contactRepository;
+    private readonly IMessageRepository _messageRepository;
+    private readonly IUserRepository _userRepository;
+    private readonly IUserConversationSummaryRepository _summaryRepository;
+    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public ConversationAppService(
+        IConversationRepository conversationRepository,
+        IContactRepository contactRepository,
+        IMessageRepository messageRepository,
+        IUserRepository userRepository,
+        IUserConversationSummaryRepository summaryRepository,
+        IRealtimeNotifier realtimeNotifier,
+        IUnitOfWork unitOfWork)
+    {
+        _conversationRepository = conversationRepository;
+        _contactRepository = contactRepository;
+        _messageRepository = messageRepository;
+        _userRepository = userRepository;
+        _summaryRepository = summaryRepository;
+        _realtimeNotifier = realtimeNotifier;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<ConversationResponse> CreatePrivateAsync(Guid currentUserId, CreatePrivateConversationRequest request, CancellationToken cancellationToken = default)
+    {
+        var currentUser = await _userRepository.GetByIdAsync(currentUserId, cancellationToken)
+            ?? throw new InvalidOperationException("当前用户不存在");
+        var targetUser = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken)
+            ?? throw new InvalidOperationException("目标用户不存在");
+
+        var existing = await _conversationRepository.GetPrivateConversationAsync(currentUserId, request.TargetUserId, cancellationToken);
+        if (existing != null)
+        {
+            var existingWithMembers = await _conversationRepository.GetWithMembersAsync(existing.Id, cancellationToken) ?? existing;
+            return MapConversation(existingWithMembers);
+        }
+
+        var conversation = Conversation.CreatePrivate(currentUserId, request.TargetUserId);
+        await _conversationRepository.AddAsync(conversation, cancellationToken);
+
+        await _summaryRepository.AddAsync(UserConversationSummary.Create(
+            currentUserId, conversation.Id, targetUser.Nickname ?? targetUser.Username, targetUser.Avatar, ConversationType.Private), cancellationToken);
+        await _summaryRepository.AddAsync(UserConversationSummary.Create(
+            request.TargetUserId, conversation.Id, currentUser.Nickname ?? currentUser.Username, currentUser.Avatar, ConversationType.Private), cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return MapConversation(conversation);
+    }
+
+    public async Task<ConversationResponse> CreateGroupAsync(Guid currentUserId, CreateGroupConversationRequest request, CancellationToken cancellationToken = default)
+    {
+        var conversation = Conversation.CreateGroup(request.Title, currentUserId, request.Avatar, request.MaxMembers);
+
+        foreach (var memberId in request.InitialMembers?.Distinct().Where(x => x != currentUserId) ?? [])
+        {
+            conversation.AddMember(memberId);
+        }
+
+        await _conversationRepository.AddAsync(conversation, cancellationToken);
+
+        foreach (var member in conversation.Members)
+        {
+            await _summaryRepository.AddAsync(UserConversationSummary.Create(
+                member.UserId, conversation.Id, conversation.Title, conversation.Avatar, ConversationType.Group), cancellationToken);
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return MapConversation(conversation);
+    }
+
+    public async Task<ConversationResponse?> GetByIdAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken);
+        return conversation == null ? null : MapConversation(conversation);
+    }
+
+    public async Task<ConversationDetailResponse> GetDetailAsync(Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+
+        var response = new ConversationDetailResponse
+        {
+            Id = conversation.Id,
+            Title = conversation.Title,
+            Avatar = conversation.Avatar,
+            Type = (int)conversation.Type,
+            CreatorId = conversation.CreatorId,
+            MaxMembers = conversation.MaxMembers,
+            IsArchived = conversation.IsArchived,
+            CreatedAt = conversation.CreatedAt,
+            Members = conversation.Members
+                .Where(x => !x.IsDeleted)
+                .Select(MapMember)
+                .ToList(),
+            MemberCount = conversation.Members.Count(x => !x.IsDeleted),
+            IsCurrentUserMember = conversation.Members.Any(x => x.UserId == currentUserId && !x.IsDeleted),
+            CurrentUserRole = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)?.Role.ToString()
+        };
+
+        return response;
+    }
+
+    public async Task<List<ConversationListItemResponse>> GetUserConversationsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var summaries = await _summaryRepository.GetByUserIdOrderedAsync(userId, cancellationToken);
+        var activeConversationIds = (await _conversationRepository.GetByUserIdAsync(userId, cancellationToken))
+            .Select(x => x.Id)
+            .ToHashSet();
+        summaries = summaries.Where(x => activeConversationIds.Contains(x.ConversationId)).ToList();
+        var senderIds = summaries.Where(x => x.LastMessageSenderId.HasValue).Select(x => x.LastMessageSenderId!.Value).Distinct();
+        var senders = (await _userRepository.GetByIdsAsync(senderIds, cancellationToken)).ToDictionary(x => x.Id, x => x);
+
+        var conversations = new Dictionary<Guid, Conversation>();
+        foreach (var summary in summaries.Where(x => x.ConversationType == ConversationType.Private))
+        {
+            var conversation = await _conversationRepository.GetWithMembersAsync(summary.ConversationId, cancellationToken);
+            if (conversation != null)
+            {
+                conversations[summary.ConversationId] = conversation;
+            }
+        }
+
+        var privateContacts = new Dictionary<Guid, Contact>();
+        foreach (var conversation in conversations.Values)
+        {
+            var otherUserId = conversation.Members.FirstOrDefault(member => member.UserId != userId && !member.IsDeleted)?.UserId;
+            if (!otherUserId.HasValue || privateContacts.ContainsKey(otherUserId.Value))
+            {
+                continue;
+            }
+
+            var contact = await _contactRepository.GetByUserAndContactIdAsync(userId, otherUserId.Value, cancellationToken);
+            if (contact != null)
+            {
+                privateContacts[otherUserId.Value] = contact;
+            }
+        }
+
+        var unreadMentionConversationIds = new HashSet<Guid>();
+        foreach (var summary in summaries.Where(x => x.ConversationType == ConversationType.Group && x.UnreadCount > 0))
+        {
+            var unreadMessages = await _messageRepository.GetUnreadByUserAsync(userId, summary.ConversationId, cancellationToken);
+            if (unreadMessages.Any(message => IsMentioned(message.ExtraData, userId)))
+            {
+                unreadMentionConversationIds.Add(summary.ConversationId);
+            }
+        }
+
+        return summaries.Select(x =>
+        {
+            var otherUser = conversations.TryGetValue(x.ConversationId, out var conversation)
+                ? conversation.Members.FirstOrDefault(member => member.UserId != userId && !member.IsDeleted)?.User
+                : null;
+            var contactAlias = otherUser != null && privateContacts.TryGetValue(otherUser.Id, out var contact)
+                ? contact.Alias
+                : null;
+
+            return new ConversationListItemResponse
+            {
+                Id = x.ConversationId,
+                Title = contactAlias ?? otherUser?.Nickname ?? otherUser?.Username ?? x.ConversationTitle,
+                Avatar = x.ConversationType == ConversationType.Private ? otherUser?.Avatar : x.ConversationAvatar,
+                Type = (int)x.ConversationType,
+                LastMessageId = x.LastMessageId,
+                LastMessageContent = x.LastMessageContent,
+                LastMessageType = x.LastMessageType.HasValue ? (int)x.LastMessageType.Value : null,
+                LastMessageSenderName = x.LastMessageSenderId.HasValue && senders.TryGetValue(x.LastMessageSenderId.Value, out var sender)
+                    ? sender.Nickname ?? sender.Username
+                    : null,
+                LastMessageTime = x.LastMessageTime,
+                UnreadCount = x.UnreadCount,
+                HasUnreadMention = unreadMentionConversationIds.Contains(x.ConversationId),
+                IsMuted = x.IsMuted,
+                IsPinned = x.IsPinned,
+                OtherUserId = otherUser?.Id,
+                OtherUserStatus = otherUser?.Status.ToString()
+            };
+        }).ToList();
+    }
+
+    public async Task<ConversationResponse> UpdateAsync(Guid currentUserId, Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+
+        conversation.UpdateInfo(request.Title, request.Avatar);
+
+        foreach (var member in conversation.Members.Where(x => !x.IsDeleted))
+        {
+            var summary = await _summaryRepository.GetByUserAndConversationAsync(member.UserId, conversationId, cancellationToken);
+            summary?.UpdateConversationInfo(conversation.Title, conversation.Avatar);
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return MapConversation(conversation);
+    }
+
+    public async Task<OperationResult> DeleteAsync(Guid currentUserId, Guid conversationId, bool dissolveGroup = false, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken);
+        if (conversation == null)
+        {
+            return OperationResult.ErrorResult("会话不存在");
+        }
+
+        if (!conversation.Members.Any(x => x.UserId == currentUserId && !x.IsDeleted))
+        {
+            return OperationResult.ErrorResult("你不在当前会话中");
+        }
+
+        if (dissolveGroup)
+        {
+            if (conversation.Type != ConversationType.Group)
+            {
+                return OperationResult.ErrorResult("只有群聊可以解散");
+            }
+
+            if (conversation.CreatorId != currentUserId)
+            {
+                return OperationResult.ErrorResult("只有群主可以解散群聊");
+            }
+
+            conversation.SoftDelete();
+
+            var summaries = await _summaryRepository.GetByConversationIdAsync(conversationId, cancellationToken);
+            foreach (var summary in summaries)
+            {
+                summary.Hide();
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return OperationResult.SuccessResult("群聊已解散");
+        }
+
+        var currentSummary = await _summaryRepository.GetByUserAndConversationAsync(currentUserId, conversationId, cancellationToken);
+        if (currentSummary != null)
+        {
+            currentSummary.Hide();
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("聊天已删除");
+    }
+
+    public async Task<OperationResult> AddMemberAsync(Guid currentUserId, Guid conversationId, AddMemberRequest request, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+
+        if (conversation.Type != ConversationType.Group)
+        {
+            return OperationResult.ErrorResult("只有群聊可以添加成员");
+        }
+
+        var operatorMember = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted);
+        if (operatorMember == null)
+        {
+            return OperationResult.ErrorResult("当前用户不在会话中");
+        }
+
+        if (operatorMember.Role != MemberRole.Owner)
+        {
+            return OperationResult.ErrorResult("只有群主可以添加成员");
+        }
+
+        var targetUser = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
+        if (targetUser == null)
+        {
+            return OperationResult.ErrorResult("目标用户不存在");
+        }
+
+        if (conversation.Members.Any(x => x.UserId == request.UserId && !x.IsDeleted))
+        {
+            return OperationResult.SuccessResult("用户已在群聊中");
+        }
+
+        if (conversation.Members.Count >= conversation.MaxMembers)
+        {
+            return OperationResult.ErrorResult("群聊成员数已达上限");
+        }
+
+        var role = Enum.TryParse<MemberRole>(request.Role, true, out var parsedRole) ? parsedRole : MemberRole.Member;
+        var now = DateTime.UtcNow;
+        await _conversationRepository.UpsertMemberAsync(
+            conversationId,
+            request.UserId,
+            role,
+            currentUserId,
+            conversation.LastMessageSequence,
+            conversation.LastMessageId,
+            now,
+            cancellationToken);
+
+        await _summaryRepository.UpsertVisibleAsync(
+            request.UserId,
+            conversationId,
+            conversation.Title,
+            conversation.Avatar,
+            conversation.Type,
+            conversation.LastMessageSequence,
+            conversation.LastMessageId,
+            now,
+            cancellationToken);
+
+        await _conversationRepository.RefreshActiveMemberCountAsync(conversationId, now, cancellationToken);
+        await _realtimeNotifier.SendToUsersAsync(
+            conversation.Members
+                .Where(x => !x.IsDeleted)
+                .Select(x => x.UserId)
+                .Append(request.UserId)
+                .Distinct()
+                .Select(x => x.ToString()),
+            "ConversationChanged",
+            new
+            {
+                conversationId,
+                type = "MemberAdded",
+                userId = request.UserId
+            },
+            cancellationToken);
+        return OperationResult.SuccessResult("成员已添加");
+    }
+
+    public async Task<OperationResult> RemoveMemberAsync(Guid currentUserId, Guid conversationId, RemoveMemberRequest request, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+
+        if (conversation.Type != ConversationType.Group)
+        {
+            return OperationResult.ErrorResult("只有群聊可以移除成员");
+        }
+
+        conversation.RemoveMember(request.UserId, currentUserId);
+        var summary = await _summaryRepository.GetByUserAndConversationAsync(request.UserId, conversationId, cancellationToken);
+        if (summary != null)
+        {
+            summary.Hide();
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("成员已移除");
+    }
+
+    public async Task<OperationResult> ChangeMemberRoleAsync(Guid currentUserId, Guid conversationId, ChangeMemberRoleRequest request, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+
+        if (!Enum.TryParse<MemberRole>(request.NewRole, true, out var role))
+        {
+            return OperationResult.ErrorResult("角色无效");
+        }
+
+        conversation.ChangeMemberRole(request.UserId, role, currentUserId);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("成员角色已更新");
+    }
+
+    public async Task<OperationResult> UpdateGroupNicknameAsync(Guid currentUserId, Guid conversationId, UpdateGroupNicknameRequest request, CancellationToken cancellationToken = default)
+    {
+        var member = await _conversationRepository.GetMemberAsync(conversationId, currentUserId, cancellationToken);
+        if (member == null)
+        {
+            return OperationResult.ErrorResult("当前用户不在会话中");
+        }
+
+        member.SetNicknameInGroup(request.Nickname);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("群昵称已更新");
+    }
+
+    public async Task<OperationResult> LeaveConversationAsync(Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+
+        if (conversation.Type != ConversationType.Group)
+        {
+            return OperationResult.ErrorResult("私聊无需退出");
+        }
+
+        conversation.Leave(currentUserId);
+        var summary = await _summaryRepository.GetByUserAndConversationAsync(currentUserId, conversationId, cancellationToken);
+        if (summary != null)
+        {
+            summary.Hide();
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("已退出会话");
+    }
+
+    public async Task<OperationResult> SetMuteAsync(Guid userId, Guid conversationId, SetMuteRequest request, CancellationToken cancellationToken = default)
+    {
+        var member = await _conversationRepository.GetMemberAsync(conversationId, userId, cancellationToken);
+        if (member == null)
+        {
+            return OperationResult.ErrorResult("会话成员不存在");
+        }
+
+        member.SetMuteStatus(request.IsMuted);
+        var summary = await _summaryRepository.GetByUserAndConversationAsync(userId, conversationId, cancellationToken);
+        summary?.SetMuteStatus(request.IsMuted);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("静音状态已更新");
+    }
+
+    public async Task<OperationResult> SetPinAsync(Guid userId, Guid conversationId, SetPinRequest request, CancellationToken cancellationToken = default)
+    {
+        var member = await _conversationRepository.GetMemberAsync(conversationId, userId, cancellationToken);
+        if (member == null)
+        {
+            return OperationResult.ErrorResult("会话成员不存在");
+        }
+
+        member.SetPinStatus(request.IsPinned);
+        var summary = await _summaryRepository.GetByUserAndConversationAsync(userId, conversationId, cancellationToken);
+        summary?.SetPinStatus(request.IsPinned);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("置顶状态已更新");
+    }
+
+    public async Task<OperationResult> ArchiveConversationAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetByIdAsync(conversationId, cancellationToken);
+        if (conversation == null)
+        {
+            return OperationResult.ErrorResult("会话不存在");
+        }
+
+        conversation.Archive();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("会话已归档");
+    }
+
+    public async Task<OperationResult> UnarchiveConversationAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetByIdAsync(conversationId, cancellationToken);
+        if (conversation == null)
+        {
+            return OperationResult.ErrorResult("会话不存在");
+        }
+
+        conversation.Unarchive();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return OperationResult.SuccessResult("会话已取消归档");
+    }
+
+    private static ConversationResponse MapConversation(Conversation conversation)
+    {
+        return new ConversationResponse
+        {
+            Id = conversation.Id,
+            Title = conversation.Title,
+            Avatar = conversation.Avatar,
+            Type = (int)conversation.Type,
+            CreatorId = conversation.CreatorId,
+            MaxMembers = conversation.MaxMembers,
+            IsArchived = conversation.IsArchived,
+            CreatedAt = conversation.CreatedAt,
+            Members = conversation.Members
+                .Where(x => !x.IsDeleted)
+                .Select(MapMember)
+                .ToList()
+        };
+    }
+
+    private static ConversationMemberResponse MapMember(ConversationMember member)
+    {
+        return new ConversationMemberResponse
+        {
+            Id = member.Id,
+            UserId = member.UserId,
+            Username = member.User?.Username ?? string.Empty,
+            Nickname = member.User?.Nickname,
+            Avatar = member.User?.Avatar,
+            Role = (int)member.Role,
+            NicknameInGroup = member.NicknameInGroup,
+            JoinedAt = member.CreatedAt
+        };
+    }
+
+    private static bool IsMentioned(string? extraData, Guid userId)
+    {
+        if (string.IsNullOrWhiteSpace(extraData))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(extraData);
+            if (!document.RootElement.TryGetProperty("mentions", out var mentions) || mentions.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            var userIdText = userId.ToString();
+            foreach (var mention in mentions.EnumerateArray())
+            {
+                if (mention.TryGetProperty("userId", out var mentionedUserId) &&
+                    string.Equals(mentionedUserId.GetString(), userIdText, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+}
