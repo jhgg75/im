@@ -1,4 +1,4 @@
-export function syncTabBarBadges({ unreadCount = 0, pendingFriendCount = 0 } = {}) {
+export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotificationCount } = {}) {
     const updateBadge = (index, count) => {
         const action = count > 0 ? uni.setTabBarBadge : uni.removeTabBarBadge;
         const options = count > 0
@@ -28,8 +28,16 @@ export function syncTabBarBadges({ unreadCount = 0, pendingFriendCount = 0 } = {
         });
     };
 
-    return Promise.all([
-        updateBadge(0, unreadCount),
-        updateBadge(1, pendingFriendCount)
-    ]);
+    const tasks = [];
+    if (typeof unreadCount === 'number') {
+        tasks.push(updateBadge(0, unreadCount));
+    }
+    if (typeof pendingFriendCount === 'number') {
+        tasks.push(updateBadge(1, pendingFriendCount));
+    }
+    if (typeof momentNotificationCount === 'number') {
+        tasks.push(updateBadge(2, momentNotificationCount));
+    }
+
+    return Promise.all(tasks);
 }

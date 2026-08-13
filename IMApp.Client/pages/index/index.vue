@@ -86,7 +86,7 @@
 
 <script>
 import signalr from '@/utils/signalr.js';
-import { conversationApi, friendRequestApi } from '@/utils/api.js';
+import { conversationApi, friendRequestApi, momentApi } from '@/utils/api.js';
 import { getToken, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
@@ -410,11 +410,15 @@ export default {
 
         async syncBadges() {
             try {
-                const stats = await friendRequestApi.getStats();
+                const [stats, momentStats] = await Promise.all([
+                    friendRequestApi.getStats(),
+                    momentApi.getStats()
+                ]);
                 const totalUnread = this.conversations.reduce((sum, item) => sum + (item.unreadCount || 0), 0);
                 syncTabBarBadges({
                     unreadCount: totalUnread,
-                    pendingFriendCount: stats?.pendingReceivedCount || 0
+                    pendingFriendCount: stats?.pendingReceivedCount || 0,
+                    momentNotificationCount: momentStats?.unreadNotificationCount || 0
                 });
             } catch (error) {
                 console.error('同步 tabbar 徽标失败', error);

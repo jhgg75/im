@@ -51,11 +51,25 @@
             }
         },
         {
+            "path": "pages/discover/discover",
+            "style": {
+                "navigationStyle": "custom",
+                "navigationBarTitleText": "发现"
+            }
+        },
+        {
             "path": "pages/moments/moments",
             "style": {
                 "navigationStyle": "custom",
                 "navigationBarTitleText": "朋友圈",
                 "disableScroll": true
+            }
+        },
+        {
+            "path": "pages/moments/compose",
+            "style": {
+                "navigationStyle": "custom",
+                "navigationBarTitleText": "发表"
             }
         },
         {
@@ -110,6 +124,12 @@
                 "text": "通讯录",
                 "iconPath": "static/tabbar/contacts.svg",
                 "selectedIconPath": "static/tabbar/contacts-active.svg"
+            },
+            {
+                "pagePath": "pages/discover/discover",
+                "text": "发现",
+                "iconPath": "static/tabbar/discover.svg",
+                "selectedIconPath": "static/tabbar/discover-active.svg"
             },
             {
                 "pagePath": "pages/profile/profile",

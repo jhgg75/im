@@ -46,22 +46,6 @@
                     </view>
                 </view>
 
-                <view class="action-row" @click="openMomentsPage">
-                    <view class="action-icon action-icon-moments">
-                        <text class="moments-dot moments-dot-a"></text>
-                        <text class="moments-dot moments-dot-b"></text>
-                        <text class="moments-dot moments-dot-c"></text>
-                    </view>
-                    <view class="action-main">
-                        <text class="action-title">朋友圈</text>
-                        <text class="action-sub">查看好友动态、点赞与评论</text>
-                    </view>
-                    <view class="action-tail">
-                        <text v-if="momentUnreadCount > 0" class="row-badge">{{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}</text>
-                        <text class="arrow">进入</text>
-                    </view>
-                </view>
-
                 <view class="action-row" @click="openCreateGroupSheet">
                     <view class="action-icon action-icon-green">
                         <text class="action-icon-text">+</text>
@@ -355,7 +339,7 @@
 </template>
 
 <script>
-import { contactApi, conversationApi, friendRequestApi, momentApi, userApi } from '@/utils/api.js';
+import { contactApi, conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { parseAppDate } from '@/utils/time.js';
@@ -374,7 +358,6 @@ export default {
             receivedRequests: [],
             sentRequests: [],
             pendingReceivedCount: 0,
-            momentUnreadCount: 0,
             loadingContacts: false,
             showRequestPanel: false,
             requestLoadingId: '',
@@ -488,14 +471,7 @@ export default {
         this.statusBarHeight = info.statusBarHeight || 24;
         this.currentUserId = getUserInfo()?.id || getUserInfo()?.userId || '';
         this.handleContactsRefresh = () => this.bootstrapPage();
-        this.handleMomentsRefresh = (payload = {}) => {
-            if (typeof payload.unreadNotificationCount === 'number') {
-                this.momentUnreadCount = payload.unreadNotificationCount;
-            }
-            this.loadMomentStats();
-        };
         uni.$on('contacts-refresh', this.handleContactsRefresh);
-        uni.$on('moments-notification-refresh', this.handleMomentsRefresh);
     },
     onShow() {
         this.bootstrapPage();
@@ -507,16 +483,12 @@ export default {
         if (this.handleContactsRefresh) {
             uni.$off('contacts-refresh', this.handleContactsRefresh);
         }
-        if (this.handleMomentsRefresh) {
-            uni.$off('moments-notification-refresh', this.handleMomentsRefresh);
-        }
     },
     methods: {
         async bootstrapPage() {
             await Promise.all([
                 this.loadContacts(),
-                this.loadFriendRequests(),
-                this.loadMomentStats()
+                this.loadFriendRequests()
             ]);
             await this.syncBadges();
             this.consumeAction();
@@ -562,15 +534,6 @@ export default {
             }
         },
 
-        async loadMomentStats() {
-            try {
-                const stats = await momentApi.getStats();
-                this.momentUnreadCount = stats?.unreadNotificationCount || 0;
-            } catch (error) {
-                console.error('加载朋友圈提醒失败', error);
-            }
-        },
-
         async syncBadges() {
             try {
                 const [conversations, stats] = await Promise.all([
@@ -596,12 +559,6 @@ export default {
         openMyGroupsPage() {
             uni.navigateTo({
                 url: '/pages/group/list/list'
-            });
-        },
-
-        openMomentsPage() {
-            uni.navigateTo({
-                url: '/pages/moments/moments'
             });
         },
 

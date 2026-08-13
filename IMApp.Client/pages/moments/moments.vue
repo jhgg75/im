@@ -1,11 +1,5 @@
 <template>
-    <view class="page-shell safe-bottom">
-        <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
-            <text class="nav-btn" @click="goBack">返回</text>
-            <text class="headline title">朋友圈</text>
-            <text class="nav-btn nav-placeholder">返回</text>
-        </view>
-
+    <view class="page-shell">
         <scroll-view
             class="moment-scroll"
             scroll-y
@@ -14,32 +8,29 @@
             @refresherrefresh="refreshTimeline"
             @scrolltolower="loadMore"
         >
-            <view class="composer">
-                <view class="avatar">
-                    <image v-if="currentUser.avatar" class="avatar-image" :src="currentUser.avatar" mode="aspectFill" />
-                    <text v-else>{{ getAvatarText(currentUser.nickname || currentUser.username) }}</text>
+            <view class="cover">
+                <view class="cover-shade"></view>
+                <view class="cover-nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+                    <text class="back-icon" @click="goBack">‹</text>
+                    <view class="camera-wrap" @click="openPublishSheet">
+                        <text v-if="unreadCount > 0" class="camera-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
+                        <text class="camera-icon"></text>
+                    </view>
                 </view>
-                <view class="composer-main">
-                    <textarea
-                        v-model.trim="draft"
-                        class="composer-input"
-                        maxlength="500"
-                        auto-height
-                        placeholder="这一刻的想法..."
-                    />
-                    <view class="composer-foot">
-                        <text class="composer-count">{{ draft.length }}/500</text>
-                        <button class="publish-btn" :disabled="publishing || !draft" @click="publishMoment">
-                            {{ publishing ? '发布中' : '发布' }}
-                        </button>
+                <view class="profile-card">
+                    <text class="profile-name">{{ currentUser.nickname || currentUser.username || '我' }}</text>
+                    <view class="profile-avatar">
+                        <image v-if="currentUser.avatar" class="avatar-image" :src="currentUser.avatar" mode="aspectFill" />
+                        <text v-else>{{ getAvatarText(currentUser.nickname || currentUser.username) }}</text>
                     </view>
                 </view>
             </view>
 
-            <view v-if="unreadCount > 0" class="notice-bar" @click="openNotifications">
-                <view class="notice-dot">{{ unreadCount > 99 ? '99+' : unreadCount }}</view>
-                <text class="notice-text">有新的点赞或评论</text>
-                <text class="notice-arrow">查看</text>
+            <view v-if="unreadCount > 0" class="notice-card" @click="openNotifications">
+                <view class="notice-avatar">
+                    <text>{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
+                </view>
+                <text class="notice-text">新的朋友圈互动</text>
             </view>
 
             <view v-if="showNotifications" class="notification-panel">
@@ -50,10 +41,7 @@
                         <text v-else>{{ getAvatarText(item.actorNickname || item.actorUsername) }}</text>
                     </view>
                     <view class="notification-main">
-                        <text class="notification-text">
-                            <text class="notification-name">{{ item.actorNickname || item.actorUsername }}</text>
-                            {{ item.typeText }}
-                        </text>
+                        <text class="notification-title">{{ item.actorNickname || item.actorUsername }} {{ item.typeText }}</text>
                         <text class="notification-preview">{{ item.commentContent || item.momentPreview }}</text>
                     </view>
                     <text v-if="!item.isRead" class="unread-dot"></text>
@@ -61,44 +49,44 @@
             </view>
 
             <view v-if="loading && !moments.length" class="empty-state">正在加载朋友圈...</view>
-            <view v-else-if="!moments.length" class="empty-state">暂无动态，发布第一条朋友圈吧</view>
+            <view v-else-if="!moments.length" class="empty-state">暂无动态，点右上角相机发表第一条。</view>
 
-            <view v-for="item in moments" :key="item.id" class="moment-card">
+            <view v-for="item in moments" :key="item.id" class="moment-row">
                 <view class="avatar moment-avatar">
                     <image v-if="item.avatar" class="avatar-image" :src="item.avatar" mode="aspectFill" />
                     <text v-else>{{ getAvatarText(item.nickname || item.username) }}</text>
                 </view>
                 <view class="moment-main">
-                    <view class="moment-head">
-                        <text class="headline moment-name">{{ item.nickname || item.username }}</text>
-                        <text class="moment-time">{{ formatTime(item.createdAt) }}</text>
-                    </view>
-                    <text class="moment-content">{{ item.content }}</text>
+                    <text class="moment-name">{{ item.nickname || item.username }}</text>
+                    <text v-if="item.content" class="moment-content">{{ item.content }}</text>
 
-                    <view v-if="item.images && item.images.length" class="image-grid">
+                    <view v-if="item.images && item.images.length" class="image-grid" :class="`image-count-${Math.min(item.images.length, 3)}`">
                         <image v-for="image in item.images" :key="image" class="moment-image" :src="image" mode="aspectFill" />
                     </view>
 
-                    <view class="moment-actions">
-                        <button class="action-btn" :class="{ active: item.isLikedByMe }" @click="toggleLike(item)">
-                            <text class="heart">{{ item.isLikedByMe ? '♥' : '♡' }}</text>
-                            <text>{{ item.likeCount || 0 }}</text>
-                        </button>
-                        <button class="action-btn" @click="toggleCommentBox(item)">
-                            <text class="comment-icon"></text>
-                            <text>{{ item.commentCount || 0 }}</text>
-                        </button>
+                    <view class="moment-foot">
+                        <text class="moment-time">{{ formatTime(item.createdAt) }}</text>
+                        <button class="more-btn" @click="toggleActionMenu(item)">••</button>
                     </view>
 
-                    <view v-if="item.likes && item.likes.length" class="likes-line">
-                        <text class="likes-icon">♥</text>
-                        <text class="likes-text">{{ item.likes.map((like) => like.nickname || like.username).join('、') }}</text>
+                    <view v-if="activeActionMomentId === item.id" class="action-popover">
+                        <button class="popover-btn" :class="{ liked: item.isLikedByMe }" @click="toggleLike(item)">
+                            {{ item.isLikedByMe ? '取消' : '赞' }}
+                        </button>
+                        <view class="popover-divider"></view>
+                        <button class="popover-btn" @click="toggleCommentBox(item)">评论</button>
                     </view>
 
-                    <view v-if="item.comments && item.comments.length" class="comment-list">
-                        <view v-for="comment in item.comments" :key="comment.id" class="comment-row">
-                            <text class="comment-name">{{ comment.nickname || comment.username }}：</text>
-                            <text class="comment-content">{{ comment.content }}</text>
+                    <view v-if="(item.likes && item.likes.length) || (item.comments && item.comments.length)" class="social-box">
+                        <view v-if="item.likes && item.likes.length" class="likes-line">
+                            <text class="likes-icon">♥</text>
+                            <text class="likes-text">{{ item.likes.map((like) => like.nickname || like.username).join('、') }}</text>
+                        </view>
+                        <view v-if="item.comments && item.comments.length" class="comment-list">
+                            <view v-for="comment in item.comments" :key="comment.id" class="comment-row">
+                                <text class="comment-name">{{ comment.nickname || comment.username }}：</text>
+                                <text class="comment-content">{{ comment.content }}</text>
+                            </view>
                         </view>
                     </view>
 
@@ -111,9 +99,7 @@
                             placeholder="评论"
                             @confirm="sendComment(item)"
                         />
-                        <button class="comment-send" :disabled="commenting || !commentDraft" @click="sendComment(item)">
-                            发送
-                        </button>
+                        <button class="comment-send" :disabled="commenting || !commentDraft" @click="sendComment(item)">发送</button>
                     </view>
                 </view>
             </view>
@@ -130,6 +116,7 @@
 import signalr from '@/utils/signalr.js';
 import { momentApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
+import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { parseAppDate } from '@/utils/time.js';
 
 export default {
@@ -137,18 +124,17 @@ export default {
         return {
             statusBarHeight: 24,
             currentUser: {},
-            draft: '',
             moments: [],
             notifications: [],
             unreadCount: 0,
             showNotifications: false,
+            activeActionMomentId: '',
             page: 1,
             pageSize: 20,
             hasMore: true,
             loading: false,
             loadingMore: false,
             refreshing: false,
-            publishing: false,
             commentingMomentId: '',
             commentDraft: '',
             commenting: false
@@ -161,11 +147,16 @@ export default {
         this.handleMomentNotification = (payload = {}) => {
             if (typeof payload.unreadNotificationCount === 'number') {
                 this.unreadCount = payload.unreadNotificationCount;
+                syncTabBarBadges({
+                    momentNotificationCount: this.unreadCount
+                });
             }
             this.loadNotifications();
         };
         signalr.start().catch((error) => console.error('朋友圈实时连接失败', error));
         uni.$on('moments-notification-refresh', this.handleMomentNotification);
+        this.handleMomentsRefresh = () => this.refreshTimeline(false);
+        uni.$on('moments-refresh', this.handleMomentsRefresh);
     },
     onShow() {
         this.bootstrap();
@@ -173,6 +164,9 @@ export default {
     onUnload() {
         if (this.handleMomentNotification) {
             uni.$off('moments-notification-refresh', this.handleMomentNotification);
+        }
+        if (this.handleMomentsRefresh) {
+            uni.$off('moments-refresh', this.handleMomentsRefresh);
         }
     },
     methods: {
@@ -227,33 +221,26 @@ export default {
             }
         },
 
-        async publishMoment() {
-            if (!this.draft || this.publishing) {
-                return;
-            }
+        openPublishSheet() {
+            uni.showActionSheet({
+                itemList: ['拍摄', '从手机相册选择'],
+                success: ({ tapIndex }) => {
+                    uni.navigateTo({
+                        url: `/pages/moments/compose?source=${tapIndex === 0 ? 'camera' : 'album'}`
+                    });
+                }
+            });
+        },
 
-            this.publishing = true;
-
-            try {
-                const created = await momentApi.create({
-                    content: this.draft,
-                    images: []
-                });
-                this.moments = [created, ...this.moments];
-                this.draft = '';
-                showToast('已发布', 'success');
-            } catch (error) {
-                console.error('发布朋友圈失败', error);
-                showToast(error.message || '发布失败');
-            } finally {
-                this.publishing = false;
-            }
+        toggleActionMenu(item) {
+            this.activeActionMomentId = this.activeActionMomentId === item.id ? '' : item.id;
         },
 
         async toggleLike(item) {
             try {
                 const updated = await momentApi.toggleLike(item.id);
                 this.replaceMoment(updated);
+                this.activeActionMomentId = '';
             } catch (error) {
                 console.error('点赞朋友圈失败', error);
                 showToast(error.message || '操作失败');
@@ -261,6 +248,7 @@ export default {
         },
 
         toggleCommentBox(item) {
+            this.activeActionMomentId = '';
             if (this.commentingMomentId === item.id) {
                 this.commentingMomentId = '';
                 this.commentDraft = '';
@@ -298,6 +286,9 @@ export default {
             try {
                 const stats = await momentApi.getStats();
                 this.unreadCount = stats?.unreadNotificationCount || 0;
+                await syncTabBarBadges({
+                    momentNotificationCount: this.unreadCount
+                });
             } catch (error) {
                 console.error('加载朋友圈红点失败', error);
             }
@@ -321,6 +312,9 @@ export default {
                     uni.$emit('moments-notification-refresh', {
                         unreadNotificationCount: 0
                     });
+                    await syncTabBarBadges({
+                        momentNotificationCount: 0
+                    });
                     await this.loadNotifications();
                 } catch (error) {
                     console.error('朋友圈提醒已读失败', error);
@@ -339,7 +333,7 @@ export default {
             uni.navigateBack({
                 fail: () => {
                     uni.switchTab({
-                        url: '/pages/contacts/contacts'
+                        url: '/pages/discover/discover'
                     });
                 }
             });
@@ -365,7 +359,7 @@ export default {
                 return `${Math.floor(diff / 3600000)}小时前`;
             }
 
-            return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+            return `${date.getMonth() + 1}月${date.getDate()}日`;
         },
 
         getAvatarText(name) {
@@ -378,53 +372,154 @@ export default {
 <style lang="scss" scoped>
 .page-shell {
     min-height: 100vh;
-    background: #ededed;
+    background: #050505;
 }
 
-.top-bar {
-    height: 92rpx;
-    padding: 0 28rpx;
-    background: #ededed;
+.moment-scroll {
+    height: 100vh;
+    background: #050505;
+}
+
+.cover {
+    position: relative;
+    height: 650rpx;
+    background:
+        linear-gradient(180deg, rgba(6, 21, 32, 0.12), rgba(5, 5, 5, 0.22) 42%, #050505 100%),
+        linear-gradient(145deg, #13364a 0%, #1b2b32 40%, #0a0c10 78%),
+        radial-gradient(circle at 20% 70%, rgba(65, 125, 154, 0.7), transparent 34%);
+    overflow: visible;
+}
+
+.cover::after {
+    content: '';
+    position: absolute;
+    left: -20%;
+    right: -20%;
+    bottom: 120rpx;
+    height: 120rpx;
+    background: rgba(255, 255, 255, 0.08);
+    filter: blur(22rpx);
+    transform: rotate(-5deg);
+}
+
+.cover-shade {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+}
+
+.cover-nav {
+    position: relative;
+    z-index: 2;
+    height: 96rpx;
+    padding-left: 36rpx;
+    padding-right: 36rpx;
     display: flex;
     align-items: center;
     justify-content: space-between;
 }
 
-.title {
-    font-size: 34rpx;
+.back-icon {
+    color: rgba(255, 255, 255, 0.58);
+    font-size: 72rpx;
+    line-height: 1;
 }
 
-.nav-btn {
-    min-width: 72rpx;
-    color: #576b95;
-    font-size: 28rpx;
-}
-
-.nav-placeholder {
-    opacity: 0;
-}
-
-.moment-scroll {
-    height: calc(100vh - 92rpx);
-}
-
-.composer,
-.moment-card,
-.notification-panel {
-    background: #fff;
-}
-
-.composer {
+.camera-wrap {
+    position: relative;
+    width: 66rpx;
+    height: 66rpx;
     display: flex;
-    padding: 28rpx 28rpx 22rpx;
-    border-bottom: 1rpx solid var(--wx-line-soft);
+    align-items: center;
+    justify-content: center;
+}
+
+.camera-icon {
+    width: 42rpx;
+    height: 30rpx;
+    border-radius: 6rpx;
+    background: rgba(255, 255, 255, 0.58);
+    position: relative;
+}
+
+.camera-icon::before {
+    content: '';
+    position: absolute;
+    width: 18rpx;
+    height: 8rpx;
+    left: 12rpx;
+    top: -7rpx;
+    border-radius: 5rpx 5rpx 0 0;
+    background: rgba(255, 255, 255, 0.58);
+}
+
+.camera-icon::after {
+    content: '';
+    position: absolute;
+    width: 14rpx;
+    height: 14rpx;
+    left: 14rpx;
+    top: 8rpx;
+    border-radius: 50%;
+    border: 3rpx solid rgba(0, 0, 0, 0.34);
+}
+
+.camera-badge {
+    position: absolute;
+    right: -4rpx;
+    top: 4rpx;
+    z-index: 2;
+    min-width: 30rpx;
+    height: 30rpx;
+    padding: 0 8rpx;
+    border-radius: 16rpx;
+    background: var(--wx-danger);
+    color: #fff;
+    font-size: 17rpx;
+    line-height: 30rpx;
+    text-align: center;
+}
+
+.profile-card {
+    position: absolute;
+    right: 34rpx;
+    bottom: -48rpx;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+}
+
+.profile-name {
+    max-width: 360rpx;
+    margin-right: 22rpx;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 34rpx;
+    font-weight: 600;
+    text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.55);
+}
+
+.profile-avatar {
+    width: 116rpx;
+    height: 116rpx;
+    border-radius: 8rpx;
+    border: 4rpx solid rgba(255, 255, 255, 0.12);
+    background: linear-gradient(180deg, #62d78a, #39bd6c);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 42rpx;
+    overflow: hidden;
 }
 
 .avatar,
 .mini-avatar {
     flex: 0 0 auto;
-    border-radius: 12rpx;
-    background: linear-gradient(180deg, #67d98d, #39bd6c);
+    border-radius: 8rpx;
+    background: linear-gradient(180deg, #2d3238, #171a1d);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -434,17 +529,17 @@ export default {
 }
 
 .avatar {
-    width: 78rpx;
-    height: 78rpx;
-    margin-right: 20rpx;
+    width: 82rpx;
+    height: 82rpx;
+    margin-right: 22rpx;
     font-size: 30rpx;
 }
 
 .mini-avatar {
-    width: 54rpx;
-    height: 54rpx;
+    width: 50rpx;
+    height: 50rpx;
     margin-right: 16rpx;
-    font-size: 22rpx;
+    font-size: 21rpx;
 }
 
 .avatar-image {
@@ -452,102 +547,64 @@ export default {
     height: 100%;
 }
 
-.composer-main,
-.moment-main,
-.notification-main {
-    flex: 1;
-    min-width: 0;
-}
-
-.composer-input {
-    width: 100%;
-    min-height: 92rpx;
-    color: var(--wx-text);
-    font-size: 29rpx;
-    line-height: 1.55;
-}
-
-.composer-foot {
+.notice-card {
+    width: 420rpx;
+    height: 70rpx;
+    margin: 74rpx auto 18rpx;
+    border-radius: 36rpx;
+    background: #1b1b1b;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-top: 14rpx;
+    justify-content: center;
+    box-shadow: 0 10rpx 28rpx rgba(0, 0, 0, 0.28);
 }
 
-.composer-count {
-    color: var(--wx-text-3);
-    font-size: 22rpx;
-}
-
-.publish-btn,
-.comment-send {
-    height: 58rpx;
-    padding: 0 28rpx;
-    border-radius: 10rpx;
-    background: var(--wx-brand);
-    color: #fff;
-    font-size: 25rpx;
-    line-height: 58rpx;
-}
-
-.publish-btn[disabled],
-.comment-send[disabled] {
-    background: #b8ddc1;
-}
-
-.notice-bar {
-    height: 84rpx;
-    margin: 18rpx 0;
-    padding: 0 28rpx;
-    background: #fff;
-    display: flex;
-    align-items: center;
-}
-
-.notice-dot {
+.notice-avatar {
     min-width: 38rpx;
     height: 38rpx;
     padding: 0 10rpx;
+    margin-right: 14rpx;
     border-radius: 20rpx;
     background: var(--wx-danger);
     color: #fff;
-    font-size: 20rpx;
+    font-size: 18rpx;
     line-height: 38rpx;
     text-align: center;
 }
 
 .notice-text {
-    flex: 1;
-    margin-left: 16rpx;
-    color: var(--wx-text);
-    font-size: 27rpx;
-}
-
-.notice-arrow {
-    color: #576b95;
-    font-size: 24rpx;
+    color: #dadada;
+    font-size: 25rpx;
 }
 
 .notification-panel {
-    margin-bottom: 18rpx;
+    margin: 18rpx 28rpx;
+    border-radius: 10rpx;
+    background: #171717;
+    overflow: hidden;
 }
 
 .notification-empty {
-    padding: 30rpx;
-    color: var(--wx-text-3);
+    padding: 28rpx;
+    color: #777;
     text-align: center;
     font-size: 24rpx;
 }
 
 .notification-row {
     min-height: 82rpx;
-    padding: 14rpx 28rpx;
-    border-bottom: 1rpx solid var(--wx-line-soft);
+    padding: 14rpx 18rpx;
+    border-bottom: 1rpx solid #252525;
     display: flex;
     align-items: center;
 }
 
-.notification-text,
+.notification-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.notification-title,
 .notification-preview {
     display: block;
     overflow: hidden;
@@ -555,68 +612,51 @@ export default {
     white-space: nowrap;
 }
 
-.notification-text {
-    color: var(--wx-text);
-    font-size: 26rpx;
-}
-
-.notification-name,
-.comment-name {
-    color: #576b95;
+.notification-title {
+    color: #c8c8c8;
+    font-size: 25rpx;
 }
 
 .notification-preview {
     margin-top: 4rpx;
-    color: var(--wx-text-3);
+    color: #737373;
     font-size: 22rpx;
 }
 
 .unread-dot {
-    width: 14rpx;
-    height: 14rpx;
-    margin-left: 14rpx;
-    border-radius: 999rpx;
+    width: 13rpx;
+    height: 13rpx;
+    margin-left: 12rpx;
+    border-radius: 50%;
     background: var(--wx-danger);
 }
 
-.moment-card {
+.moment-row {
+    position: relative;
     display: flex;
-    padding: 28rpx 28rpx 24rpx;
-    border-bottom: 1rpx solid var(--wx-line-soft);
+    padding: 28rpx 28rpx 22rpx;
+    border-bottom: 1rpx solid #141414;
+    background: #050505;
 }
 
-.moment-avatar {
-    margin-top: 4rpx;
-}
-
-.moment-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18rpx;
-    margin-bottom: 10rpx;
+.moment-main {
+    flex: 1;
+    min-width: 0;
 }
 
 .moment-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #576b95;
-    font-size: 30rpx;
-}
-
-.moment-time {
-    color: var(--wx-text-3);
-    font-size: 22rpx;
+    display: block;
+    margin-bottom: 10rpx;
+    color: #65789b;
+    font-size: 28rpx;
+    font-weight: 600;
 }
 
 .moment-content {
     display: block;
-    color: var(--wx-text);
+    color: #cfcfcf;
     font-size: 29rpx;
-    line-height: 1.58;
+    line-height: 1.55;
     word-break: break-word;
 }
 
@@ -625,71 +665,93 @@ export default {
     grid-template-columns: repeat(3, 1fr);
     gap: 8rpx;
     margin-top: 16rpx;
+    max-width: 500rpx;
+}
+
+.image-count-1 {
+    grid-template-columns: 300rpx;
+}
+
+.image-count-2 {
+    grid-template-columns: repeat(2, 190rpx);
 }
 
 .moment-image {
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 6rpx;
-    background: #f2f2f2;
+    background: #171717;
 }
 
-.moment-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 18rpx;
-    margin-top: 18rpx;
-}
-
-.action-btn {
-    height: 52rpx;
-    min-width: 86rpx;
-    padding: 0 18rpx;
-    border-radius: 10rpx;
-    background: #f6f6f6;
-    color: var(--wx-text-2);
+.moment-foot {
+    margin-top: 14rpx;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 8rpx;
-    font-size: 24rpx;
+    justify-content: space-between;
 }
 
-.action-btn.active {
-    color: var(--wx-danger);
+.moment-time {
+    color: #666;
+    font-size: 22rpx;
 }
 
-.heart {
-    font-size: 28rpx;
-    line-height: 1;
-}
-
-.comment-icon {
-    width: 24rpx;
-    height: 20rpx;
-    border: 3rpx solid currentColor;
+.more-btn {
+    width: 54rpx;
+    height: 36rpx;
     border-radius: 6rpx;
-    position: relative;
+    background: #1d2229;
+    color: #8e9ab0;
+    font-size: 18rpx;
+    line-height: 30rpx;
+    letter-spacing: 0;
 }
 
-.comment-icon::after {
+.action-popover {
+    position: absolute;
+    right: 86rpx;
+    top: 142rpx;
+    z-index: 5;
+    height: 70rpx;
+    border-radius: 8rpx;
+    background: #25282f;
+    display: flex;
+    align-items: center;
+    box-shadow: 0 8rpx 22rpx rgba(0, 0, 0, 0.38);
+}
+
+.action-popover::after {
     content: '';
     position: absolute;
-    left: 5rpx;
-    bottom: -9rpx;
-    width: 9rpx;
-    height: 9rpx;
-    border-left: 3rpx solid currentColor;
-    border-bottom: 3rpx solid currentColor;
-    transform: rotate(-35deg);
-    background: #f6f6f6;
+    right: -12rpx;
+    top: 24rpx;
+    width: 0;
+    height: 0;
+    border-top: 10rpx solid transparent;
+    border-bottom: 10rpx solid transparent;
+    border-left: 14rpx solid #25282f;
 }
 
-.likes-line,
-.comment-list {
+.popover-btn {
+    width: 118rpx;
+    height: 70rpx;
+    color: #e4e4e4;
+    font-size: 26rpx;
+    line-height: 70rpx;
+}
+
+.popover-btn.liked {
+    color: #ff7b7b;
+}
+
+.popover-divider {
+    width: 1rpx;
+    height: 34rpx;
+    background: #3b3e45;
+}
+
+.social-box {
     margin-top: 12rpx;
-    padding: 12rpx 16rpx;
-    background: #f7f7f7;
+    padding: 10rpx 14rpx;
+    background: #111318;
 }
 
 .likes-line {
@@ -698,55 +760,68 @@ export default {
     gap: 8rpx;
 }
 
+.likes-icon,
+.likes-text,
+.comment-name {
+    color: #6e80a1;
+}
+
 .likes-icon {
-    color: #576b95;
-    font-size: 22rpx;
+    font-size: 21rpx;
 }
 
 .likes-text,
 .comment-row {
-    color: #576b95;
     font-size: 24rpx;
     line-height: 1.55;
 }
 
 .comment-list {
-    padding-top: 10rpx;
-    padding-bottom: 10rpx;
-}
-
-.comment-row + .comment-row {
     margin-top: 6rpx;
 }
 
 .comment-content {
-    color: var(--wx-text);
+    color: #c8c8c8;
 }
 
 .comment-editor {
     display: flex;
     align-items: center;
-    gap: 14rpx;
+    gap: 12rpx;
     margin-top: 14rpx;
-    padding: 14rpx;
-    border-radius: 10rpx;
-    background: #f7f7f7;
+    padding: 10rpx;
+    border-radius: 8rpx;
+    background: #151515;
 }
 
 .comment-input {
     flex: 1;
     height: 58rpx;
     padding: 0 18rpx;
-    border-radius: 8rpx;
-    background: #fff;
-    color: var(--wx-text);
+    border-radius: 6rpx;
+    background: #202020;
+    color: #e6e6e6;
     font-size: 25rpx;
+}
+
+.comment-send {
+    height: 58rpx;
+    padding: 0 22rpx;
+    border-radius: 6rpx;
+    background: var(--wx-brand);
+    color: #fff;
+    font-size: 24rpx;
+    line-height: 58rpx;
+}
+
+.comment-send[disabled] {
+    background: #315a3f;
 }
 
 .empty-state,
 .load-state {
-    padding: 48rpx 28rpx;
-    color: var(--wx-text-3);
+    padding: 64rpx 28rpx;
+    color: #666;
     text-align: center;
     font-size: 25rpx;
 }
