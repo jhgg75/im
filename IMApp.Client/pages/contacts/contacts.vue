@@ -2,7 +2,7 @@
     <view class="page-shell safe-bottom">
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <text class="headline title">通讯录</text>
-            <text class="manage-btn" @click="openCreateGroupSheet">群聊</text>
+            <text class="manage-btn" @click="openAddFriendPage">添加朋友</text>
         </view>
 
         <view class="search-box" @tap.stop="openAddFriendPage">
@@ -25,7 +25,6 @@
                     </view>
                     <view class="action-main">
                         <text class="action-title">新的朋友</text>
-                        <text class="action-sub">{{ pendingReceivedCount > 0 ? `${pendingReceivedCount} 条待处理申请` : '查看好友申请与通过记录' }}</text>
                     </view>
                     <view class="action-tail">
                         <text v-if="pendingReceivedCount > 0" class="row-badge">{{ pendingReceivedCount > 99 ? '99+' : pendingReceivedCount }}</text>
@@ -33,30 +32,66 @@
                     </view>
                 </view>
 
-                <view class="action-row" @click="openMyGroupsPage">
-                    <view class="action-icon">
-                        <image class="action-icon-image" src="/static/contacts/group-chat.svg" mode="aspectFit" />
+                <view class="action-row" @click="showComingSoon('仅聊天的朋友')">
+                    <view class="action-icon action-icon-orange">
+                        <text class="contact-symbol chat-only-symbol"></text>
                     </view>
                     <view class="action-main">
-                        <text class="action-title">我的群聊</text>
-                        <text class="action-sub">查看已加入的群聊</text>
+                        <text class="action-title">仅聊天的朋友</text>
                     </view>
                     <view class="action-tail">
-                        <text class="arrow">查看</text>
                     </view>
                 </view>
 
-                <view class="action-row" @click="openCreateGroupSheet">
+                <view class="action-row" @click="openMyGroupsPage">
                     <view class="action-icon action-icon-green">
-                        <text class="action-icon-text">+</text>
+                        <text class="contact-symbol group-symbol"></text>
                     </view>
                     <view class="action-main">
-                        <text class="action-title">发起群聊</text>
-                        <text class="action-sub">选择好友后立即创建群聊</text>
+                        <text class="action-title">群聊</text>
                     </view>
                     <view class="action-tail">
-                        <text class="arrow">发起</text>
                     </view>
+                </view>
+
+                <view class="action-row" @click="showComingSoon('标签')">
+                    <view class="action-icon action-icon-blue">
+                        <text class="contact-symbol tag-symbol"></text>
+                    </view>
+                    <view class="action-main">
+                        <text class="action-title">标签</text>
+                    </view>
+                    <view class="action-tail"></view>
+                </view>
+
+                <view class="action-row" @click="showComingSoon('公众号')">
+                    <view class="action-icon action-icon-blue">
+                        <text class="contact-symbol public-symbol"></text>
+                    </view>
+                    <view class="action-main">
+                        <text class="action-title">公众号</text>
+                    </view>
+                    <view class="action-tail"></view>
+                </view>
+
+                <view class="action-row" @click="showComingSoon('服务号')">
+                    <view class="action-icon action-icon-red">
+                        <text class="contact-symbol service-symbol"></text>
+                    </view>
+                    <view class="action-main">
+                        <text class="action-title">服务号</text>
+                    </view>
+                    <view class="action-tail"></view>
+                </view>
+
+                <view class="action-row" @click="showComingSoon('企业微信联系人')">
+                    <view class="action-icon action-icon-blue">
+                        <text class="contact-symbol work-symbol"></text>
+                    </view>
+                    <view class="action-main">
+                        <text class="action-title">企业微信联系人</text>
+                    </view>
+                    <view class="action-tail"></view>
                 </view>
             </view>
 
@@ -562,6 +597,10 @@ export default {
             });
         },
 
+        showComingSoon(name) {
+            showToast(`${name}暂未开放`);
+        },
+
         openAddFriendPage() {
             uni.navigateTo({
                 url: '/pages/friends/add/add'
@@ -901,7 +940,7 @@ export default {
 <style lang="scss" scoped>
 .page-shell {
     min-height: 100vh;
-    background: #ededed;
+    background: #111;
 }
 
 .top-bar {
@@ -910,21 +949,22 @@ export default {
     justify-content: space-between;
     height: 92rpx;
     padding: 0 28rpx;
-    background: #ededed;
+    background: #111;
 }
 
 .title {
+    color: #d8d8d8;
     font-size: 36rpx;
 }
 
 .manage-btn {
-    color: #576b95;
+    color: #d8d8d8;
     font-size: 28rpx;
 }
 
 .search-box {
     padding: 10rpx 20rpx 18rpx;
-    background: #ededed;
+    background: #111;
 }
 
 .search-inner {
@@ -933,12 +973,12 @@ export default {
     height: 68rpx;
     padding: 0 22rpx;
     border-radius: 10rpx;
-    background: #fff;
+    background: #1b1b1b;
 }
 
 .search-icon {
     margin-right: 14rpx;
-    color: var(--wx-text-3);
+    color: #666;
     font-size: 32rpx;
     line-height: 1;
 }
@@ -946,8 +986,8 @@ export default {
 .search-input {
     flex: 1;
     height: 68rpx;
-    color: var(--wx-text);
-    font-size: 26rpx;
+    color: #d8d8d8;
+    font-size: 30rpx;
     pointer-events: none;
 }
 
@@ -962,7 +1002,7 @@ export default {
     margin: 0 0 20rpx;
     overflow: hidden;
     border-radius: 0;
-    background: #fff;
+    background: #151515;
 }
 
 .action-row,
@@ -977,7 +1017,7 @@ export default {
 .action-row + .action-row,
 .person-row + .person-row,
 .request-row + .request-row {
-    border-top: 1rpx solid var(--wx-line-soft);
+    border-top: 1rpx solid #2a2a2a;
 }
 
 .action-icon,
@@ -999,7 +1039,19 @@ export default {
 }
 
 .action-icon-green {
-    background: linear-gradient(180deg, #6bd88f, #39c36d);
+    background: #07c160;
+}
+
+.action-icon-orange {
+    background: #f4a43b;
+}
+
+.action-icon-blue {
+    background: #1d8fe8;
+}
+
+.action-icon-red {
+    background: #ee5b4f;
 }
 
 .action-icon-moments {
@@ -1057,7 +1109,7 @@ export default {
 
 .brand-green,
 .avatar-green {
-    background: linear-gradient(180deg, #6bd88f, #39c36d);
+    background: #2c3338;
 }
 
 .brand-blue {
@@ -1082,6 +1134,7 @@ export default {
 .person-name,
 .sheet-user-name {
     display: block;
+    color: #d8d8d8;
     font-size: 30rpx;
 }
 
@@ -1100,7 +1153,7 @@ export default {
 .request-time,
 .section-meta,
 .sheet-user-sub {
-    color: var(--wx-text-3);
+    color: #707070;
     font-size: 23rpx;
 }
 
@@ -1141,7 +1194,7 @@ export default {
 }
 
 .section-title {
-    color: var(--wx-text-2);
+    color: #8a8a8a;
     font-size: 24rpx;
 }
 
@@ -1154,7 +1207,7 @@ export default {
 .empty-inline-title {
     display: block;
     margin-bottom: 12rpx;
-    color: var(--wx-text);
+    color: #d8d8d8;
     font-size: 28rpx;
 }
 
@@ -1237,9 +1290,9 @@ export default {
 
 .section-letter {
     padding: 16rpx 24rpx 10rpx;
-    color: var(--wx-text-3);
+    color: #8a8a8a;
     font-size: 22rpx;
-    background: #f7f7f7;
+    background: #111;
 }
 
 .alphabet-index {
@@ -1261,9 +1314,128 @@ export default {
     height: 28rpx;
     line-height: 28rpx;
     text-align: center;
-    color: #576b95;
+    color: #5d5d5d;
     font-size: 20rpx;
     font-weight: 600;
+}
+
+.contact-symbol {
+    position: relative;
+    width: 44rpx;
+    height: 44rpx;
+    display: block;
+}
+
+.chat-only-symbol::before,
+.public-symbol::before {
+    content: '';
+    position: absolute;
+    inset: 7rpx;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.chat-only-symbol::after {
+    content: '+';
+    position: absolute;
+    right: -2rpx;
+    bottom: -4rpx;
+    color: #fff;
+    font-size: 30rpx;
+}
+
+.group-symbol::before,
+.group-symbol::after {
+    content: '';
+    position: absolute;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.group-symbol::before {
+    width: 22rpx;
+    height: 22rpx;
+    left: 5rpx;
+    top: 5rpx;
+    box-shadow: 16rpx 6rpx 0 -2rpx #fff;
+}
+
+.group-symbol::after {
+    left: 0;
+    bottom: 4rpx;
+    width: 42rpx;
+    height: 18rpx;
+    border-radius: 18rpx 18rpx 5rpx 5rpx;
+}
+
+.tag-symbol {
+    width: 36rpx;
+    height: 28rpx;
+    margin-top: 8rpx;
+    background: #fff;
+    transform: rotate(-35deg);
+}
+
+.tag-symbol::after {
+    content: '';
+    position: absolute;
+    width: 8rpx;
+    height: 8rpx;
+    right: 5rpx;
+    top: 5rpx;
+    border-radius: 50%;
+    background: #1d8fe8;
+}
+
+.public-symbol::after {
+    content: '';
+    position: absolute;
+    left: 10rpx;
+    top: 12rpx;
+    width: 24rpx;
+    height: 20rpx;
+    border-radius: 4rpx;
+    background: #1d8fe8;
+}
+
+.service-symbol::before {
+    content: '';
+    position: absolute;
+    inset: 7rpx;
+    border-radius: 4rpx;
+    background: #fff;
+}
+
+.service-symbol::after {
+    content: '';
+    position: absolute;
+    right: 4rpx;
+    top: 16rpx;
+    width: 16rpx;
+    height: 22rpx;
+    background: #fff;
+}
+
+.work-symbol::before,
+.work-symbol::after {
+    content: '';
+    position: absolute;
+    border: 4rpx solid #fff;
+    border-radius: 50%;
+}
+
+.work-symbol::before {
+    left: 2rpx;
+    top: 9rpx;
+    width: 26rpx;
+    height: 22rpx;
+}
+
+.work-symbol::after {
+    right: 3rpx;
+    bottom: 8rpx;
+    width: 18rpx;
+    height: 18rpx;
 }
 
 .overlay {

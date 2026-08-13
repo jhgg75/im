@@ -669,6 +669,7 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
         pageSize = Math.Clamp(pageSize, 1, 50);
 
         return await Context.Moments
+            .AsSplitQuery()
             .Include(x => x.User)
             .Include(x => x.Likes)
             .ThenInclude(x => x.User)
@@ -684,6 +685,7 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
     public async Task<Moment?> GetDetailAsync(Guid momentId, CancellationToken cancellationToken = default)
     {
         return await Context.Moments
+            .AsSplitQuery()
             .Include(x => x.User)
             .Include(x => x.Likes)
             .ThenInclude(x => x.User)

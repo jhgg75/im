@@ -108,10 +108,10 @@
         "backgroundColor": "#ededed"
     },
     "tabBar": {
-        "color": "#7d7d7d",
+        "color": "#b8b8b8",
         "selectedColor": "#07c160",
         "borderStyle": "black",
-        "backgroundColor": "#fafafa",
+        "backgroundColor": "#181818",
         "list": [
             {
                 "pagePath": "pages/index/index",

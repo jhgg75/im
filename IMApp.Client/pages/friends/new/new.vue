@@ -3,10 +3,20 @@
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="back-btn" @tap="goBack"><text>‹</text></view>
             <text class="headline title">新的朋友</text>
-            <view class="right-placeholder"></view>
+            <text class="add-link" @tap="goAddFriend">添加朋友</text>
         </view>
 
         <scroll-view class="content-scroll" scroll-y>
+            <view class="search-box" @tap="goAddFriend">
+                <text class="search-icon">⌕</text>
+                <text class="search-placeholder">账号/手机号</text>
+            </view>
+
+            <view class="phone-row" @tap="showComingSoon('添加手机联系人')">
+                <text class="phone-icon"></text>
+                <text>添加手机联系人</text>
+            </view>
+
             <view v-if="loading" class="empty-card">正在加载...</view>
             <view v-else-if="!receivedRequests.length && !sentRequests.length" class="empty-card">暂时没有新的好友动态</view>
 
@@ -132,31 +142,44 @@ export default {
         },
         goBack() {
             uni.navigateBack();
+        },
+        goAddFriend() {
+            uni.navigateTo({ url: '/pages/friends/add/add' });
+        },
+        showComingSoon(name) {
+            showToast(`${name}暂未开放`);
         }
     }
 };
 </script>
 
 <style lang="scss" scoped>
-.page-shell { min-height: 100vh; background: #ededed; }
-.top-bar { height: 92rpx; padding: 0 24rpx; display: flex; align-items: center; justify-content: space-between; background: #ededed; }
-.back-btn, .right-placeholder { width: 72rpx; }
-.back-btn text { color: #111; font-family: Arial, sans-serif; font-size: 58rpx; font-weight: 300; line-height: 1; }
-.title { font-size: 34rpx; }
+.page-shell { min-height: 100vh; background: #111; }
+.top-bar { height: 92rpx; padding: 0 24rpx; display: flex; align-items: center; justify-content: space-between; background: #111; }
+.back-btn { width: 72rpx; }
+.back-btn text { color: #d8d8d8; font-family: Arial, sans-serif; font-size: 58rpx; font-weight: 300; line-height: 1; }
+.title { color: #d8d8d8; font-size: 34rpx; }
+.add-link { min-width: 136rpx; color: #d8d8d8; font-size: 30rpx; text-align: right; }
 .content-scroll { height: calc(100vh - 92rpx); }
-.section-title { padding: 24rpx 28rpx 12rpx; color: #8a8a8a; font-size: 24rpx; }
-.person-row { min-height: 118rpx; padding: 0 28rpx; display: flex; align-items: center; background: #fff; border-bottom: 1rpx solid #eeeeee; }
+.search-box { height: 72rpx; margin: 20rpx; border-radius: 6rpx; background: #1b1b1b; display: flex; align-items: center; justify-content: center; color: #666; }
+.search-icon { margin-right: 14rpx; font-size: 42rpx; line-height: 1; }
+.search-placeholder { font-size: 30rpx; }
+.phone-row { height: 164rpx; border-top: 1rpx solid #292929; border-bottom: 1rpx solid #292929; background: #181818; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #8a8a8a; font-size: 27rpx; }
+.phone-icon { width: 40rpx; height: 64rpx; margin-bottom: 12rpx; border: 5rpx solid #08b63f; border-radius: 8rpx; position: relative; }
+.phone-icon::after { content: ''; position: absolute; left: 13rpx; bottom: 4rpx; width: 8rpx; height: 8rpx; border-radius: 50%; background: #08b63f; }
+.section-title { padding: 34rpx 28rpx 12rpx; color: #8a8a8a; font-size: 28rpx; }
+.person-row { min-height: 118rpx; padding: 0 28rpx; display: flex; align-items: center; background: #181818; border-bottom: 1rpx solid #292929; }
 .avatar { width: 78rpx; height: 78rpx; margin-right: 20rpx; border-radius: 12rpx; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 30rpx; overflow: hidden; }
 .avatar-image { width: 100%; height: 100%; }
 .avatar-amber { background: linear-gradient(180deg, #f9c76c, #f2a64d); }
 .avatar-gray { background: linear-gradient(180deg, #c5ccd8, #a5afbf); }
 .person-main { flex: 1; min-width: 0; }
 .person-name, .person-sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.person-name { font-size: 30rpx; }
+.person-name { color: #d8d8d8; font-size: 30rpx; }
 .person-sub, .request-status { color: #888; font-size: 24rpx; }
 .request-actions { display: flex; gap: 12rpx; }
 .mini-btn { min-width: 92rpx; height: 54rpx; padding: 0 16rpx; border-radius: 10rpx; font-size: 24rpx; line-height: 54rpx; }
-.mini-btn-plain { background: #f0f1f4; color: #333; }
+.mini-btn-plain { background: #2a2a2a; color: #d8d8d8; }
 .mini-btn-brand { background: #07c160; color: #fff; }
 .empty-card { padding: 80rpx 24rpx; color: #888; text-align: center; font-size: 26rpx; }
 </style>

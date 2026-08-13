@@ -3,7 +3,7 @@
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <text class="headline page-title">微信</text>
             <view class="top-actions">
-                <text class="action-text add-btn" @click="openQuickMenu">+</text>
+                <text class="action-text add-btn" @click="toggleQuickMenu">+</text>
             </view>
         </view>
 
@@ -81,6 +81,28 @@
                 </view>
             </view>
         </scroll-view>
+
+        <view v-if="showQuickMenu" class="quick-menu-mask" @click="closeQuickMenu">
+            <view class="quick-menu" @click.stop>
+                <view class="quick-arrow"></view>
+                <view class="quick-item" @click="handleQuickAction('create-group')">
+                    <text class="quick-icon chat-bubble"></text>
+                    <text>发起群聊</text>
+                </view>
+                <view class="quick-item" @click="handleQuickAction('add-friend')">
+                    <text class="quick-icon add-person"></text>
+                    <text>添加朋友</text>
+                </view>
+                <view class="quick-item" @click="handleQuickAction('scan')">
+                    <text class="quick-icon scan-shape"></text>
+                    <text>扫一扫</text>
+                </view>
+                <view class="quick-item" @click="handleQuickAction('pay')">
+                    <text class="quick-icon pay-shape"></text>
+                    <text>收付款</text>
+                </view>
+            </view>
+        </view>
     </view>
 </template>
 
@@ -101,6 +123,7 @@ export default {
             boundRealtimeUpdate: null,
             boundConversationRefresh: null,
             activeSwipeId: '',
+            showQuickMenu: false,
             swipeActionWidth: 236,
             screenWidth: 375,
             touchState: {
@@ -208,15 +231,24 @@ export default {
             });
         },
 
-        openQuickMenu() {
-            uni.showActionSheet({
-                itemList: ['添加好友', '发起群聊'],
-                success: ({ tapIndex }) => {
-                    uni.setStorageSync('contactsAction', tapIndex === 0 ? 'add-friend' : 'create-group');
-                    uni.switchTab({
-                        url: '/pages/contacts/contacts'
-                    });
-                }
+        toggleQuickMenu() {
+            this.showQuickMenu = !this.showQuickMenu;
+        },
+
+        closeQuickMenu() {
+            this.showQuickMenu = false;
+        },
+
+        handleQuickAction(action) {
+            this.closeQuickMenu();
+            if (action === 'scan' || action === 'pay') {
+                showToast(action === 'scan' ? '扫一扫暂未开放' : '收付款暂未开放');
+                return;
+            }
+
+            uni.setStorageSync('contactsAction', action);
+            uni.switchTab({
+                url: '/pages/contacts/contacts'
             });
         },
 
@@ -432,6 +464,7 @@ export default {
 .page-shell {
     min-height: 100vh;
     padding: 0 0 24rpx;
+    background: #111;
 }
 
 .top-bar {
@@ -440,10 +473,11 @@ export default {
     justify-content: space-between;
     height: 92rpx;
     padding: 0 28rpx;
-    background: #ededed;
+    background: #111;
 }
 
 .page-title {
+    color: #d8d8d8;
     font-size: 36rpx;
 }
 
@@ -454,27 +488,38 @@ export default {
 }
 
 .action-text {
-    color: var(--wx-text-2);
+    color: #d8d8d8;
     font-size: 28rpx;
 }
 
 .add-btn {
-    width: 42rpx;
+    width: 46rpx;
+    height: 46rpx;
+    border: 3rpx solid #bfc0c2;
+    border-radius: 50%;
     text-align: center;
-    font-size: 40rpx;
-    line-height: 1;
+    font-size: 42rpx;
+    line-height: 38rpx;
 }
 
 .search-entry {
     margin: 10rpx 20rpx 18rpx;
     height: 72rpx;
     border-radius: 12rpx;
-    background: #fff;
+    background: #1b1b1b;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--wx-text-3);
-    font-size: 24rpx;
+    color: #707070;
+    font-size: 32rpx;
+}
+
+.search-placeholder::before {
+    content: '⌕';
+    margin-right: 18rpx;
+    color: #646464;
+    font-size: 42rpx;
+    vertical-align: -3rpx;
 }
 
 .conversation-scroll {
@@ -482,13 +527,13 @@ export default {
 }
 
 .conversation-list {
-    background: #fff;
+    background: #151515;
 }
 
 .swipe-row {
     position: relative;
     overflow: hidden;
-    background: #fff;
+    background: #151515;
 }
 
 .swipe-actions {
@@ -522,15 +567,15 @@ export default {
     align-items: center;
     padding: 22rpx 24rpx;
     margin-left: 24rpx;
-    border-bottom: 1rpx solid var(--wx-line-soft);
-    background: #fff;
+    border-bottom: 1rpx solid #2a2a2a;
+    background: #151515;
     transition: transform 0.18s ease;
     position: relative;
     z-index: 1;
 }
 
 .conversation-row.pinned {
-    background: #f7f7f7;
+    background: #191919;
 }
 
 .conversation-row:last-child {
@@ -595,6 +640,7 @@ export default {
 
 .name {
     flex: 1;
+    color: #d8d8d8;
     font-size: 31rpx;
     font-weight: 500;
 }
@@ -602,7 +648,7 @@ export default {
 .time,
 .preview,
 .status-tip {
-    color: var(--wx-text-3);
+    color: #666;
     font-size: 23rpx;
 }
 
@@ -646,7 +692,104 @@ export default {
 .empty-title {
     display: block;
     margin-bottom: 12rpx;
-    color: var(--wx-text);
+    color: #d8d8d8;
     font-size: 30rpx;
+}
+
+.quick-menu-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+}
+
+.quick-menu {
+    position: absolute;
+    right: 20rpx;
+    top: 188rpx;
+    width: 300rpx;
+    border-radius: 8rpx;
+    background: #424242;
+    color: #fff;
+    box-shadow: 0 18rpx 44rpx rgba(0, 0, 0, 0.34);
+}
+
+.quick-arrow {
+    position: absolute;
+    right: 34rpx;
+    top: -18rpx;
+    width: 0;
+    height: 0;
+    border-left: 18rpx solid transparent;
+    border-right: 18rpx solid transparent;
+    border-bottom: 18rpx solid #424242;
+}
+
+.quick-item {
+    height: 104rpx;
+    padding: 0 26rpx;
+    border-bottom: 1rpx solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    align-items: center;
+    gap: 26rpx;
+    color: #f4f4f4;
+    font-size: 31rpx;
+}
+
+.quick-item:last-child {
+    border-bottom: 0;
+}
+
+.quick-icon {
+    width: 42rpx;
+    height: 42rpx;
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.chat-bubble {
+    border-radius: 50%;
+    background: #fff;
+}
+
+.chat-bubble::after {
+    content: '';
+    position: absolute;
+    left: 6rpx;
+    bottom: -5rpx;
+    border-top: 12rpx solid #fff;
+    border-right: 12rpx solid transparent;
+}
+
+.add-person::before {
+    content: '';
+    position: absolute;
+    left: 4rpx;
+    top: 2rpx;
+    width: 21rpx;
+    height: 21rpx;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 22rpx 0 7rpx #fff;
+}
+
+.add-person::after {
+    content: '+';
+    position: absolute;
+    right: -2rpx;
+    bottom: -2rpx;
+    color: #fff;
+    font-size: 34rpx;
+    line-height: 1;
+}
+
+.scan-shape {
+    border: 5rpx solid #fff;
+    border-left-color: transparent;
+    border-right-color: transparent;
+}
+
+.pay-shape {
+    border: 5rpx solid #fff;
+    border-radius: 8rpx;
 }
 </style>

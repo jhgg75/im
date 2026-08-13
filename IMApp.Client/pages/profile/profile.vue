@@ -1,6 +1,6 @@
 <template>
     <view class="page-shell safe-bottom">
-        <view class="profile-head" :style="{ paddingTop: statusBarHeight + 30 + 'px' }">
+        <view class="profile-head" :style="{ paddingTop: statusBarHeight + 84 + 'px' }">
             <view class="avatar avatar-tap" @click="chooseAvatar">
                 <image v-if="form.avatar" class="avatar-image" :src="form.avatar" mode="aspectFill" />
                 <text v-else>{{ getAvatarText(form.nickname || form.username) }}</text>
@@ -8,32 +8,62 @@
             <view class="user-meta">
                 <text class="headline user-name">{{ form.nickname || form.username || '未登录' }}</text>
                 <text class="user-id">微信号：{{ form.username || '-' }}</text>
-                <text class="user-id">未读消息：{{ stats.unreadMessageCount || 0 }}</text>
+                <view class="status-row">
+                    <text class="status-pill">+ 状态</text>
+                    <text class="status-pill friend-pill">2 个朋友 <text class="status-dot"></text></text>
+                </view>
+            </view>
+            <view class="profile-tail">
+                <text class="qr-icon"></text>
+                <text class="chevron">›</text>
             </view>
         </view>
 
-        <view class="section wx-card">
-            <view class="row">
-                <text class="label">昵称</text>
-                <input v-model.trim="form.nickname" class="value-input" placeholder="请输入昵称" />
-            </view>
-            <view class="row">
-                <text class="label">邮箱</text>
-                <input v-model.trim="form.email" class="value-input" placeholder="请输入邮箱" />
-            </view>
-            <view class="row last">
-                <text class="label">手机号</text>
-                <input v-model.trim="form.phoneNumber" class="value-input" placeholder="请输入手机号" />
+        <view class="menu-section service-section">
+            <view class="menu-row" @click="showComingSoon('服务')">
+                <text class="menu-icon service-icon"></text>
+                <text class="menu-title">服务</text>
+                <text class="chevron">›</text>
             </view>
         </view>
 
-        <button class="primary-btn" :disabled="saving" @click="saveProfile">
-            <text>{{ saving ? '保存中...' : '保存资料' }}</text>
-        </button>
+        <view class="menu-section">
+            <view class="menu-row" @click="showComingSoon('收藏')">
+                <text class="menu-icon cube-icon"></text>
+                <text class="menu-title">收藏</text>
+                <text class="chevron">›</text>
+            </view>
+            <view class="menu-row" @click="openMoments">
+                <text class="menu-icon picture-icon"></text>
+                <text class="menu-title">朋友圈</text>
+                <text class="chevron">›</text>
+            </view>
+            <view class="menu-row" @click="showComingSoon('视频号')">
+                <text class="menu-icon video-icon"></text>
+                <text class="menu-title">视频号</text>
+                <text class="chevron">›</text>
+            </view>
+            <view class="menu-row" @click="showComingSoon('小店与卡包')">
+                <text class="menu-icon card-icon"></text>
+                <text class="menu-title">小店与卡包</text>
+                <text class="chevron">›</text>
+            </view>
+            <view class="menu-row" @click="showComingSoon('表情')">
+                <text class="menu-icon emoji-icon"></text>
+                <text class="menu-title">表情</text>
+                <text class="chevron">›</text>
+            </view>
+        </view>
 
-        <button class="logout-btn" @click="logout">
-            <text>退出登录</text>
-        </button>
+        <view class="menu-section">
+            <view class="menu-row" @click="showComingSoon('设置')">
+                <text class="menu-icon setting-icon"></text>
+                <text class="menu-title">设置</text>
+                <text class="chevron">›</text>
+            </view>
+        </view>
+
+        <button class="logout-btn" @click="logout">退出登录</button>
     </view>
 </template>
 
@@ -162,6 +192,16 @@ export default {
             });
         },
 
+        openMoments() {
+            uni.navigateTo({
+                url: '/pages/moments/moments'
+            });
+        },
+
+        showComingSoon(name) {
+            showToast(`${name}暂未开放`);
+        },
+
         getAvatarText(name) {
             return (name || '?').slice(0, 1).toUpperCase();
         }
@@ -173,19 +213,24 @@ export default {
 .page-shell {
     min-height: 100vh;
     padding-bottom: 40rpx;
+    background: #111;
 }
 
 .profile-head {
     display: flex;
     align-items: center;
-    padding: 0 30rpx 40rpx;
+    padding-left: 54rpx;
+    padding-right: 36rpx;
+    padding-bottom: 92rpx;
+    border-bottom: 1rpx solid #292929;
+    background: #181818;
 }
 
 .avatar {
-    width: 132rpx;
-    height: 132rpx;
-    margin-right: 24rpx;
-    border-radius: 18rpx;
+    width: 124rpx;
+    height: 124rpx;
+    margin-right: 40rpx;
+    border-radius: 10rpx;
     background: linear-gradient(180deg, #63d58b, #38bf6e);
     display: flex;
     align-items: center;
@@ -210,62 +255,193 @@ export default {
 
 .user-name {
     display: block;
+    color: #d8d8d8;
     font-size: 42rpx;
 }
 
 .user-id {
     display: block;
     margin-top: 12rpx;
-    color: var(--wx-text-2);
-    font-size: 24rpx;
-}
-
-.section {
-    margin-bottom: 20rpx;
-    background: #fff;
-}
-
-.row {
-    display: flex;
-    align-items: center;
-    min-height: 100rpx;
-    padding: 0 28rpx;
-    border-bottom: 1rpx solid var(--wx-line-soft);
-
-    &.last {
-        border-bottom: none;
-    }
-}
-
-.label {
-    width: 132rpx;
-    color: var(--wx-text);
+    color: #8a8a8a;
     font-size: 30rpx;
 }
 
-.value-input {
+.status-row {
+    display: flex;
+    align-items: center;
+    gap: 14rpx;
+    margin-top: 20rpx;
+}
+
+.status-pill {
+    height: 44rpx;
+    padding: 0 18rpx;
+    border: 1rpx solid #343434;
+    border-radius: 24rpx;
+    color: #8d8d8d;
+    font-size: 24rpx;
+    line-height: 42rpx;
+}
+
+.status-dot {
+    display: inline-block;
+    width: 14rpx;
+    height: 14rpx;
+    margin-left: 8rpx;
+    border-radius: 50%;
+    background: #fa5151;
+}
+
+.profile-tail {
+    display: flex;
+    align-items: center;
+    gap: 24rpx;
+}
+
+.qr-icon {
+    width: 44rpx;
+    height: 44rpx;
+    background:
+        linear-gradient(#8ca0bf 0 0) left top / 14rpx 14rpx no-repeat,
+        linear-gradient(#8ca0bf 0 0) right top / 14rpx 14rpx no-repeat,
+        linear-gradient(#8ca0bf 0 0) left bottom / 14rpx 14rpx no-repeat,
+        linear-gradient(#8ca0bf 0 0) right bottom / 14rpx 14rpx no-repeat;
+}
+
+.chevron {
+    color: #5a5a5a;
+    font-size: 58rpx;
+    line-height: 1;
+}
+
+.menu-section {
+    margin-top: 18rpx;
+    border-top: 1rpx solid #292929;
+    border-bottom: 1rpx solid #292929;
+    background: #181818;
+}
+
+.service-section {
+    margin-top: 18rpx;
+}
+
+.menu-row {
+    display: flex;
+    align-items: center;
+    min-height: 112rpx;
+    padding: 0 34rpx;
+    border-bottom: 1rpx solid #292929;
+}
+
+.menu-row:last-child {
+    border-bottom: 0;
+}
+
+.menu-title {
     flex: 1;
-    height: 100rpx;
-    color: var(--wx-text-2);
-    font-size: 28rpx;
-    text-align: right;
+    color: #d8d8d8;
+    font-size: 34rpx;
 }
 
-.primary-btn,
+.menu-icon {
+    width: 54rpx;
+    height: 54rpx;
+    margin-right: 44rpx;
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.service-icon {
+    border: 4rpx solid #07c160;
+    border-radius: 50%;
+}
+
+.service-icon::after {
+    content: '';
+    position: absolute;
+    left: 8rpx;
+    bottom: -2rpx;
+    border-top: 13rpx solid #07c160;
+    border-right: 13rpx solid transparent;
+}
+
+.cube-icon {
+    border: 4rpx solid #188be8;
+    transform: rotate(30deg);
+}
+
+.picture-icon {
+    border: 4rpx solid #188be8;
+}
+
+.picture-icon::after {
+    content: '';
+    position: absolute;
+    left: 7rpx;
+    bottom: 8rpx;
+    width: 32rpx;
+    height: 18rpx;
+    background: linear-gradient(135deg, transparent 45%, #188be8 46% 58%, transparent 59%);
+}
+
+.video-icon {
+    border: 4rpx solid #c07a2b;
+}
+
+.video-icon::after {
+    content: '';
+    position: absolute;
+    left: 18rpx;
+    top: 12rpx;
+    border-left: 16rpx solid #c07a2b;
+    border-top: 11rpx solid transparent;
+    border-bottom: 11rpx solid transparent;
+}
+
+.card-icon {
+    border: 4rpx solid #ef5f59;
+    border-radius: 18rpx 18rpx 10rpx 10rpx;
+}
+
+.emoji-icon {
+    border: 4rpx solid #d6a600;
+    border-radius: 50%;
+}
+
+.emoji-icon::after {
+    content: '';
+    position: absolute;
+    left: 14rpx;
+    top: 28rpx;
+    width: 22rpx;
+    height: 10rpx;
+    border-bottom: 4rpx solid #d6a600;
+    border-radius: 0 0 20rpx 20rpx;
+}
+
+.setting-icon {
+    border: 4rpx solid #1398f5;
+    border-radius: 50%;
+}
+
+.setting-icon::after {
+    content: '';
+    position: absolute;
+    left: 15rpx;
+    top: 15rpx;
+    width: 16rpx;
+    height: 16rpx;
+    border-radius: 50%;
+    background: #1398f5;
+}
+
 .logout-btn {
-    height: 92rpx;
-    margin: 30rpx 34rpx 0;
-    border-radius: 12rpx;
-    font-size: 31rpx;
-}
-
-.primary-btn {
-    background: var(--wx-brand);
-    color: #fff;
-}
-
-.logout-btn {
-    background: #fff;
+    height: 82rpx;
+    margin: 34rpx;
+    border-radius: 10rpx;
+    background: #181818;
     color: var(--wx-danger);
+    font-size: 28rpx;
+    line-height: 82rpx;
 }
 </style>
