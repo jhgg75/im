@@ -1,6 +1,7 @@
 using IMApp.API.Extensions;
 using IMApp.API.Hubs;
 using IMApp.API.JsonConverters;
+using IMApp.API.Middleware;
 using IMApp.Application.Common.Interfaces;
 using IMApp.Infrastructure.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -100,6 +101,7 @@ app.UseRouting();
 app.UseCors("Default");
 app.UseStaticFiles();
 app.UseSerilogRequestLogging();
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 

@@ -133,6 +133,116 @@ function rawRequest(options) {
     });
 }
 
+function flattenErrorValues(value) {
+    if (!value) {
+        return [];
+    }
+
+    if (typeof value === 'string') {
+        return value.trim() ? [value.trim()] : [];
+    }
+
+    if (Array.isArray(value)) {
+        return value.flatMap((item) => flattenErrorValues(item));
+    }
+
+    if (typeof value === 'object') {
+        return Object.values(value).flatMap((item) => flattenErrorValues(item));
+    }
+
+    return [];
+}
+
+function parsePayload(payload) {
+    if (typeof payload !== 'string') {
+        return payload;
+    }
+
+    try {
+        return JSON.parse(payload);
+    } catch (error) {
+        return payload;
+    }
+}
+
+function getStatusMessage(statusCode, fallback = '请求失败') {
+    const statusMap = {
+        400: '请求参数有误',
+        401: '登录已过期，请重新登录',
+        403: '没有权限执行该操作',
+        404: '接口或资源不存在',
+        408: '请求超时，请稍后重试',
+        409: '操作冲突，请刷新后重试',
+        413: '上传内容过大',
+        415: '文件类型不支持',
+        422: '提交内容校验失败',
+        429: '操作太频繁，请稍后再试',
+        500: '服务器内部异常',
+        502: '网关异常，请稍后重试',
+        503: '服务暂不可用，请稍后重试',
+        504: '服务响应超时，请稍后重试'
+    };
+
+    return statusMap[statusCode] || fallback;
+}
+
+function extractErrorMessage(payload, fallback = '请求失败', statusCode = 0) {
+    const data = parsePayload(payload);
+
+    if (!data) {
+        return statusCode ? getStatusMessage(statusCode, fallback) : fallback;
+    }
+
+    if (typeof data === 'string') {
+        return data.trim() || fallback;
+    }
+
+    if (typeof data !== 'object') {
+        return fallback;
+    }
+
+    const nestedMessage = data.data && typeof data.data === 'object'
+        ? extractErrorMessage(data.data, '', statusCode)
+        : '';
+
+    const errorItems = flattenErrorValues(data.errors || data.Errors);
+    const validationItems = flattenErrorValues(data.validationErrors || data.ValidationErrors);
+    const detail = data.detail || data.Detail;
+    const message = data.message || data.Message || data.error || data.Error || data.title || data.Title || nestedMessage;
+    const merged = [...errorItems, ...validationItems].filter(Boolean);
+
+    if (merged.length) {
+        return merged.slice(0, 3).join('；');
+    }
+
+    if (message) {
+        return String(message);
+    }
+
+    if (detail) {
+        return String(detail);
+    }
+
+    return statusCode ? getStatusMessage(statusCode, fallback) : fallback;
+}
+
+function normalizeNetworkError(error) {
+    const raw = String(error?.errMsg || error?.message || error || '');
+    if (/timeout|timed out/i.test(raw)) {
+        return '请求超时，请检查服务器是否正常运行';
+    }
+
+    if (/abort/i.test(raw)) {
+        return '请求已取消';
+    }
+
+    if (/fail|failed|ECONNREFUSED|ERR_CONNECTION_REFUSED|ERR_NETWORK|NetworkError/i.test(raw)) {
+        return `无法连接服务器：${getBaseUrl()}`;
+    }
+
+    return raw || `无法连接服务器：${getBaseUrl()}`;
+}
+
 async function refreshAccessToken() {
     const refreshToken = getRefreshToken();
     if (!refreshToken) {
@@ -197,10 +307,11 @@ async function baseRequest({
         });
     } catch (error) {
         console.error('网络请求失败', error);
-        throw new Error('网络连接失败，请检查后端服务地址');
+        throw new Error(normalizeNetworkError(error));
     }
 
-    const { statusCode, data: payload } = response;
+    const { statusCode } = response;
+    const payload = parsePayload(response.data);
 
     if (statusCode === 401 && withAuth && retryOnUnauthorized) {
         try {
@@ -220,16 +331,16 @@ async function baseRequest({
     }
 
     if (statusCode < 200 || statusCode >= 300) {
-        throw new Error(payload?.message || '请求失败');
+        throw new Error(extractErrorMessage(payload, getStatusMessage(statusCode), statusCode));
     }
 
     if (payload && typeof payload === 'object' && 'success' in payload) {
         if (!payload.success) {
-            throw new Error(payload.message || '请求失败');
+            throw new Error(extractErrorMessage(payload, '请求失败', statusCode));
         }
 
         if (payload.data && typeof payload.data === 'object' && 'success' in payload.data && !payload.data.success) {
-            throw new Error(payload.data.message || payload.message || '请求失败');
+            throw new Error(extractErrorMessage(payload.data, extractErrorMessage(payload, '请求失败', statusCode), statusCode));
         }
 
         return payload.data;
@@ -287,16 +398,7 @@ export const request = {
                 timeout: TIMEOUT,
                 header: buildAuthHeader(options.header),
                 success: async (response) => {
-                    let payload = response.data;
-
-                    if (typeof payload === 'string') {
-                        try {
-                            payload = JSON.parse(payload);
-                        } catch (error) {
-                            reject(new Error('上传响应解析失败'));
-                            return;
-                        }
-                    }
+                    const payload = parsePayload(response.data);
 
                     if (response.statusCode === 401 && retryOnUnauthorized) {
                         try {
@@ -313,18 +415,18 @@ export const request = {
                     }
 
                     if (response.statusCode < 200 || response.statusCode >= 300) {
-                        reject(new Error(payload?.message || '上传失败'));
+                        reject(new Error(extractErrorMessage(payload, getStatusMessage(response.statusCode, '上传失败'), response.statusCode)));
                         return;
                     }
 
                     if (payload && typeof payload === 'object' && 'success' in payload) {
                         if (!payload.success) {
-                            reject(new Error(payload.message || '上传失败'));
+                            reject(new Error(extractErrorMessage(payload, '上传失败', response.statusCode)));
                             return;
                         }
 
                         if (payload.data && typeof payload.data === 'object' && 'success' in payload.data && !payload.data.success) {
-                            reject(new Error(payload.data.message || payload.message || '上传失败'));
+                            reject(new Error(extractErrorMessage(payload.data, extractErrorMessage(payload, '上传失败', response.statusCode), response.statusCode)));
                             return;
                         }
 
@@ -334,7 +436,7 @@ export const request = {
 
                     resolve(payload);
                 },
-                fail: () => reject(new Error('头像上传失败，请检查网络连接'))
+                fail: (error) => reject(new Error(normalizeNetworkError(error)))
             });
         });
     },
@@ -357,7 +459,7 @@ export const request = {
             });
         } catch (error) {
             console.error('文件上传失败', error);
-            throw new Error('上传失败，请检查网络连接');
+            throw new Error(normalizeNetworkError(error));
         }
 
         let payload = null;
@@ -373,12 +475,12 @@ export const request = {
         }
 
         if (!response.ok) {
-            throw new Error(payload?.message || '上传失败');
+            throw new Error(extractErrorMessage(payload, getStatusMessage(response.status, '上传失败'), response.status));
         }
 
         if (payload && typeof payload === 'object' && 'success' in payload) {
             if (!payload.success) {
-                throw new Error(payload.message || '上传失败');
+                throw new Error(extractErrorMessage(payload, '上传失败', response.status));
             }
 
             return payload.data;
