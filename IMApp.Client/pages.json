@@ -51,6 +51,14 @@
             }
         },
         {
+            "path": "pages/moments/moments",
+            "style": {
+                "navigationStyle": "custom",
+                "navigationBarTitleText": "朋友圈",
+                "disableScroll": true
+            }
+        },
+        {
             "path": "pages/user/detail/detail",
             "style": {
                 "navigationStyle": "custom",

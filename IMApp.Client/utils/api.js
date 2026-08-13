@@ -180,3 +180,36 @@ export const messageApi = {
         return request.get('/api/messages/offline');
     }
 };
+
+export const momentApi = {
+    getTimeline(page = 1, pageSize = 20) {
+        return request.get('/api/moments', {
+            page,
+            pageSize
+        });
+    },
+
+    create(payload) {
+        return request.post('/api/moments', payload);
+    },
+
+    toggleLike(momentId) {
+        return request.post(`/api/moments/${momentId}/like`);
+    },
+
+    comment(momentId, payload) {
+        return request.post(`/api/moments/${momentId}/comments`, payload);
+    },
+
+    getNotifications() {
+        return request.get('/api/moments/notifications');
+    },
+
+    getStats() {
+        return request.get('/api/moments/stats');
+    },
+
+    markNotificationsRead() {
+        return request.post('/api/moments/notifications/read');
+    }
+};

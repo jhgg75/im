@@ -24,6 +24,67 @@ public static class DatabaseSchemaFixer
             "DeletedAt",
             "TEXT NULL",
             cancellationToken);
+
+        await CreateTableIfMissingAsync(dbContext, "Moments", """
+            CREATE TABLE Moments (
+                Id TEXT NOT NULL CONSTRAINT PK_Moments PRIMARY KEY,
+                UserId TEXT NOT NULL,
+                Content TEXT NOT NULL,
+                ImagesJson TEXT NULL,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NULL,
+                IsDeleted INTEGER NOT NULL DEFAULT 0,
+                DeletedAt TEXT NULL,
+                CONSTRAINT FK_Moments_Users_UserId FOREIGN KEY (UserId) REFERENCES Users (Id) ON DELETE CASCADE
+            );
+            """, cancellationToken);
+
+        await CreateTableIfMissingAsync(dbContext, "MomentLikes", """
+            CREATE TABLE MomentLikes (
+                Id TEXT NOT NULL CONSTRAINT PK_MomentLikes PRIMARY KEY,
+                MomentId TEXT NOT NULL,
+                UserId TEXT NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                CONSTRAINT FK_MomentLikes_Moments_MomentId FOREIGN KEY (MomentId) REFERENCES Moments (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_MomentLikes_Users_UserId FOREIGN KEY (UserId) REFERENCES Users (Id) ON DELETE CASCADE
+            );
+            """, cancellationToken);
+
+        await CreateTableIfMissingAsync(dbContext, "MomentComments", """
+            CREATE TABLE MomentComments (
+                Id TEXT NOT NULL CONSTRAINT PK_MomentComments PRIMARY KEY,
+                MomentId TEXT NOT NULL,
+                UserId TEXT NOT NULL,
+                Content TEXT NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                CONSTRAINT FK_MomentComments_Moments_MomentId FOREIGN KEY (MomentId) REFERENCES Moments (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_MomentComments_Users_UserId FOREIGN KEY (UserId) REFERENCES Users (Id) ON DELETE CASCADE
+            );
+            """, cancellationToken);
+
+        await CreateTableIfMissingAsync(dbContext, "MomentNotifications", """
+            CREATE TABLE MomentNotifications (
+                Id TEXT NOT NULL CONSTRAINT PK_MomentNotifications PRIMARY KEY,
+                OwnerUserId TEXT NOT NULL,
+                ActorUserId TEXT NOT NULL,
+                MomentId TEXT NOT NULL,
+                CommentId TEXT NULL,
+                Type INTEGER NOT NULL,
+                IsRead INTEGER NOT NULL DEFAULT 0,
+                CreatedAt TEXT NOT NULL,
+                ReadAt TEXT NULL,
+                CONSTRAINT FK_MomentNotifications_Users_OwnerUserId FOREIGN KEY (OwnerUserId) REFERENCES Users (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_MomentNotifications_Users_ActorUserId FOREIGN KEY (ActorUserId) REFERENCES Users (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_MomentNotifications_Moments_MomentId FOREIGN KEY (MomentId) REFERENCES Moments (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_MomentNotifications_MomentComments_CommentId FOREIGN KEY (CommentId) REFERENCES MomentComments (Id) ON DELETE SET NULL
+            );
+            """, cancellationToken);
+
+        await CreateIndexIfMissingAsync(dbContext, "IX_Moments_UserId_IsDeleted_CreatedAt", "CREATE INDEX IX_Moments_UserId_IsDeleted_CreatedAt ON Moments (UserId, IsDeleted, CreatedAt);", cancellationToken);
+        await CreateIndexIfMissingAsync(dbContext, "IX_Moments_IsDeleted_CreatedAt", "CREATE INDEX IX_Moments_IsDeleted_CreatedAt ON Moments (IsDeleted, CreatedAt);", cancellationToken);
+        await CreateIndexIfMissingAsync(dbContext, "IX_MomentLikes_MomentId_UserId", "CREATE UNIQUE INDEX IX_MomentLikes_MomentId_UserId ON MomentLikes (MomentId, UserId);", cancellationToken);
+        await CreateIndexIfMissingAsync(dbContext, "IX_MomentComments_MomentId_CreatedAt", "CREATE INDEX IX_MomentComments_MomentId_CreatedAt ON MomentComments (MomentId, CreatedAt);", cancellationToken);
+        await CreateIndexIfMissingAsync(dbContext, "IX_MomentNotifications_OwnerUserId_IsRead_CreatedAt", "CREATE INDEX IX_MomentNotifications_OwnerUserId_IsRead_CreatedAt ON MomentNotifications (OwnerUserId, IsRead, CreatedAt);", cancellationToken);
     }
 
     private static async Task AddColumnIfMissingAsync(
@@ -56,6 +117,88 @@ public static class DatabaseSchemaFixer
             await using var alterCommand = connection.CreateCommand();
             alterCommand.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {columnDefinition};";
             await alterCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            if (shouldClose)
+            {
+                await connection.CloseAsync();
+            }
+        }
+    }
+
+    private static async Task CreateTableIfMissingAsync(
+        IMAppDbContext dbContext,
+        string tableName,
+        string createSql,
+        CancellationToken cancellationToken)
+    {
+        var connection = dbContext.Database.GetDbConnection();
+        var shouldClose = connection.State != System.Data.ConnectionState.Open;
+        if (shouldClose)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        try
+        {
+            await using var checkCommand = connection.CreateCommand();
+            checkCommand.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = $tableName;";
+            var parameter = checkCommand.CreateParameter();
+            parameter.ParameterName = "$tableName";
+            parameter.Value = tableName;
+            checkCommand.Parameters.Add(parameter);
+
+            var exists = await checkCommand.ExecuteScalarAsync(cancellationToken);
+            if (exists != null)
+            {
+                return;
+            }
+
+            await using var createCommand = connection.CreateCommand();
+            createCommand.CommandText = createSql;
+            await createCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            if (shouldClose)
+            {
+                await connection.CloseAsync();
+            }
+        }
+    }
+
+    private static async Task CreateIndexIfMissingAsync(
+        IMAppDbContext dbContext,
+        string indexName,
+        string createSql,
+        CancellationToken cancellationToken)
+    {
+        var connection = dbContext.Database.GetDbConnection();
+        var shouldClose = connection.State != System.Data.ConnectionState.Open;
+        if (shouldClose)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        try
+        {
+            await using var checkCommand = connection.CreateCommand();
+            checkCommand.CommandText = "SELECT name FROM sqlite_master WHERE type = 'index' AND name = $indexName;";
+            var parameter = checkCommand.CreateParameter();
+            parameter.ParameterName = "$indexName";
+            parameter.Value = indexName;
+            checkCommand.Parameters.Add(parameter);
+
+            var exists = await checkCommand.ExecuteScalarAsync(cancellationToken);
+            if (exists != null)
+            {
+                return;
+            }
+
+            await using var createCommand = connection.CreateCommand();
+            createCommand.CommandText = createSql;
+            await createCommand.ExecuteNonQueryAsync(cancellationToken);
         }
         finally
         {

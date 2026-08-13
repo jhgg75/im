@@ -655,3 +655,92 @@ public class UserConversationSummaryRepository : Repository<UserConversationSumm
         }
     }
 }
+
+public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
+{
+    public MomentRepository(IMAppDbContext context) : base(context)
+    {
+    }
+
+    public async Task<IReadOnlyList<Moment>> GetTimelineAsync(Guid currentUserId, IEnumerable<Guid> visibleUserIds, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var visibleIdSet = visibleUserIds.Append(currentUserId).ToHashSet();
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+
+        return await Context.Moments
+            .Include(x => x.User)
+            .Include(x => x.Likes)
+            .ThenInclude(x => x.User)
+            .Include(x => x.Comments.OrderBy(c => c.CreatedAt))
+            .ThenInclude(x => x.User)
+            .Where(x => !x.IsDeleted && visibleIdSet.Contains(x.UserId))
+            .OrderByDescending(x => x.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<Moment?> GetDetailAsync(Guid momentId, CancellationToken cancellationToken = default)
+    {
+        return await Context.Moments
+            .Include(x => x.User)
+            .Include(x => x.Likes)
+            .ThenInclude(x => x.User)
+            .Include(x => x.Comments.OrderBy(c => c.CreatedAt))
+            .ThenInclude(x => x.User)
+            .FirstOrDefaultAsync(x => x.Id == momentId && !x.IsDeleted, cancellationToken);
+    }
+
+    public async Task<MomentLike?> GetLikeAsync(Guid momentId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await Context.MomentLikes.FirstOrDefaultAsync(x => x.MomentId == momentId && x.UserId == userId, cancellationToken);
+    }
+
+    public async Task AddLikeAsync(MomentLike like, CancellationToken cancellationToken = default)
+    {
+        await Context.MomentLikes.AddAsync(like, cancellationToken);
+    }
+
+    public Task RemoveLikeAsync(MomentLike like, CancellationToken cancellationToken = default)
+    {
+        Context.MomentLikes.Remove(like);
+        return Task.CompletedTask;
+    }
+
+    public async Task AddCommentAsync(MomentComment comment, CancellationToken cancellationToken = default)
+    {
+        await Context.MomentComments.AddAsync(comment, cancellationToken);
+    }
+
+    public async Task AddNotificationAsync(MomentNotification notification, CancellationToken cancellationToken = default)
+    {
+        await Context.MomentNotifications.AddAsync(notification, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MomentNotification>> GetNotificationsAsync(Guid ownerUserId, int count, CancellationToken cancellationToken = default)
+    {
+        return await Context.MomentNotifications
+            .Include(x => x.ActorUser)
+            .Include(x => x.Moment)
+            .Include(x => x.Comment)
+            .Where(x => x.OwnerUserId == ownerUserId)
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(Math.Clamp(count, 1, 50))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<int> GetUnreadNotificationCountAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
+    {
+        return await Context.MomentNotifications.CountAsync(x => x.OwnerUserId == ownerUserId && !x.IsRead, cancellationToken);
+    }
+
+    public async Task MarkNotificationsReadAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
+    {
+        await Context.MomentNotifications
+            .Where(x => x.OwnerUserId == ownerUserId && !x.IsRead)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.IsRead, true)
+                .SetProperty(x => x.ReadAt, DateTime.UtcNow), cancellationToken);
+    }
+}

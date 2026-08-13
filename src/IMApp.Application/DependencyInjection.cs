@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<IFriendRequestService, FriendRequestAppService>();
         services.AddScoped<IConversationService, ConversationAppService>();
         services.AddScoped<IMessageService, MessageAppService>();
+        services.AddScoped<IMomentService, MomentAppService>();
         return services;
     }
 }

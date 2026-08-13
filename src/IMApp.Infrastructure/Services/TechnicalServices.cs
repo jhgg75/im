@@ -240,6 +240,7 @@ public static class DependencyInjection
         services.AddScoped<IConversationRepository, ConversationRepository>();
         services.AddScoped<IMessageRepository, MessageRepository>();
         services.AddScoped<IUserConversationSummaryRepository, UserConversationSummaryRepository>();
+        services.AddScoped<IMomentRepository, MomentRepository>();
 
         services.AddSingleton<IIdentityService, JwtIdentityService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();

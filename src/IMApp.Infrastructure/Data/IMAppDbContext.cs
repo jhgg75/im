@@ -18,6 +18,10 @@ public class IMAppDbContext : DbContext
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<UserConversationSummary> UserConversationSummaries => Set<UserConversationSummary>();
+    public DbSet<Moment> Moments => Set<Moment>();
+    public DbSet<MomentLike> MomentLikes => Set<MomentLike>();
+    public DbSet<MomentComment> MomentComments => Set<MomentComment>();
+    public DbSet<MomentNotification> MomentNotifications => Set<MomentNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -181,6 +185,87 @@ public class IMAppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.LastMessageId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Moment>(entity =>
+        {
+            entity.ToTable("Moments");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Content).HasMaxLength(2000).IsRequired();
+            entity.Property(x => x.ImagesJson).HasMaxLength(4000);
+
+            entity.HasIndex(x => new { x.UserId, x.IsDeleted, x.CreatedAt });
+            entity.HasIndex(x => new { x.IsDeleted, x.CreatedAt });
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MomentLike>(entity =>
+        {
+            entity.ToTable("MomentLikes");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.MomentId, x.UserId }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.CreatedAt });
+
+            entity.HasOne(x => x.Moment)
+                .WithMany(x => x.Likes)
+                .HasForeignKey(x => x.MomentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MomentComment>(entity =>
+        {
+            entity.ToTable("MomentComments");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Content).HasMaxLength(500).IsRequired();
+            entity.HasIndex(x => new { x.MomentId, x.CreatedAt });
+            entity.HasIndex(x => new { x.UserId, x.CreatedAt });
+
+            entity.HasOne(x => x.Moment)
+                .WithMany(x => x.Comments)
+                .HasForeignKey(x => x.MomentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MomentNotification>(entity =>
+        {
+            entity.ToTable("MomentNotifications");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.OwnerUserId, x.IsRead, x.CreatedAt });
+            entity.HasIndex(x => new { x.MomentId, x.CreatedAt });
+
+            entity.HasOne(x => x.OwnerUser)
+                .WithMany()
+                .HasForeignKey(x => x.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.ActorUser)
+                .WithMany()
+                .HasForeignKey(x => x.ActorUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Moment)
+                .WithMany()
+                .HasForeignKey(x => x.MomentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Comment)
+                .WithMany()
+                .HasForeignKey(x => x.CommentId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

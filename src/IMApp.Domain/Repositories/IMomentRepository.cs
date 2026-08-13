@@ -1,0 +1,18 @@
+using IMApp.Domain.Common.Interfaces;
+using IMApp.Domain.Entities;
+
+namespace IMApp.Domain.Repositories;
+
+public interface IMomentRepository : ISoftDeleteRepository<Moment>
+{
+    Task<IReadOnlyList<Moment>> GetTimelineAsync(Guid currentUserId, IEnumerable<Guid> visibleUserIds, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<Moment?> GetDetailAsync(Guid momentId, CancellationToken cancellationToken = default);
+    Task<MomentLike?> GetLikeAsync(Guid momentId, Guid userId, CancellationToken cancellationToken = default);
+    Task AddLikeAsync(MomentLike like, CancellationToken cancellationToken = default);
+    Task RemoveLikeAsync(MomentLike like, CancellationToken cancellationToken = default);
+    Task AddCommentAsync(MomentComment comment, CancellationToken cancellationToken = default);
+    Task AddNotificationAsync(MomentNotification notification, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<MomentNotification>> GetNotificationsAsync(Guid ownerUserId, int count, CancellationToken cancellationToken = default);
+    Task<int> GetUnreadNotificationCountAsync(Guid ownerUserId, CancellationToken cancellationToken = default);
+    Task MarkNotificationsReadAsync(Guid ownerUserId, CancellationToken cancellationToken = default);
+}
