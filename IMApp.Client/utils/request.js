@@ -165,6 +165,30 @@ function parsePayload(payload) {
     }
 }
 
+function extractPlainTextError(text, fallback = '请求失败') {
+    const raw = String(text || '').trim();
+    if (!raw) {
+        return fallback;
+    }
+
+    const firstLine = raw.split(/\r?\n/).find((line) => line.trim())?.trim() || '';
+    const exceptionMatch = firstLine.match(/^(?:[\w.]+Exception):\s*(.+)$/);
+    if (exceptionMatch?.[1]) {
+        return exceptionMatch[1].trim();
+    }
+
+    const htmlTitleMatch = raw.match(/<title[^>]*>(.*?)<\/title>/i);
+    if (htmlTitleMatch?.[1]) {
+        return htmlTitleMatch[1].replace(/\s+/g, ' ').trim();
+    }
+
+    if (/ at\s+[\w.]+\(.*\)|--- End of stack trace|HEADERS\s*=+/i.test(raw)) {
+        return fallback;
+    }
+
+    return firstLine.slice(0, 120) || fallback;
+}
+
 function getStatusMessage(statusCode, fallback = '请求失败') {
     const statusMap = {
         400: '请求参数有误',
@@ -194,7 +218,7 @@ function extractErrorMessage(payload, fallback = '请求失败', statusCode = 0)
     }
 
     if (typeof data === 'string') {
-        return data.trim() || fallback;
+        return extractPlainTextError(data, statusCode ? getStatusMessage(statusCode, fallback) : fallback);
     }
 
     if (typeof data !== 'object') {

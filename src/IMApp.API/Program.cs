@@ -1,4 +1,5 @@
 using IMApp.API.Extensions;
+using IMApp.API.Filters;
 using IMApp.API.Hubs;
 using IMApp.API.JsonConverters;
 using IMApp.API.Middleware;
@@ -28,7 +29,11 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .WriteTo.File("logs/imapp-.log", rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14);
 });
 
-builder.Services.AddControllers()
+builder.Services.AddScoped<ApiExceptionFilter>();
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.AddService<ApiExceptionFilter>();
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
@@ -91,6 +96,8 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -101,7 +108,6 @@ app.UseRouting();
 app.UseCors("Default");
 app.UseStaticFiles();
 app.UseSerilogRequestLogging();
-app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 
