@@ -122,7 +122,8 @@
         <!-- #endif -->
 
         <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" @click="jumpToLatest">
-            <text>{{ newMessageCount }} 条新消息</text>
+            <text class="new-message-arrow">↓</text>
+            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}</text>
         </view>
 
         <view v-if="mentionResultVisible" class="mention-result-overlay" @tap="closeMentionResults">
@@ -401,7 +402,7 @@ export default {
             beforeSequence: null,
             currentUserId: '',
             scrollIntoView: '',
-            scrollWithAnimation: true,
+            scrollWithAnimation: false,
             bottomAnchorId: 'chat-bottom-anchor-init',
             composerHeight: 118,
             viewportHeight: 0,
@@ -640,6 +641,7 @@ export default {
             ]);
 
             await signalr.joinConversation(this.conversationId);
+            this.scrollWithAnimation = false;
             this.ensureBottomVisible(true);
             this.queueMarkAllRead();
         },
@@ -866,7 +868,7 @@ export default {
             const finish = () => {
                 this.historyPreserveActive = false;
                 this.historyRestoring = false;
-                this.scrollWithAnimation = true;
+                this.scrollWithAnimation = false;
             };
 
             if (delay > 0) {
@@ -1000,7 +1002,9 @@ export default {
                 return;
             }
 
-            const shouldFollow = this.isNearBottom || payload.senderId === this.currentUserId;
+            const isOwnMessage = payload.senderId === this.currentUserId;
+            const isComposing = this.inputFocused && !!this.draft.trim();
+            const shouldFollow = isOwnMessage || (this.isNearBottom && !isComposing);
             this.upsertMessage(payload);
 
             if (shouldFollow) {
@@ -1454,13 +1458,11 @@ export default {
         handleInputFocus() {
             this.inputFocused = true;
             this.showEmojiPanel = false;
-            this.ensureBottomVisible(this.isNearBottom);
         },
 
         handleInputBlur() {
             this.inputFocused = false;
             this.keyboardHeight = 0;
-            this.ensureBottomVisible(this.isNearBottom);
         },
 
         restoreComposerFocus() {
@@ -1747,6 +1749,10 @@ export default {
         },
 
         async openMoreSheet() {
+            this.showEmojiPanel = false;
+            this.showMentionPanel = false;
+            this.inputFocused = false;
+
             if (!this.isGroupConversation) {
                 try {
                     await this.preparePrivateContext();
@@ -2139,14 +2145,13 @@ export default {
             this.showEmojiPanel = !this.showEmojiPanel;
             if (this.showEmojiPanel) {
                 this.showMentionPanel = false;
+                this.inputFocused = false;
             }
-            this.ensureBottomVisible(true);
         },
 
         insertEmoji(emoji) {
             this.draft = `${this.draft}${emoji}`;
             this.syncMentionPanel();
-            this.ensureBottomVisible(true);
         },
 
         formatMessageContent(item) {
@@ -2317,7 +2322,7 @@ export default {
 .native-scroll {
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
 }
 
 .message-scroll.restoring,
@@ -2645,18 +2650,38 @@ export default {
     position: fixed;
     right: 24rpx;
     z-index: 15;
-    min-width: 160rpx;
-    height: 62rpx;
-    padding: 0 20rpx;
+    min-width: 78rpx;
+    height: 78rpx;
+    padding: 0 16rpx;
     border-radius: 999rpx;
     background: rgba(255, 255, 255, 0.96);
     display: flex;
     align-items: center;
+    gap: 6rpx;
     justify-content: center;
     color: #07a85a;
-    font-size: 24rpx;
-    box-shadow: 0 10rpx 26rpx rgba(0, 0, 0, 0.12);
-    border: 1rpx solid rgba(7, 193, 96, 0.12);
+    box-shadow: 0 12rpx 30rpx rgba(0, 0, 0, 0.16);
+    border: 1rpx solid rgba(7, 193, 96, 0.16);
+    backdrop-filter: blur(16rpx);
+}
+
+.new-message-arrow {
+    font-size: 34rpx;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.new-message-count {
+    min-width: 28rpx;
+    height: 28rpx;
+    padding: 0 7rpx;
+    border-radius: 999rpx;
+    background: #07c160;
+    color: #fff;
+    text-align: center;
+    font-size: 19rpx;
+    font-weight: 700;
+    line-height: 28rpx;
 }
 
 .detail-overlay {
