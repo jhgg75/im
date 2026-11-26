@@ -1173,7 +1173,11 @@ export default {
             }
 
             const selector = `#message-${item.id} .${kind === 'avatar' ? 'avatar' : 'bubble'}`;
-            const menu = await locateContextMenu(this, selector, actions, { grid, alignEnd: item.senderId === this.currentUserId });
+            const menu = await locateContextMenu(this, selector, actions, {
+                grid,
+                alignEnd: item.senderId === this.currentUserId,
+                bottomInset: grid ? this.composerHeight + this.keyboardHeight : 0
+            });
             if (menu && this.active && !this.disposed) this.messageMenu = { ...menu, item, kind };
         },
 

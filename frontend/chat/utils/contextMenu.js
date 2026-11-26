@@ -2,7 +2,7 @@ const edge = 8;
 const space = 8;
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
-export function locateContextMenu(component, selector, actions, { grid, point, alignEnd } = {}) {
+export function locateContextMenu(component, selector, actions, { grid, point, alignEnd, bottomInset = 0 } = {}) {
     const layout = (bounds, anchor) => {
         if (!bounds || !anchor) return null;
 
@@ -10,6 +10,7 @@ export function locateContextMenu(component, selector, actions, { grid, point, a
         const columns = grid ? Math.min(actions.length, 5, Math.max(1, Math.floor(maxWidth / 66))) : 1;
         const width = Math.min(maxWidth, grid ? Math.max(152, columns * 66 + 12) : 190);
         const height = Math.ceil(actions.length / columns) * (grid ? 60 : 36) + 12;
+        const bottomLimit = Math.max(height + 2 * edge, bounds.height - bottomInset) - edge;
         const anchorMiddle = anchor.left - bounds.left + anchor.width / 2;
         const x = point ? point.x - bounds.left
             : grid ? anchorMiddle - width / 2
@@ -17,9 +18,9 @@ export function locateContextMenu(component, selector, actions, { grid, point, a
         const left = clamp(x, edge, maxWidth + edge - width);
         const below = point ? point.y - bounds.top + 3 : anchor.bottom - bounds.top + space;
         const above = (point ? point.y : anchor.top) - bounds.top - height - space;
-        const canFitBelow = below + height <= bounds.height - edge;
+        const canFitBelow = below + height <= bottomLimit;
         const aboveAnchor = !canFitBelow && above >= edge;
-        const top = clamp(aboveAnchor ? above : below, edge, bounds.height - height - edge);
+        const top = clamp(aboveAnchor ? above : below, edge, bottomLimit - height);
 
         return {
             actions,
