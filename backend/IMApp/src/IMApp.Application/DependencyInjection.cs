@@ -1,0 +1,22 @@
+using IMApp.Application.Administration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace IMApp.Application.Services;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddTransient<IAuthService, AuthAppService>();
+        services.AddTransient<IUserService, UserAppService>();
+        services.AddTransient<IContactService, ContactAppService>();
+        services.AddTransient<IFriendRequestService, FriendRequestAppService>();
+        services.AddTransient<IConversationService, ConversationAppService>();
+        services.AddTransient<IMessageService, MessageAppService>();
+        services.AddTransient<IMomentService, MomentAppService>();
+        services.AddSingleton<IFaultAnalysisService, FaultAnalysisAppService>();
+        services.AddTransient<IAdministrationAppService, AdministrationAppService>();
+        services.AddTransient<IAdministrationAuthenticationAppService, AdministrationAuthenticationAppService>();
+        return services;
+    }
+}

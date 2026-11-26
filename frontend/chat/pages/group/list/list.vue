@@ -1,0 +1,212 @@
+<template>
+    <view class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
+        <view class="top-bar">
+            <button class="back-btn" aria-label="返回" @tap="goBack"></button>
+            <text class="headline title">群聊</text>
+            <view class="right-placeholder"></view>
+        </view>
+
+        <view class="search-box" @tap="focusSearch">
+            <view class="search-inner">
+                <view class="search-icon" aria-hidden="true"></view>
+                <input
+                    v-model.trim="keyword"
+                    class="search-input"
+                    placeholder="搜索群聊"
+                    placeholder-class="field-placeholder"
+                    confirm-type="search"
+                    :focus="searchFocused"
+                    @blur="searchFocused = false"
+                />
+            </view>
+        </view>
+
+        <scroll-view class="content-scroll" scroll-y>
+            <view class="scroll-content">
+                <view class="action-row" @tap="createGroup">
+                    <view class="group-avatar create-avatar">
+                        <text>+</text>
+                    </view>
+                    <view class="group-main">
+                        <text class="headline group-name">发起群聊</text>
+                    </view>
+                </view>
+
+                <view v-if="loading" class="empty-card">正在加载群聊...</view>
+                <view v-else-if="!filteredGroups.length" class="empty-card">{{ keyword ? '没有找到相关群聊' : '暂无群聊' }}</view>
+
+                <view v-else class="group-list">
+                    <view
+                        v-for="item in filteredGroups"
+                        :key="item.id"
+                        class="group-row"
+                        @tap="openGroup(item)"
+                    >
+                        <view class="group-avatar">
+                            <image v-if="item.avatar" class="group-avatar-image" :src="item.avatar" mode="aspectFill" />
+                            <text v-else>{{ getAvatarText(item.title) }}</text>
+                        </view>
+                        <view class="group-main">
+                            <text class="headline group-name">{{ item.title || '群聊' }}</text>
+                        </view>
+                    </view>
+                </view>
+            </view>
+        </scroll-view>
+    </view>
+</template>
+
+<script>
+import signalr from '@/utils/signalr.js';
+import { conversationApi } from '@/utils/api.js';
+import { showToast } from '@/utils/request.js';
+
+export default {
+    data() {
+        return {
+            statusBarHeight: 0,
+            keyword: '',
+            searchFocused: false,
+            groups: [],
+            loading: false
+        };
+    },
+    computed: {
+        filteredGroups() {
+            const keyword = this.keyword.trim().toLowerCase();
+            if (!keyword) {
+                return this.groups;
+            }
+
+            return this.groups.filter((item) => (item.title || '').toLowerCase().includes(keyword));
+        }
+    },
+    onLoad() {
+        this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
+        this.handleConversationRefresh = this.handleConversationRefresh.bind(this);
+        signalr.on('Reconnected', this.handleConversationRefresh);
+        uni.$on('conversation-refresh', this.handleConversationRefresh);
+    },
+    onShow() {
+        this.ensureRealtimeConnected();
+        this.loadGroups();
+    },
+    onUnload() {
+        signalr.off('Reconnected', this.handleConversationRefresh);
+        uni.$off('conversation-refresh', this.handleConversationRefresh);
+    },
+    methods: {
+        async ensureRealtimeConnected() {
+            try {
+                await signalr.start();
+            } catch (error) {
+                console.error('群聊列表实时连接失败', error);
+            }
+        },
+        handleConversationRefresh() {
+            this.loadGroups();
+        },
+        async loadGroups() {
+            this.loading = true;
+            try {
+                const data = await conversationApi.getMine();
+                this.groups = (data || []).filter((item) => Number(item.type) === 2);
+            } catch (error) {
+                console.error('加载群聊失败', error);
+                showToast(error.message || '加载群聊失败');
+            } finally {
+                this.loading = false;
+            }
+        },
+        openGroup(item) {
+            uni.navigateTo({
+                url: `/pages/chat/chat?id=${item.id}&title=${encodeURIComponent(item.title || '群聊')}`
+            });
+        },
+        createGroup() {
+            uni.navigateTo({
+                url: '/pages/group/create/create'
+            });
+        },
+        focusSearch() {
+            this.searchFocused = false;
+            this.$nextTick(() => {
+                this.searchFocused = true;
+            });
+        },
+        getAvatarText(name) {
+            return (name || '群').slice(0, 1).toUpperCase();
+        },
+        goBack() {
+            uni.navigateBack();
+        }
+    }
+};
+</script>
+
+<style lang="scss" scoped>
+@use "../../contacts/directory" as directory;
+
+@include directory.canvas;
+@include directory.navigation;
+@include directory.scroller;
+@include directory.search;
+
+.action-row,
+.group-list {
+    @include directory.card;
+}
+
+.action-row,
+.group-row {
+    min-height: 104rpx;
+    padding: 12rpx 18rpx;
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+}
+
+.action-row {
+    margin-bottom: 16rpx;
+}
+
+.group-row + .group-row {
+    border-top: 1rpx solid var(--wx-line-soft);
+}
+
+.action-row:active,
+.group-row:active {
+    background: var(--wx-pressed);
+}
+
+.group-avatar {
+    @include directory.avatar(68rpx);
+}
+
+.create-avatar {
+    font-size: 42rpx;
+    font-weight: 400;
+}
+
+.group-avatar-image {
+    width: 100%;
+    height: 100%;
+}
+
+.group-main {
+    min-width: 0;
+    flex: 1;
+}
+
+.group-name {
+    @include directory.ellipsis;
+    font-size: 29rpx;
+}
+
+.empty-card {
+    padding: 56rpx 24rpx;
+    color: var(--wx-text-2);
+    text-align: center;
+    font-size: 26rpx;
+}
+</style>

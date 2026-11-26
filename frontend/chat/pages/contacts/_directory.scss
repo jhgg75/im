@@ -1,0 +1,172 @@
+@mixin canvas {
+    .page-shell {
+        min-height: 100vh;
+        min-height: 100dvh;
+        color: var(--wx-text);
+        background: var(--wx-bg);
+    }
+}
+
+@mixin scroller {
+    .page-shell {
+        position: relative;
+        height: 100vh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .content-scroll {
+        height: 0;
+        min-height: 0;
+        flex: 1 1 0;
+    }
+
+    .scroll-content {
+        width: 100%;
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 14rpx 32rpx 28rpx;
+    }
+}
+
+@mixin navigation {
+    .top-bar {
+        min-height: calc(92rpx + var(--directory-status-top));
+        padding: var(--directory-status-top) 26rpx 0;
+        display: grid;
+        grid-template-columns: 136rpx minmax(0, 1fr) 136rpx;
+        align-items: center;
+        flex: 0 0 auto;
+        border-bottom: 1rpx solid var(--wx-line-soft);
+        background: var(--wx-nav);
+    }
+
+    .back-btn {
+        width: 68rpx;
+        height: 68rpx;
+        margin: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 12rpx;
+        color: var(--wx-text);
+        line-height: 1;
+    }
+
+    .back-btn:active {
+        background: var(--wx-pressed);
+    }
+
+    .back-btn::before {
+        content: '';
+        width: 16rpx;
+        height: 16rpx;
+        border-left: 3rpx solid currentColor;
+        border-bottom: 3rpx solid currentColor;
+        transform: rotate(45deg);
+    }
+
+    .title {
+        min-width: 0;
+        overflow: hidden;
+        font-size: 33rpx;
+        text-align: center;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+@mixin search {
+    .search-box {
+        width: 100%;
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 18rpx 32rpx 12rpx;
+        flex: 0 0 auto;
+    }
+
+    .search-inner {
+        min-height: 76rpx;
+        padding: 0 22rpx;
+        display: flex;
+        align-items: center;
+        gap: 17rpx;
+        border: 1rpx solid var(--wx-line-soft);
+        border-radius: 15rpx;
+        background: var(--wx-input);
+        color: var(--wx-text-2);
+    }
+
+    .search-inner:focus-within {
+        border-color: var(--wx-brand);
+    }
+
+    .search-icon {
+        position: relative;
+        width: 22rpx;
+        height: 22rpx;
+        flex: 0 0 22rpx;
+        border: 2rpx solid currentColor;
+        border-radius: 50%;
+    }
+
+    .search-icon::after {
+        content: '';
+        position: absolute;
+        right: -7rpx;
+        bottom: -3rpx;
+        width: 9rpx;
+        height: 2rpx;
+        border-radius: 2rpx;
+        background: currentColor;
+        transform: rotate(45deg);
+    }
+
+    .search-input {
+        height: 74rpx;
+        min-width: 0;
+        flex: 1;
+        color: var(--wx-text);
+        font-size: 28rpx;
+    }
+
+    .field-placeholder {
+        color: var(--wx-text-3);
+    }
+}
+
+@mixin card {
+    overflow: hidden;
+    border: 1rpx solid var(--wx-line-soft);
+    border-radius: 20rpx;
+    background: var(--wx-card);
+}
+
+@mixin avatar($size: 74rpx) {
+    width: $size;
+    height: $size;
+    flex: 0 0 $size;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 14rpx;
+    background: var(--wx-accent-muted);
+    color: var(--wx-brand-deep);
+    font-size: 30rpx;
+    font-weight: 700;
+}
+
+@mixin ellipsis {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@mixin field {
+    border: 1rpx solid var(--wx-line);
+    border-radius: 13rpx;
+    background: var(--wx-input);
+    color: var(--wx-text);
+}

@@ -1,0 +1,375 @@
+<template>
+    <view class="page-shell safe-bottom" :class="appThemeClass">
+        <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
+            <view class="top-bar-inner">
+                <text class="headline title">我</text>
+            </view>
+        </view>
+
+        <view class="content">
+            <button class="profile-card" :disabled="avatarUploading" aria-label="更换头像" @click="chooseAvatar">
+                <view class="avatar" aria-hidden="true">
+                    <image v-if="profile.avatar" class="avatar-image" :src="profile.avatar" mode="aspectFill" />
+                    <text v-else>{{ getAvatarText(profile.nickname || profile.username) }}</text>
+                </view>
+                <view class="user-meta">
+                    <text class="user-name ellipsis">{{ profile.nickname || profile.username || '我的资料' }}</text>
+                    <text v-if="profile.username" class="user-id ellipsis">账号 {{ profile.username }}</text>
+                </view>
+                <text class="edit-label">更换头像</text>
+            </button>
+
+            <view class="menu-section">
+                <button class="menu-row" @click="openMoments">
+                    <view class="icon-tile" aria-hidden="true">
+                        <text class="picture-icon"></text>
+                    </view>
+                    <text class="menu-title">朋友圈</text>
+                    <text class="chevron" aria-hidden="true"></text>
+                </button>
+                <button class="menu-row" @click="openSettings">
+                    <view class="icon-tile settings-tile" aria-hidden="true">
+                        <text class="settings-icon"></text>
+                    </view>
+                    <text class="menu-title">设置</text>
+                    <text class="chevron" aria-hidden="true"></text>
+                </button>
+            </view>
+
+            <button class="logout-btn" @click="logout">退出登录</button>
+        </view>
+    </view>
+</template>
+
+<script>
+import signalr from '@/utils/signalr.js';
+import { authApi, userApi } from '@/utils/api.js';
+import { clearAuth, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
+import { syncAppearanceChrome } from '@/utils/theme.js';
+
+export default {
+    data() {
+        return {
+            statusBarHeight: 0,
+            profile: {},
+            avatarUploading: false
+        };
+    },
+    onLoad() {
+        this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
+        this.profile = getUserInfo() || {};
+    },
+    onShow() {
+        this.$nextTick(syncAppearanceChrome);
+        this.bootstrap();
+    },
+    methods: {
+        async bootstrap() {
+            try {
+                const current = await userApi.getCurrent();
+                this.profile = current;
+                setUserInfo(current);
+            } catch (error) {
+                console.error('加载当前用户失败', error);
+            }
+        },
+
+        async logout() {
+            try {
+                await authApi.logout();
+            } catch (error) {
+                console.error('退出登录请求失败', error);
+            }
+
+            await signalr.stop();
+            clearAuth();
+            uni.reLaunch({
+                url: '/pages/login/login'
+            });
+        },
+
+        chooseAvatar() {
+            uni.chooseImage({
+                count: 1,
+                sizeType: ['compressed'],
+                sourceType: ['album', 'camera'],
+                success: async (res) => {
+                    const filePath = res?.tempFilePaths?.[0];
+                    if (!filePath) {
+                        showToast('未获取到头像文件');
+                        return;
+                    }
+
+                    this.avatarUploading = true;
+                    uni.showLoading({
+                        title: '上传中...'
+                    });
+
+                    try {
+                        const current = await userApi.uploadAvatar(filePath);
+                        this.profile = current;
+                        setUserInfo(current);
+                        showToast('头像已更新', 'success');
+                    } catch (error) {
+                        console.error('上传头像失败', error);
+                        showToast(error.message || '上传失败');
+                    } finally {
+                        this.avatarUploading = false;
+                        uni.hideLoading();
+                    }
+                }
+            });
+        },
+
+        openMoments() {
+            uni.navigateTo({
+                url: '/pages/moments/moments'
+            });
+        },
+
+        openSettings() {
+            uni.navigateTo({
+                url: '/pages/settings/settings'
+            });
+        },
+
+        getAvatarText(name) {
+            return (name || '?').slice(0, 1).toUpperCase();
+        }
+    }
+};
+</script>
+
+<style lang="scss" scoped>
+.page-shell {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--wx-bg);
+    color: var(--wx-text);
+}
+
+.top-bar {
+    background: var(--wx-nav);
+    border-bottom: 1rpx solid var(--wx-line-soft);
+}
+
+.top-bar-inner,
+.content {
+    max-width: 620px;
+    margin: 0 auto;
+    padding-inline: 32rpx;
+}
+
+.top-bar-inner {
+    min-height: 108rpx;
+    display: flex;
+    align-items: center;
+}
+
+.title {
+    font-size: 44rpx;
+    line-height: 1.18;
+}
+
+.content {
+    padding-top: 24rpx;
+    padding-bottom: 42rpx;
+}
+
+.profile-card,
+.menu-section,
+.logout-btn {
+    border: 1rpx solid var(--wx-line-soft);
+    border-radius: 22rpx;
+    background: var(--wx-card);
+}
+
+.profile-card {
+    width: 100%;
+    min-height: 176rpx;
+    padding: 28rpx;
+    display: flex;
+    align-items: center;
+    gap: 22rpx;
+    text-align: left;
+    line-height: 1.3;
+}
+
+.avatar {
+    width: 104rpx;
+    height: 104rpx;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 20rpx;
+    background: var(--wx-accent-muted);
+    color: var(--wx-brand-deep);
+    font-size: 44rpx;
+    font-weight: 600;
+}
+
+.avatar-image {
+    width: 100%;
+    height: 100%;
+}
+
+.user-meta {
+    flex: 1;
+    min-width: 0;
+}
+
+.user-name,
+.user-id {
+    display: block;
+}
+
+.user-name {
+    color: var(--wx-text);
+    font-size: 37rpx;
+    font-weight: 650;
+}
+
+.user-id {
+    margin-top: 9rpx;
+    color: var(--wx-text-2);
+    font-size: 25rpx;
+}
+
+.edit-label {
+    flex: 0 0 auto;
+    padding: 9rpx 13rpx;
+    border-radius: 10rpx;
+    background: var(--wx-card-muted);
+    color: var(--wx-link);
+    font-size: 23rpx;
+}
+
+.menu-section {
+    margin-top: 24rpx;
+    overflow: hidden;
+}
+
+.menu-row {
+    position: relative;
+    width: 100%;
+    min-height: 108rpx;
+    padding: 18rpx 28rpx;
+    display: flex;
+    align-items: center;
+    gap: 22rpx;
+    text-align: left;
+    line-height: 1.3;
+}
+
+.menu-row + .menu-row {
+    border-top: 1rpx solid var(--wx-line-soft);
+}
+
+.profile-card:active,
+.menu-row:active,
+.logout-btn:active {
+    background: var(--wx-pressed);
+}
+
+.profile-card:focus-visible,
+.menu-row:focus-visible,
+.logout-btn:focus-visible {
+    outline: 2px solid var(--wx-brand);
+    outline-offset: -3px;
+}
+
+.icon-tile {
+    width: 62rpx;
+    height: 62rpx;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 16rpx;
+    background: var(--wx-accent-muted);
+    color: var(--wx-brand-deep);
+}
+
+.settings-tile {
+    background: var(--wx-card-muted);
+    color: var(--wx-text-2);
+}
+
+.picture-icon,
+.settings-icon {
+    position: relative;
+    display: block;
+}
+
+.picture-icon {
+    width: 33rpx;
+    height: 28rpx;
+    border: 3rpx solid currentColor;
+    border-radius: 5rpx;
+}
+
+.picture-icon::before {
+    content: '';
+    position: absolute;
+    top: 4rpx;
+    left: 4rpx;
+    width: 5rpx;
+    height: 5rpx;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.picture-icon::after {
+    content: '';
+    position: absolute;
+    right: 3rpx;
+    bottom: 3rpx;
+    width: 12rpx;
+    height: 12rpx;
+    border-top: 3rpx solid currentColor;
+    border-left: 3rpx solid currentColor;
+    transform: translateY(3rpx) rotate(45deg);
+}
+
+.settings-icon {
+    width: 30rpx;
+    height: 30rpx;
+    border: 4rpx dotted currentColor;
+    border-radius: 50%;
+}
+
+.settings-icon::after {
+    content: '';
+    position: absolute;
+    inset: 4rpx;
+    border: 3rpx solid currentColor;
+    border-radius: 50%;
+}
+
+.menu-title {
+    flex: 1;
+    color: var(--wx-text);
+    font-size: 31rpx;
+}
+
+.chevron {
+    width: 13rpx;
+    height: 13rpx;
+    flex: 0 0 auto;
+    margin-right: 4rpx;
+    border-right: 3rpx solid var(--wx-text-3);
+    border-top: 3rpx solid var(--wx-text-3);
+    transform: rotate(45deg);
+}
+
+.logout-btn {
+    width: 100%;
+    min-height: 96rpx;
+    margin-top: 26rpx;
+    color: var(--wx-danger);
+    font-size: 29rpx;
+    line-height: 1.3;
+}
+</style>

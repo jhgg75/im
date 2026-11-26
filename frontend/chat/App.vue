@@ -1,0 +1,240 @@
+<script>
+import signalr from './utils/signalr.js';
+import { getToken } from './utils/request.js';
+import { ensureNotificationPermission, notifyIncomingMessage } from './utils/notifications.js';
+import { initializeAppearance } from './utils/theme.js';
+
+export default {
+    onLaunch() {
+        initializeAppearance();
+        // #ifdef H5
+        if (typeof document !== 'undefined' && (!document.title || document.title === 'undefined')) {
+            document.title = 'IM即时通讯';
+        }
+        // #endif
+
+        if (getToken()) {
+            signalr.start().catch((error) => {
+                console.error('初始化实时连接失败', error);
+            });
+        }
+
+        ensureNotificationPermission().catch((error) => {
+            console.error('通知权限初始化失败', error);
+        });
+
+        signalr.on('ReceiveMessage', this.handleGlobalMessage);
+    },
+
+    onUnload() {
+        signalr.off('ReceiveMessage', this.handleGlobalMessage);
+    },
+
+    methods: {
+        handleGlobalMessage(payload) {
+            notifyIncomingMessage(payload).catch((error) => {
+                console.error('系统通知发送失败', error);
+            });
+        }
+    }
+};
+</script>
+
+<style lang="scss">
+@use './styles/appearance';
+
+page,
+.im-theme-light,
+.im-theme-dark {
+    background: var(--wx-bg);
+    color: var(--wx-text);
+    font-family: 'PingFang SC', 'SF Pro Text', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+view,
+text,
+button,
+input,
+textarea,
+scroll-view {
+    box-sizing: border-box;
+}
+
+.safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.wx-card {
+    background: var(--wx-card);
+    border: 1rpx solid var(--wx-line-soft);
+    box-shadow: var(--wx-shadow);
+}
+
+.headline {
+    color: var(--wx-text);
+    font-weight: 600;
+}
+
+.muted {
+    color: var(--wx-text-2);
+}
+
+.ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+button {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+
+    &::after {
+        display: none;
+    }
+}
+
+/* #ifdef H5 */
+html,
+body,
+uni-app,
+uni-page-body {
+    background: var(--wx-bg);
+    color: var(--wx-text);
+}
+
+.uni-tabbar .uni-tabbar-border {
+    background: var(--wx-line) !important;
+}
+
+.uni-tabbar-bottom .uni-tabbar {
+    background: var(--wx-nav) !important;
+}
+
+@supports selector(:has(*)) {
+    .uni-tabbar-bottom .uni-tabbar__label {
+        color: var(--wx-text-2) !important;
+    }
+
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-active.svg"]) .uni-tabbar__label {
+        color: var(--wx-brand) !important;
+    }
+}
+
+.uni-input-placeholder,
+.uni-textarea-placeholder {
+    color: var(--wx-text-3);
+}
+
+.im-theme-light uni-button,
+.im-theme-dark uni-button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+}
+
+.im-theme-light uni-button::after,
+.im-theme-dark uni-button::after {
+    display: none;
+}
+
+.uni-modal,
+.uni-actionsheet .uni-actionsheet__menu,
+.uni-actionsheet .uni-actionsheet__action,
+.uni-actionsheet .uni-actionsheet__title {
+    background: var(--wx-card);
+    color: var(--wx-text);
+}
+
+.uni-modal {
+    border-radius: 12px;
+}
+
+.uni-modal .uni-modal__bd,
+.uni-actionsheet .uni-actionsheet__title {
+    color: var(--wx-text-2);
+}
+
+.uni-modal .uni-modal__textarea {
+    background: var(--wx-input);
+    color: var(--wx-text);
+}
+
+.uni-modal .uni-modal__btn:active,
+.uni-actionsheet .uni-actionsheet__cell:active {
+    background: var(--wx-pressed);
+}
+
+.uni-modal .uni-modal__ft::after,
+.uni-modal .uni-modal__btn::after,
+.uni-actionsheet .uni-actionsheet__cell::before,
+.uni-actionsheet .uni-actionsheet__title {
+    border-color: var(--wx-line);
+}
+
+.uni-mask.uni-modal__mask {
+    background: var(--wx-overlay);
+}
+
+@media (max-width: 859px) {
+    .uni-tabbar-bottom .uni-tabbar__icon {
+        width: 25px !important;
+        height: 25px !important;
+    }
+
+    .uni-tabbar-bottom .uni-tabbar__label {
+        margin-top: 3px !important;
+        font-size: 11px !important;
+    }
+}
+
+@media (min-width: 860px) {
+    :root { --im-desktop-rail: 68px; }
+
+    .uni-app--showtabbar uni-page-wrapper {
+        margin-left: var(--im-desktop-rail);
+        height: 100%;
+    }
+
+    .uni-app--showtabbar uni-page-wrapper::after,
+    .uni-tabbar-bottom .uni-placeholder,
+    .uni-tabbar-bottom .uni-tabbar-border { display: none; }
+
+    uni-tabbar.uni-tabbar-bottom {
+        top: 0;
+        bottom: 0;
+        right: auto;
+        width: var(--im-desktop-rail);
+        background: var(--wx-nav);
+        border-right: 1px solid var(--wx-line);
+        z-index: 2;
+    }
+
+    .uni-tabbar-bottom .uni-tabbar {
+        position: static;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 6px;
+        padding-top: 73px;
+        background: var(--wx-nav) !important;
+    }
+
+    .uni-tabbar-bottom .uni-tabbar__item { flex: 0 0 auto; }
+    .uni-tabbar-bottom .uni-tabbar__bd {
+        width: 52px;
+        height: 48px !important;
+        border-radius: 6px;
+    }
+
+    .uni-tabbar-bottom .uni-tabbar__bd:hover { background: var(--wx-pressed); }
+    .uni-tabbar-bottom .uni-tabbar__label { margin-top: 2px; }
+    .uni-tabbar-bottom .uni-tabbar__icon { margin-top: 0; }
+}
+/* #endif */
+</style>

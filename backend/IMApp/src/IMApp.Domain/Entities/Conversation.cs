@@ -1,0 +1,237 @@
+using Volo.Abp.Domain.Entities;
+using IMApp.Domain.Common.Interfaces;
+using IMApp.Domain.Enums;
+
+namespace IMApp.Domain.Entities;
+
+/// <summary>
+/// 会话实体
+/// </summary>
+public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEvents
+{
+    private readonly List<IDomainEvent> _domainEvents = new();
+    
+    public string? Title { get; private set; }
+    public string? Avatar { get; private set; }
+    public ConversationType Type { get; private set; }
+    public Guid? CreatorId { get; private set; }
+    public int MaxMembers { get; private set; } = 500;
+    public int ActiveMemberCount { get; private set; }
+    public long MessageCount { get; private set; }
+    public Guid? LastMessageId { get; private set; }
+    public long LastMessageSequence { get; private set; }
+    public DateTime? LastMessageAt { get; private set; }
+    public bool IsArchived { get; private set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+    public bool IsDeleted { get; set; }
+    public DateTime? DeletedAt { get; set; }
+    
+    public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
+    
+    // 导航属性
+    public User? Creator { get; private set; }
+    public ICollection<ConversationMember> Members { get; private set; } = new List<ConversationMember>();
+    public ICollection<Message> Messages { get; private set; } = new List<Message>();
+    public ICollection<UserConversationSummary> UserSummaries { get; private set; } = new List<UserConversationSummary>();
+    
+    private Conversation() { }
+    
+    public static Conversation CreatePrivate(Guid creatorId, Guid targetUserId)
+    {
+        var conversation = new Conversation
+        {
+            Id = Guid.NewGuid(),
+            Type = ConversationType.Private,
+            CreatorId = creatorId,
+            MaxMembers = 2,
+            ActiveMemberCount = 2,
+            CreatedAt = DateTime.UtcNow
+        };
+        
+        // 添加创建者为成员
+        conversation.Members.Add(ConversationMember.Create(conversation.Id, creatorId, MemberRole.Member));
+        conversation.Members.Add(ConversationMember.Create(conversation.Id, targetUserId, MemberRole.Member));
+        
+        conversation.AddDomainEvent(new Events.ConversationCreatedEvent(conversation.Id, conversation.Type, creatorId));
+        
+        return conversation;
+    }
+    
+    public static Conversation CreateGroup(string title, Guid creatorId, string? avatar = null, int maxMembers = 500)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("群聊名称不能为空", nameof(title));
+        
+        var conversation = new Conversation
+        {
+            Id = Guid.NewGuid(),
+            Title = title,
+            Avatar = avatar,
+            Type = ConversationType.Group,
+            CreatorId = creatorId,
+            MaxMembers = maxMembers,
+            ActiveMemberCount = 1,
+            CreatedAt = DateTime.UtcNow
+        };
+        
+        // 创建者自动成为群主
+        conversation.Members.Add(ConversationMember.Create(conversation.Id, creatorId, MemberRole.Owner));
+        
+        conversation.AddDomainEvent(new Events.ConversationCreatedEvent(conversation.Id, conversation.Type, creatorId));
+        
+        return conversation;
+    }
+    
+    public void UpdateInfo(string? title, string? avatar)
+    {
+        if (!string.IsNullOrWhiteSpace(title))
+            Title = title;
+        
+        if (avatar != null)
+            Avatar = avatar;
+        
+        UpdatedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.ConversationUpdatedEvent(Id, Title, Avatar));
+    }
+    
+    public void AddMember(Guid userId, MemberRole role = MemberRole.Member, Guid? inviterId = null)
+    {
+        if (Members.Count >= MaxMembers)
+            throw new InvalidOperationException("群聊成员数已达上限");
+        
+        if (Members.Any(m => m.UserId == userId && !m.IsDeleted))
+            throw new InvalidOperationException("用户已是群成员");
+        
+        var member = ConversationMember.Create(Id, userId, role, inviterId);
+        Members.Add(member);
+        ActiveMemberCount++;
+        
+        UpdatedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.MemberJoinedEvent(Id, userId, role));
+    }
+
+    public void MarkMemberRestored(Guid userId, MemberRole role)
+    {
+        if (Members.Count >= MaxMembers)
+            throw new InvalidOperationException("群聊成员数已达上限");
+
+        ActiveMemberCount = Members.Count(m => !m.IsDeleted) + 1;
+        UpdatedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.MemberJoinedEvent(Id, userId, role));
+    }
+    
+    public void RemoveMember(Guid userId, Guid operatorId)
+    {
+        var member = Members.FirstOrDefault(m => m.UserId == userId && !m.IsDeleted);
+        if (member == null)
+            throw new InvalidOperationException("用户不是群成员");
+        
+        // 检查权限：只有群主可以移除管理员，管理员可以移除普通成员
+        var operatorMember = Members.FirstOrDefault(m => m.UserId == operatorId && !m.IsDeleted);
+        if (operatorMember == null)
+            throw new InvalidOperationException("操作者不是群成员");
+        
+        if (member.Role == MemberRole.Owner)
+            throw new InvalidOperationException("不能移除群主");
+        
+        if (member.Role == MemberRole.Admin && operatorMember.Role != MemberRole.Owner)
+            throw new InvalidOperationException("只有群主可以移除管理员");
+        
+        member.SoftDelete();
+        if (ActiveMemberCount > 0)
+        {
+            ActiveMemberCount--;
+        }
+
+        UpdatedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.MemberLeftEvent(Id, userId));
+    }
+
+    public void Leave(Guid userId)
+    {
+        var member = Members.FirstOrDefault(m => m.UserId == userId && !m.IsDeleted);
+        if (member == null)
+            throw new InvalidOperationException("用户不是群成员");
+
+        if (member.Role == MemberRole.Owner)
+            throw new InvalidOperationException("群主不能直接退出群聊，请先解散群聊");
+
+        member.SoftDelete();
+        if (ActiveMemberCount > 0)
+        {
+            ActiveMemberCount--;
+        }
+
+        UpdatedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.MemberLeftEvent(Id, userId));
+    }
+
+    public long AllocateNextMessageSequence()
+    {
+        MessageCount++;
+        UpdatedAt = DateTime.UtcNow;
+        return MessageCount;
+    }
+
+    public void ApplyLastMessage(Message message)
+    {
+        LastMessageId = message.Id;
+        LastMessageSequence = message.Sequence;
+        LastMessageAt = message.CreatedAt;
+        UpdatedAt = DateTime.UtcNow;
+    }
+    
+    public void ChangeMemberRole(Guid userId, MemberRole newRole, Guid operatorId)
+    {
+        var member = Members.FirstOrDefault(m => m.UserId == userId && !m.IsDeleted);
+        if (member == null)
+            throw new InvalidOperationException("用户不是群成员");
+        
+        var operatorMember = Members.FirstOrDefault(m => m.UserId == operatorId && !m.IsDeleted);
+        if (operatorMember == null)
+            throw new InvalidOperationException("操作者不是群成员");
+        
+        // 只有群主可以变更角色
+        if (operatorMember.Role != MemberRole.Owner)
+            throw new InvalidOperationException("只有群主可以变更成员角色");
+        
+        // 不能变更群主角色
+        if (member.Role == MemberRole.Owner)
+            throw new InvalidOperationException("不能变更群主角色");
+        
+        var oldRole = member.Role;
+        member.ChangeRole(newRole);
+        UpdatedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.MemberRoleChangedEvent(Id, userId, oldRole, newRole));
+    }
+    
+    public void Archive()
+    {
+        IsArchived = true;
+        UpdatedAt = DateTime.UtcNow;
+    }
+    
+    public void Unarchive()
+    {
+        IsArchived = false;
+        UpdatedAt = DateTime.UtcNow;
+    }
+    
+    public void SoftDelete()
+    {
+        IsDeleted = true;
+        DeletedAt = DateTime.UtcNow;
+        AddDomainEvent(new Events.ConversationDeletedEvent(Id));
+    }
+    
+    public void AddDomainEvent(IDomainEvent domainEvent)
+    {
+        _domainEvents.Add(domainEvent);
+    }
+    
+    public void ClearDomainEvents()
+    {
+        _domainEvents.Clear();
+    }
+}

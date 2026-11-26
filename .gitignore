@@ -1,8 +1,10 @@
 # Frontend
-IMApp.Client/node_modules/
-IMApp.Client/dist/
-IMApp.Client/.hbuilderx/
-IMApp.Client/.vite/
+frontend/chat/node_modules/
+frontend/chat/dist/
+frontend/chat/.hbuilderx/
+frontend/chat/.vite/
+frontend/admin/node_modules/
+frontend/admin/dist/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -34,4 +36,8 @@ Desktop.ini
 # Runtime/log output
 logs/
 *.log
-src/IMApp.API/wwwroot/uploads/
+backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads/
+
+# Local secrets and encrypted media
+.env
+backend/IMApp/src/IMApp.HttpApi.Host/data/

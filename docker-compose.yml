@@ -2,7 +2,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: backend/IMApp/Dockerfile
     container_name: imapp-api
     restart: unless-stopped
     environment:
@@ -10,7 +10,11 @@ services:
       ASPNETCORE_URLS: http://+:8080
       DatabaseProvider: SQLite
       ConnectionStrings__DefaultConnection: Data Source=/app/data/IMDatabase.db
-      Jwt__Key: change-this-secret-key-to-at-least-32-characters
+      Jwt__Key: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY}
+      Administration__UserIds: ${IM_ADMIN_USER_IDS:-}
+      ChatEncryption__Key: ${CHAT_ENCRYPTION_KEY:?Set CHAT_ENCRYPTION_KEY}
+      ChatEncryption__MediaPath: /app/data/message-media
+      ChatEncryption__PublicOrigin: ${IM_PUBLIC_ORIGIN:-}
       Jwt__Issuer: IMApp
       Jwt__Audience: IMAppClient
       Jwt__ExpireHours: 168
@@ -24,7 +28,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: frontend/Dockerfile
     container_name: imapp-web
     restart: unless-stopped
     depends_on:
