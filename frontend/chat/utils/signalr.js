@@ -1,4 +1,5 @@
 import { getBaseUrl, getToken } from './request.js';
+import { normalizeChatMessage, openChatEnvelope } from './chatWire.js';
 
 class SignalRManager {
     constructor() {
@@ -29,8 +30,16 @@ class SignalRManager {
     }
 
     bindCoreEvents() {
-        this.connection.on('ReceiveMessage', (payload) => this.emit('ReceiveMessage', payload));
+        this.connection.on('ReceiveMessage', async (envelope) => {
+            try {
+                this.emit('ReceiveMessage', normalizeChatMessage(await openChatEnvelope('realtime', envelope)));
+            } catch (error) {
+                console.error('实时消息解密失败', error);
+            }
+        });
+        this.connection.on('AccountSuspended', (payload) => this.emit('AccountSuspended', payload));
         this.connection.on('MessageRecalled', (payload) => this.emit('MessageRecalled', payload));
+        this.connection.on('FriendRequestChanged', (payload) => this.emit('FriendRequestChanged', payload));
         this.connection.on('ConversationChanged', (payload) => {
             this.emit('ConversationChanged', payload);
             uni.$emit('conversation-refresh', payload);

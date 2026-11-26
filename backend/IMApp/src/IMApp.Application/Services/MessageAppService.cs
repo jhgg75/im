@@ -38,9 +38,11 @@ public class MessageAppService : ApplicationService, IMessageService
             throw new InvalidOperationException("会话已解散");
         }
 
-        if (!conversation.Members.Any(x => x.UserId == currentUserId && !x.IsDeleted))
+        var senderMember = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)
+            ?? throw new IMApp.Domain.Exceptions.ForbiddenException("当前用户不在会话中");
+        if (conversation.GetSpeechRestriction(senderMember) is { } restriction)
         {
-            throw new InvalidOperationException("当前用户不在会话中");
+            throw new IMApp.Domain.Exceptions.ForbiddenException(restriction);
         }
 
         Message? replyTarget = null;
@@ -142,20 +144,22 @@ public class MessageAppService : ApplicationService, IMessageService
             return OperationResult.ErrorResult("会话成员不存在");
         }
 
-        var messageIds = request.MessageIds is { Count: > 0 } ? request.MessageIds.ToHashSet() : null;
-        var latestUnread = await _messageRepository.GetLatestUnreadAsync(
-            currentUserId, request.ConversationId, member.LastReadSequence, messageIds, cancellationToken);
-        var lastReadSequence = latestUnread?.Sequence ?? member.LastReadSequence;
-        var lastReadMessageId = latestUnread?.Id ?? member.LastReadMessageId;
-
-        if (latestUnread == null && messageIds == null)
+        var lastReadSequence = member.LastReadSequence;
+        var lastReadMessageId = member.LastReadMessageId;
+        if (request.MessageIds is { Count: > 0 } ids)
         {
-            var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
-            if (conversation != null)
+            var latestUnread = await _messageRepository.GetLatestUnreadAsync(
+                currentUserId, request.ConversationId, member.LastReadSequence, ids.ToHashSet(), cancellationToken);
+            if (latestUnread != null)
             {
-                lastReadSequence = conversation.LastMessageSequence;
-                lastReadMessageId = conversation.LastMessageId;
+                lastReadSequence = latestUnread.Sequence;
+                lastReadMessageId = latestUnread.Id;
             }
+        }
+        else if (await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken) is { } conversation)
+        {
+            lastReadSequence = conversation.LastMessageSequence;
+            lastReadMessageId = conversation.LastMessageId;
         }
 
         member.UpdateReadProgress(lastReadSequence, lastReadMessageId);
@@ -232,7 +236,7 @@ public class MessageAppService : ApplicationService, IMessageService
         foreach (var summary in unreadSummaries)
         {
             var unreadMessages = await _messageRepository.GetUnreadByUserAsync(currentUserId, summary.ConversationId, cancellationToken);
-            result.AddRange(unreadMessages.Select(x => new OfflineMessageResponse
+            result.AddRange(unreadMessages.Where(x => x.RecalledAt == null).Select(x => new OfflineMessageResponse
             {
                 MessageId = x.Id,
                 ConversationId = x.ConversationId,

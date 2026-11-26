@@ -1,5 +1,8 @@
 <template>
     <view class="page-shell safe-bottom" :class="appThemeClass">
+        <!-- #ifdef H5 -->
+        <DesktopRailProfile />
+        <!-- #endif -->
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
                 <text class="headline title">我</text>
@@ -42,12 +45,18 @@
 </template>
 
 <script>
+// #ifdef H5
+import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
+// #endif
 import signalr from '@/utils/signalr.js';
 import { authApi, userApi } from '@/utils/api.js';
 import { clearAuth, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 
 export default {
+    // #ifdef H5
+    components: { DesktopRailProfile },
+    // #endif
     data() {
         return {
             statusBarHeight: 0,
@@ -365,9 +374,13 @@ export default {
 }
 
 .logout-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
     min-height: 96rpx;
     margin-top: 26rpx;
+    padding: 12rpx 24rpx;
     color: var(--wx-danger);
     font-size: 29rpx;
     line-height: 1.3;

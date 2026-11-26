@@ -5,9 +5,13 @@ const utcWithoutOffset = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
 
 export const formatNumber = (value) => value == null ? '—' : numberFormatter.format(value);
 export const formatTime = (value) => timeFormatter.format(value);
-export function formatDate(value) {
+export function parseDate(value) {
     const timestamp = typeof value === 'string' && utcWithoutOffset.test(value) ? value + 'Z' : value;
-    const parsed = new Date(timestamp);
+    return new Date(timestamp);
+}
+
+export function formatDate(value) {
+    const parsed = parseDate(value);
     return value && Number.isFinite(parsed.getTime()) ? dateFormatter.format(parsed) : '—';
 }
 

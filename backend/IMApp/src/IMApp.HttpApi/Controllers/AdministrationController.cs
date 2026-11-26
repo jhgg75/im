@@ -30,6 +30,10 @@ public class AdministrationController(IAdministrationAppService service) : Contr
     public async Task<ApiResponse<OperationResult>> UpdateUserNickname(Guid userId, AdministrationName request, CancellationToken cancellationToken) =>
         ApiResponse<OperationResult>.SuccessResult(await service.UpdateUserNicknameAsync(userId, request, cancellationToken));
 
+    [HttpPut("users/{userId:guid}/suspension")]
+    public async Task<ApiResponse<OperationResult>> UpdateUserSuspension(Guid userId, AdministrationSuspension request, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await service.UpdateUserSuspensionAsync(userId, request, cancellationToken));
+
     [HttpPut("groups/{groupId:guid}/title")]
     public async Task<ApiResponse<OperationResult>> UpdateGroupTitle(Guid groupId, AdministrationName request, CancellationToken cancellationToken) =>
         ApiResponse<OperationResult>.SuccessResult(await service.UpdateGroupTitleAsync(groupId, request, cancellationToken));

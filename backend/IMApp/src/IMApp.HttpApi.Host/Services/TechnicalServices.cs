@@ -20,11 +20,12 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
         _configuration = configuration;
     }
 
-    public Task<string> GenerateTokenAsync(Guid userId, string username, string? nickname, IEnumerable<string> roles, CancellationToken cancellationToken = default)
+    public Task<string> GenerateTokenAsync(Guid userId, string username, string? nickname, IEnumerable<string> roles,
+        Guid? sessionStamp, CancellationToken cancellationToken = default)
     {
         var audience = _configuration["Jwt:Audience"] ?? "IMAppClient";
         var expires = DateTime.UtcNow.AddHours(int.TryParse(_configuration["Jwt:ExpireHours"], out var expireHours) ? expireHours : 24);
-        return Task.FromResult(WriteToken(userId, username, nickname, roles, audience, expires));
+        return Task.FromResult(WriteToken(userId, username, nickname, roles, audience, expires, sessionStamp: sessionStamp));
     }
 
     public AdministrationSession Issue(Guid userId, string username, string? nickname)
@@ -38,7 +39,7 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
         (configuration["Jwt:Audience"] ?? "IMAppClient") + ".Administration";
 
     private string WriteToken(Guid userId, string username, string? nickname, IEnumerable<string> roles,
-        string audience, DateTime expires, bool administration = false)
+        string audience, DateTime expires, bool administration = false, Guid? sessionStamp = null)
     {
         var key = GetSigningKey(_configuration);
         var issuer = _configuration["Jwt:Issuer"] ?? "IMApp";
@@ -48,6 +49,10 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new(ClaimTypes.Name, username)
         };
+        if (sessionStamp.HasValue)
+        {
+            claims.Add(new Claim(ChatSessionGuard.StampClaim, sessionStamp.Value.ToString("N")));
+        }
 
         if (!string.IsNullOrWhiteSpace(nickname))
         {

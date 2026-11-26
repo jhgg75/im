@@ -1,5 +1,5 @@
 const LOCAL_BASE_URL = 'http://localhost:58034';
-const PRODUCTION_BASE_URL = 'http://1.117.66.143:58034';
+const PRODUCTION_BASE_URL = import.meta.env.VITE_IM_API_URL || '';
 // #ifdef H5
 const PRODUCTION_H5_BASE_URL = '';
 // #endif
@@ -24,12 +24,8 @@ function normalizeBaseUrl(url) {
     return (url || DEFAULT_BASE_URL).replace(/\/+$/, '');
 }
 
-function isLocalDevBaseUrl(url) {
-    return /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/i.test(url || '');
-}
-
 export function shouldUseStoredBaseUrl(url) {
-    return !(process.env.NODE_ENV === 'production' && isLocalDevBaseUrl(url));
+    return process.env.NODE_ENV !== 'production' || !url || /^https:\/\//i.test(url);
 }
 
 export function getDefaultBaseUrl() {
@@ -45,10 +41,15 @@ export function getBaseUrl() {
 
     if (shouldIgnoreStoredBaseUrl) {
         uni.removeStorageSync(BASE_URL_KEY);
-        return defaultBaseUrl;
     }
 
-    return normalizeBaseUrl(storedBaseUrl || (configuredBaseUrl ?? DEFAULT_BASE_URL));
+    const base = shouldIgnoreStoredBaseUrl ? defaultBaseUrl : normalizeBaseUrl(storedBaseUrl || defaultBaseUrl);
+    if (process.env.NODE_ENV === 'production' && !/^https:\/\//i.test(base)) {
+        if (base || typeof window === 'undefined' || window.location?.protocol !== 'https:') {
+            throw new Error('请使用 HTTPS 访问 IM 服务');
+        }
+    }
+    return base;
 }
 
 export function setBaseUrl(url) {
@@ -91,12 +92,14 @@ export function getUserInfo() {
 
 export function setUserInfo(userInfo) {
     uni.setStorageSync(USER_INFO_KEY, JSON.stringify(userInfo || {}));
+    uni.$emit('my-profile-changed');
 }
 
 export function clearAuth() {
     uni.removeStorageSync(TOKEN_KEY);
     uni.removeStorageSync(REFRESH_TOKEN_KEY);
     uni.removeStorageSync(USER_INFO_KEY);
+    uni.$emit('my-profile-changed');
 }
 
 export function showToast(title, icon = 'none') {
@@ -114,6 +117,14 @@ function redirectToLogin() {
             url: '/pages/login/login'
         });
     }, 120);
+}
+
+export function invalidateChatSession(message) {
+    if (!getToken()) return;
+    clearAuth();
+    uni.setStorageSync('chat-session-notice', message);
+    uni.$emit('chat-session-invalidated');
+    uni.reLaunch({ url: '/pages/login/login' });
 }
 
 function buildAuthHeader(header = {}) {
@@ -343,6 +354,11 @@ async function baseRequest({
 
     const { statusCode } = response;
     const payload = parsePayload(response.data);
+
+    if (withAuth && statusCode === 403 && ['account_suspended', 'session_revoked'].includes(payload?.code)) {
+        invalidateChatSession(payload.message);
+        throw new Error(payload.message);
+    }
 
     if (statusCode === 401 && withAuth && retryOnUnauthorized) {
         try {

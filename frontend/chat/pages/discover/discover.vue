@@ -1,5 +1,8 @@
 <template>
     <view class="discover-page safe-bottom" :class="appThemeClass">
+        <!-- #ifdef H5 -->
+        <DesktopRailProfile />
+        <!-- #endif -->
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
                 <text class="headline title">发现</text>
@@ -29,11 +32,17 @@
 </template>
 
 <script>
+// #ifdef H5
+import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
+// #endif
 import { momentApi } from '@/utils/api.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 
 export default {
+    // #ifdef H5
+    components: { DesktopRailProfile },
+    // #endif
     data() {
         return {
             statusBarHeight: 0,
@@ -49,6 +58,7 @@ export default {
                 syncTabBarBadges({
                     momentNotificationCount: this.momentUnreadCount
                 });
+                return;
             }
             this.loadMomentStats();
         };

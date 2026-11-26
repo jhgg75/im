@@ -22,6 +22,7 @@ public interface IConversationService : IApplicationService
     // 成员管理
     Task<OperationResult> AddMemberAsync(Guid currentUserId, Guid conversationId, AddMemberRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> RemoveMemberAsync(Guid currentUserId, Guid conversationId, RemoveMemberRequest request, CancellationToken cancellationToken = default);
+    Task<OperationResult> SetSpeechRestrictionAsync(Guid currentUserId, Guid conversationId, Guid? memberId, bool restricted, CancellationToken cancellationToken = default);
     Task<OperationResult> ChangeMemberRoleAsync(Guid currentUserId, Guid conversationId, ChangeMemberRoleRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> UpdateGroupNicknameAsync(Guid currentUserId, Guid conversationId, UpdateGroupNicknameRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> LeaveConversationAsync(Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default);

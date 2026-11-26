@@ -21,6 +21,10 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public string? Email { get; private set; }
     public UserStatus Status { get; private set; } = UserStatus.Offline;
     public DateTime? LastSeenAt { get; private set; }
+    public Guid? SessionStamp { get; private set; }
+    public bool PermanentlySuspended { get; private set; }
+    public DateTime? SuspendedUntil { get; private set; }
+    public string? SuspensionReason { get; private set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public bool IsDeleted { get; set; }
@@ -38,6 +42,18 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public ICollection<UserConversationSummary> ConversationSummaries { get; private set; } = new List<UserConversationSummary>();
     
     private User() { }
+
+    public bool IsSuspendedAt(DateTime utcNow) =>
+        PermanentlySuspended || SuspendedUntil > utcNow;
+
+    public void SetSuspension(bool permanent, DateTime? until, string? reason)
+    {
+        PermanentlySuspended = permanent;
+        SuspendedUntil = until;
+        SuspensionReason = reason;
+        SessionStamp = Guid.NewGuid();
+        ChangeStatus(UserStatus.Offline);
+    }
     
     public static User Create(
         string username,

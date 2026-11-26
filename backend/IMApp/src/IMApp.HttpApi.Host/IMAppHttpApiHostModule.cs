@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using IMApp.HttpApi.Host.Extensions;
 using IMApp.HttpApi.Filters;
 using IMApp.HttpApi.Hubs;
@@ -39,6 +41,14 @@ public class IMAppHttpApiHostModule : AbpModule
     {
         var services = context.Services;
         var configuration = services.GetConfiguration();
+        services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+            if (IPAddress.TryParse(configuration["Networking:TrustedProxy"], out var proxy))
+            {
+                options.KnownProxies.Add(proxy);
+            }
+        });
 
         Configure<AbpAuditingOptions>(options => options.IsEnabled = false);
         services.AddDataProtection().UseEphemeralDataProtectionProvider();
@@ -59,9 +69,14 @@ public class IMAppHttpApiHostModule : AbpModule
             });
         services.AddEndpointsApiExplorer();
         services.AddAbpSwaggerGen();
-        services.AddSignalR();
+        services.AddSingleton<ChatConnections>();
+        services.AddTransient<ChatSessionGuard>();
+        services.AddTransient<ChatSessionHubFilter>();
+        services.AddSignalR(options => options.AddFilter<ChatSessionHubFilter>());
         services.AddSingleton<MessageMediaStore>();
         services.AddSingleton<IMessageMediaStore>(provider => provider.GetRequiredService<MessageMediaStore>());
+        services.AddSingleton<IChatWireProtection, ChatWireProtection>();
+        services.AddScoped<IProtectedMessageMedia, ProtectedMessageMedia>();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
         services.AddCors(options =>
         {
@@ -96,6 +111,30 @@ public class IMAppHttpApiHostModule : AbpModule
 
                 options.Events = new JwtBearerEvents
                 {
+                    OnTokenValidated = async context =>
+                    {
+                        var guard = context.HttpContext.RequestServices.GetRequiredService<ChatSessionGuard>();
+                        if (await guard.GetDenialAsync(context.Principal, context.HttpContext.RequestAborted) is { } denial)
+                        {
+                            context.HttpContext.Items[typeof(ChatSessionGuard)] = denial;
+                            context.Fail(denial);
+                        }
+                    },
+                    OnChallenge = async context =>
+                    {
+                        if (context.HttpContext.Items[typeof(ChatSessionGuard)] is not string denial)
+                        {
+                            return;
+                        }
+                        context.HandleResponse();
+                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        await context.Response.WriteAsJsonAsync(new
+                        {
+                            success = false,
+                            code = denial,
+                            message = denial == ChatSessionGuard.Suspended ? "账号已被封禁" : "会话已失效，请重新登录"
+                        });
+                    },
                     OnMessageReceived = context =>
                     {
                         var accessToken = context.Request.Query["access_token"];
@@ -135,7 +174,24 @@ public class IMAppHttpApiHostModule : AbpModule
         var app = context.GetApplicationBuilder();
         var environment = context.GetEnvironment();
 
+        app.UseForwardedHeaders();
         app.UseMiddleware<ExceptionHandlingMiddleware>();
+        if (!environment.IsDevelopment())
+        {
+            app.UseHsts();
+        }
+        app.Use(async (http, next) =>
+        {
+            var localDevelopment = environment.IsDevelopment() && http.Connection.RemoteIpAddress is { } address &&
+                IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+            if (!http.Request.IsHttps && !localDevelopment)
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await http.Response.WriteAsJsonAsync(new { success = false, message = "请使用 HTTPS 访问" });
+                return;
+            }
+            await next(http);
+        });
 
         if (environment.IsDevelopment())
         {
@@ -147,7 +203,8 @@ public class IMAppHttpApiHostModule : AbpModule
         app.UseCors("Default");
         app.UseWhen(request => !request.Request.Path.StartsWithSegments("/uploads/messages"),
             branch => branch.UseStaticFiles());
-        app.UseSerilogRequestLogging();
+        app.UseWhen(request => !request.Request.Path.StartsWithSegments("/api/messages/media"),
+            branch => branch.UseSerilogRequestLogging());
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseUnitOfWork();

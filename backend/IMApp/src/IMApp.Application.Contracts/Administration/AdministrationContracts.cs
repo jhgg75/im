@@ -33,6 +33,7 @@ public sealed record AdministrationSession(
 public interface IAdministrationAppService : IApplicationService
 {
     Task<OperationResult> UpdateUserNicknameAsync(Guid userId, AdministrationName request, CancellationToken cancellationToken);
+    Task<OperationResult> UpdateUserSuspensionAsync(Guid userId, AdministrationSuspension request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateGroupTitleAsync(Guid groupId, AdministrationName request, CancellationToken cancellationToken);
     Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken);
     Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken);
@@ -61,4 +62,17 @@ public sealed class AdministrationName
     [Required]
     [StringLength(200)]
     public string Name { get; init; } = string.Empty;
+}
+
+public sealed class AdministrationSuspension
+{
+    [Required]
+    [RegularExpression("none|temporary|permanent")]
+    public string Mode { get; init; } = string.Empty;
+
+    [Range(1, 8760)]
+    public int? Hours { get; init; }
+
+    [StringLength(200)]
+    public string? Reason { get; init; }
 }

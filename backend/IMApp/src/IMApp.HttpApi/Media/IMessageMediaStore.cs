@@ -11,7 +11,15 @@ public static class MessageMediaName
     public static bool IsValid(string category, string name)
     {
         var stem = Path.GetFileNameWithoutExtension(name);
-        return (category is "images" or "videos" or "audios") && name == Path.GetFileName(name) &&
+        var extension = Path.GetExtension(name).ToLowerInvariant();
+        var allowed = category switch
+        {
+            "images" => extension is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif",
+            "videos" => extension is ".mp4" or ".mov" or ".m4v" or ".webm",
+            "audios" => extension is ".mp3" or ".wav" or ".m4a" or ".aac" or ".ogg" or ".webm" or ".amr",
+            _ => false
+        };
+        return allowed && name == Path.GetFileName(name) &&
             stem.Length == 65 && stem[32] == '_' &&
             Guid.TryParseExact(stem[..32], "N", out _) && Guid.TryParseExact(stem[33..], "N", out _);
     }

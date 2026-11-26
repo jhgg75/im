@@ -84,6 +84,14 @@ public class UserRepository : SoftDeleteRepository<User>, IUserRepository
         return await db.Users.FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
     }
 
+    public async Task<UserSessionState?> GetSessionStateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Users.Where(user => user.Id == id && !user.IsDeleted)
+            .Select(user => new UserSessionState(user.SessionStamp, user.PermanentlySuspended, user.SuspendedUntil))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();
@@ -344,7 +352,7 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
         {
             return db.ConversationMembers
                 .IgnoreQueryFilters()
-                .Where(x => x.ConversationId == conversationId && x.UserId == userId)
+                .Where(x => x.ConversationId == conversationId && x.UserId == userId && x.IsDeleted)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(x => x.Role, role)
                     .SetProperty(x => x.InviterId, inviterId)
@@ -354,6 +362,7 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
                     .SetProperty(x => x.LastReadMessageId, lastReadMessageId)
                     .SetProperty(x => x.LastReadTime, now)
                     .SetProperty(x => x.IsMuted, false)
+                    .SetProperty(x => x.IsSpeechRestricted, false)
                     .SetProperty(x => x.IsPinned, false)
                     .SetProperty(x => x.IsDeleted, false)
                     .SetProperty(x => x.DeletedAt, (DateTime?)null)
@@ -377,7 +386,11 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
         }
         catch (System.Data.Common.DbException)
         {
-            await UpdateExistingAsync();
+            if (await UpdateExistingAsync() == 0 && !await db.ConversationMembers.AnyAsync(
+                x => x.ConversationId == conversationId && x.UserId == userId && !x.IsDeleted, cancellationToken))
+            {
+                throw;
+            }
         }
     }
 
@@ -456,6 +469,20 @@ public class MessageRepository : SoftDeleteRepository<Message>, IMessageReposito
             .Include(x => x.Sender)
             .Where(x => x.ConversationId == conversationId && !x.IsDeleted && messageIds.Contains(x.Id))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<MessageMediaSource?> GetMediaSourceAsync(
+        Guid viewerId, Guid conversationId, Guid messageId, DateTime utcNow, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Messages
+            .Where(message => message.Id == messageId && message.ConversationId == conversationId &&
+                !message.IsDeleted && message.RecalledAt == null && !message.Conversation.IsDeleted &&
+                message.Conversation.Members.Any(member => member.UserId == viewerId && !member.IsDeleted) &&
+                db.Users.Any(user => user.Id == viewerId && !user.IsDeleted && !user.PermanentlySuspended &&
+                    (user.SuspendedUntil == null || user.SuspendedUntil <= utcNow)))
+            .Select(message => new MessageMediaSource((int)message.Type, message.Content))
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task<MessageReadPosition?> GetLatestUnreadAsync(Guid userId, Guid conversationId, long afterSequence,

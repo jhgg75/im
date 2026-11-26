@@ -2,6 +2,7 @@ using System.Security.Claims;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Application.Services;
+using IMApp.HttpApi.Media;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,17 +14,26 @@ namespace IMApp.HttpApi.Controllers;
 public class ConversationsController : ControllerBase
 {
     private readonly IConversationService _conversationService;
+    private readonly IChatWireProtection _wire;
 
-    public ConversationsController(IConversationService conversationService)
+    public ConversationsController(IConversationService conversationService, IChatWireProtection wire)
     {
         _conversationService = conversationService;
+        _wire = wire;
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<List<ConversationListItemResponse>>>> GetMine(CancellationToken cancellationToken)
+    [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+    public async Task<ApiResponse<ChatEnvelope>> GetMine(CancellationToken cancellationToken)
     {
-        var result = await _conversationService.GetUserConversationsAsync(GetCurrentUserId(), cancellationToken);
-        return Ok(ApiResponse<List<ConversationListItemResponse>>.SuccessResult(result));
+        var userId = GetCurrentUserId();
+        var result = await _conversationService.GetUserConversationsAsync(userId, cancellationToken);
+        foreach (var conversation in result)
+        {
+            var label = conversation.LastMessageType switch { 2 => "[图片]", 4 => "[语音]", 5 => "[视频]", _ => null };
+            if (label is not null) conversation.LastMessageContent = label;
+        }
+        return ApiResponse<ChatEnvelope>.SuccessResult(_wire.Seal(userId, "conversations", result));
     }
 
     [HttpGet("{conversationId:guid}")]
@@ -92,6 +102,18 @@ public class ConversationsController : ControllerBase
         var result = await _conversationService.SetMuteAsync(GetCurrentUserId(), conversationId, request, cancellationToken);
         return Ok(ApiResponse<OperationResult>.SuccessResult(result));
     }
+
+    [HttpPut("{conversationId:guid}/speech")]
+    public async Task<ApiResponse<OperationResult>> RestrictGroupSpeech(Guid conversationId,
+        SetSpeechRestrictionRequest request, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await _conversationService.SetSpeechRestrictionAsync(
+            GetCurrentUserId(), conversationId, null, request.Restricted!.Value, cancellationToken));
+
+    [HttpPut("{conversationId:guid}/members/{userId:guid}/speech")]
+    public async Task<ApiResponse<OperationResult>> RestrictMemberSpeech(Guid conversationId, Guid userId,
+        SetSpeechRestrictionRequest request, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await _conversationService.SetSpeechRestrictionAsync(
+            GetCurrentUserId(), conversationId, userId, request.Restricted!.Value, cancellationToken));
 
     [HttpPost("{conversationId:guid}/pin")]
     public async Task<ActionResult<ApiResponse<OperationResult>>> SetPin(Guid conversationId, [FromBody] SetPinRequest request, CancellationToken cancellationToken)

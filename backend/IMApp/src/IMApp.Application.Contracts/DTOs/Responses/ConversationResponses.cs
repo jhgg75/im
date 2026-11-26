@@ -29,6 +29,7 @@ public class ConversationMemberResponse
     public string? Nickname { get; set; }
     public string? Avatar { get; set; }
     public int Role { get; set; }
+    public bool IsSpeechRestricted { get; set; }
     public string? NicknameInGroup { get; set; }
     public DateTime JoinedAt { get; set; }
 }
@@ -66,6 +67,9 @@ public class ConversationListItemResponse
 /// </summary>
 public class ConversationDetailResponse : ConversationResponse
 {
+    public bool IsGroupMuted { get; set; }
+    public string? SpeechRestriction { get; set; }
+    public string? Announcement { get; set; }
     public int MemberCount { get; set; }
     public int OnlineMemberCount { get; set; }
     public List<UserBriefResponse> OnlineMembers { get; set; } = new();

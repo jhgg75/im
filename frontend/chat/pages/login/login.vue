@@ -1,11 +1,11 @@
 <template>
     <view class="page-shell" :class="appThemeClass">
         <view class="brand-block">
-            <view class="logo-box">微</view>
-            <text class="headline app-title">微信式 IM</text>
-            <text class="app-desc">连接服务器后，像聊天一样自然地开始工作</text>
+            <view class="logo-box">IM</view>
+            <text class="headline app-title">登录 IM</text>
         </view>
 
+        <view v-if="notice" class="login-notice" role="alert">{{ notice }}</view>
         <view class="form-card wx-card">
             <view class="field-row">
                 <text class="field-label">用户名</text>
@@ -71,6 +71,7 @@ export default {
                 password: ''
             },
             serverBaseUrl: getDefaultBaseUrl(),
+            notice: '',
             showPassword: false,
             rememberMe: true,
             loading: false
@@ -82,16 +83,14 @@ export default {
         }
     },
     onLoad() {
+        this.notice = uni.getStorageSync('chat-session-notice') || '';
+        uni.removeStorageSync('chat-session-notice');
         const savedAccount = uni.getStorageSync('loginAccount');
-        const savedPassword = uni.getStorageSync('loginPassword');
         const savedBaseUrl = uni.getStorageSync('serverBaseUrl');
+        uni.removeStorageSync('loginPassword');
 
         if (savedAccount) {
             this.form.username = savedAccount;
-        }
-
-        if (savedPassword) {
-            this.form.password = savedPassword;
         }
 
         if (savedBaseUrl && shouldUseStoredBaseUrl(savedBaseUrl)) {
@@ -108,6 +107,7 @@ export default {
             }
 
             this.loading = true;
+            this.notice = '';
 
             try {
                 setBaseUrl(this.serverBaseUrl);
@@ -124,10 +124,8 @@ export default {
 
                 if (this.rememberMe) {
                     uni.setStorageSync('loginAccount', this.form.username);
-                    uni.setStorageSync('loginPassword', this.form.password);
                 } else {
                     uni.removeStorageSync('loginAccount');
-                    uni.removeStorageSync('loginPassword');
                 }
 
                 await signalr.start();
@@ -138,7 +136,7 @@ export default {
                 });
             } catch (error) {
                 console.error('登录失败', error);
-                showToast(error.message || '登录失败');
+                this.notice = error.message || '登录失败';
             } finally {
                 this.loading = false;
             }
@@ -196,9 +194,14 @@ export default {
     font-size: 40rpx;
 }
 
-.app-desc {
-    margin-top: 12rpx;
-    color: var(--wx-text-2);
+.login-notice {
+    margin-bottom: 24rpx;
+    padding: 20rpx 24rpx;
+    border: 1rpx solid var(--wx-line);
+    border-inline-start: 4rpx solid var(--wx-danger);
+    border-radius: 12rpx;
+    background: var(--wx-card);
+    color: var(--wx-danger);
     font-size: 25rpx;
 }
 
@@ -268,12 +271,17 @@ export default {
 }
 
 .submit-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     height: 96rpx;
+    padding: 0 18rpx;
     border-radius: 12rpx;
     background: var(--wx-brand);
     color: var(--wx-on-brand);
     font-size: 32rpx;
     font-weight: 500;
+    line-height: 1.3;
 
     &[disabled] {
         background: var(--wx-dim-button);

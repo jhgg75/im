@@ -269,6 +269,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid #3562cc; outline-offs
 .edit-form { display: grid; gap: 10px; }
 .edit-form label, .login-field label { font-weight: 600; }
 
+.account-state { display: grid; justify-items: start; gap: 3px; min-width: 0; }
+.account-state-label { padding: 2px 8px; border-radius: 6px; background: #edf3ff; color: #2754ac; font-weight: 600; }
+.account-state-label.temporary { background: #fff3db; color: #8b4e09; }
+.account-state-label.permanent { background: #fcebef; color: #a62841; }
+.account-state small { max-width: 100%; overflow: hidden; color: #53647e; text-overflow: ellipsis; white-space: nowrap; }
+.suspension-target { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; padding: 12px; border: 1px solid #dfe7f6; border-radius: 8px; background: #f6f8fd; }
+.suspension-form select,
+.suspension-form input[type="number"] {
+    width: 100%;
+    min-height: 38px;
+    padding: 6px 10px;
+    border: 1px solid #cbd8ed;
+    border-radius: 6px;
+    background: #fff;
+    color: #182b4a;
+    font: inherit;
+}
+.suspension-note { margin: 0; color: #546580; font-size: 13px; }
+
 .login-shell {
     display: grid;
     grid-template-columns: minmax(340px, .9fr) minmax(0, 1.1fr);

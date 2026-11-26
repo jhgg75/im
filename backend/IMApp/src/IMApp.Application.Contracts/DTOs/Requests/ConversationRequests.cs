@@ -24,8 +24,11 @@ public class CreateGroupConversationRequest
 /// </summary>
 public class UpdateConversationRequest
 {
+    [System.ComponentModel.DataAnnotations.StringLength(200)]
     public string? Title { get; set; }
     public string? Avatar { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(500)]
+    public string? Announcement { get; set; }
 }
 
 /// <summary>
@@ -68,6 +71,12 @@ public class UpdateGroupNicknameRequest
 public class SetMuteRequest
 {
     public bool IsMuted { get; set; }
+}
+
+public sealed class SetSpeechRestrictionRequest
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    public bool? Restricted { get; init; }
 }
 
 /// <summary>

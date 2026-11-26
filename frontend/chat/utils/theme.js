@@ -2,8 +2,8 @@ import { readonly, ref } from 'vue';
 
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
-    light: { background: '#f6f6f6', text: '#626262', active: '#00793e', border: 'black' },
-    dark: { background: '#1b1b1b', text: '#adadad', active: '#58d592', border: 'white' }
+    light: { background: '#f7f9fd', text: '#596984', active: '#2458d3', border: 'black' },
+    dark: { background: '#151e2d', text: '#9baec9', active: '#82aaff', border: 'white' }
 };
 const themeMode = ref('light');
 

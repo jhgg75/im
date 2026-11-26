@@ -4,6 +4,7 @@ using IMApp.Application.Common.Interfaces;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Entities;
+using IMApp.Domain.Exceptions;
 using IMApp.Domain.Repositories;
 using IMApp.Domain.ValueObjects;
 
@@ -35,13 +36,13 @@ public class AuthAppService : ApplicationService, IAuthService
             throw new InvalidOperationException("用户名或密码错误");
         }
 
+        EnsureAvailable(user);
         user.ChangeStatus(UserStatus.Online);
-        await _userRepository.UpdateAsync(user, cancellationToken);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
 
-        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], cancellationToken);
+        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], user.SessionStamp, cancellationToken);
         var refreshToken = Guid.NewGuid().ToString("N");
-        await _cacheService.SetAsync($"refresh:{refreshToken}", user.Id, TimeSpan.FromDays(7), cancellationToken);
+        await StoreRefreshTokenAsync(refreshToken, user, cancellationToken);
 
         return new LoginResponse
         {
@@ -88,19 +89,25 @@ public class AuthAppService : ApplicationService, IAuthService
 
     public virtual async Task<RefreshTokenResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
     {
-        var userId = await _cacheService.GetAsync<Guid>($"refresh:{request.RefreshToken}", cancellationToken);
-        if (userId == Guid.Empty)
+        var session = await _cacheService.GetAsync<RefreshSession>($"refresh:{request.RefreshToken}", cancellationToken);
+        if (session is null)
         {
             throw new InvalidOperationException("刷新令牌无效");
         }
 
-        var user = await _userRepository.GetByIdAsync(userId, cancellationToken)
+        var user = await _userRepository.GetByIdAsync(session.UserId, cancellationToken)
             ?? throw new InvalidOperationException("用户不存在");
 
-        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], cancellationToken);
+        EnsureAvailable(user);
+        if (session.Stamp != user.SessionStamp)
+        {
+            throw new ForbiddenException("会话已失效，请重新登录");
+        }
+
+        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], user.SessionStamp, cancellationToken);
         var refreshToken = Guid.NewGuid().ToString("N");
         await _cacheService.RemoveAsync($"refresh:{request.RefreshToken}", cancellationToken);
-        await _cacheService.SetAsync($"refresh:{refreshToken}", user.Id, TimeSpan.FromDays(7), cancellationToken);
+        await StoreRefreshTokenAsync(refreshToken, user, cancellationToken);
 
         return new RefreshTokenResponse
         {
@@ -109,6 +116,29 @@ public class AuthAppService : ApplicationService, IAuthService
             ExpiresAt = DateTime.UtcNow.AddHours(24)
         };
     }
+
+    private Task StoreRefreshTokenAsync(string token, User user, CancellationToken cancellationToken) =>
+        _cacheService.SetAsync($"refresh:{token}", new RefreshSession(user.Id, user.SessionStamp), TimeSpan.FromDays(7), cancellationToken);
+
+    private static void EnsureAvailable(User user)
+    {
+        if (!user.IsSuspendedAt(DateTime.UtcNow))
+        {
+            return;
+        }
+        var message = user.PermanentlySuspended ? "账号已永久封禁" : "账号已被临时封禁";
+        if (user.SuspendedUntil is { } until)
+        {
+            message += $"，解封时间 {DateTime.SpecifyKind(until, DateTimeKind.Utc):u}";
+        }
+        if (!string.IsNullOrEmpty(user.SuspensionReason))
+        {
+            message += $"。{user.SuspensionReason}";
+        }
+        throw new ForbiddenException(message);
+    }
+
+    private sealed record RefreshSession(Guid UserId, Guid? Stamp);
 
     public virtual async Task<OperationResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {

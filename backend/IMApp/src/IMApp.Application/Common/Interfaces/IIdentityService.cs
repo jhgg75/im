@@ -5,7 +5,8 @@ namespace IMApp.Application.Common.Interfaces;
 /// </summary>
 public interface IIdentityService
 {
-    Task<string> GenerateTokenAsync(Guid userId, string username, string? nickname, IEnumerable<string> roles, CancellationToken cancellationToken = default);
+    Task<string> GenerateTokenAsync(Guid userId, string username, string? nickname, IEnumerable<string> roles,
+        Guid? sessionStamp, CancellationToken cancellationToken = default);
     Task<bool> ValidateTokenAsync(string token, CancellationToken cancellationToken = default);
     Task<TokenPayload?> GetTokenPayloadAsync(string token, CancellationToken cancellationToken = default);
     string HashPassword(string password, string salt);

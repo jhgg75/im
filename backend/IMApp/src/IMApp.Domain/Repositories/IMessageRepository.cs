@@ -21,6 +21,8 @@ public interface IMessageRepository : ISoftDeleteRepository<Message>
     Task<Message?> GetByConversationAndSequenceAsync(Guid conversationId, long sequence, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Message>> GetReplyTargetsAsync(
         Guid conversationId, Guid[] messageIds, CancellationToken cancellationToken = default);
+    Task<MessageMediaSource?> GetMediaSourceAsync(
+        Guid viewerId, Guid conversationId, Guid messageId, DateTime utcNow, CancellationToken cancellationToken = default);
     Task<MessageReadPosition?> GetLatestUnreadAsync(Guid userId, Guid conversationId, long afterSequence,
         IReadOnlySet<Guid>? messageIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Message>> GetUnreadByUserAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
@@ -30,3 +32,4 @@ public interface IMessageRepository : ISoftDeleteRepository<Message>
 }
 
 public sealed record MessageReadPosition(Guid Id, long Sequence);
+public sealed record MessageMediaSource(int Type, string Content);

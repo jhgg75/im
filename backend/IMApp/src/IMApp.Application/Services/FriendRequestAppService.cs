@@ -1,5 +1,6 @@
 using Volo.Abp.Application.Services;
 using Volo.Abp.Uow;
+using IMApp.Application.Common.Interfaces;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Entities;
@@ -13,15 +14,18 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
     private readonly IFriendRequestRepository _friendRequestRepository;
     private readonly IContactRepository _contactRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
     public FriendRequestAppService(
         IFriendRequestRepository friendRequestRepository,
         IContactRepository contactRepository,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        IRealtimeNotifier realtimeNotifier)
     {
         _friendRequestRepository = friendRequestRepository;
         _contactRepository = contactRepository;
         _userRepository = userRepository;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     public virtual async Task<FriendRequestListResponse> GetMyRequestsAsync(Guid currentUserId, CancellationToken cancellationToken = default)
@@ -74,6 +78,7 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
 
         var saved = (await _friendRequestRepository.GetBySenderIdAsync(currentUserId, cancellationToken))
             .First(x => x.Id == entity.Id);
+        await NotifyReceiverAsync(entity.ReceiverId, cancellationToken);
         return Map(saved);
     }
 
@@ -103,6 +108,7 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
         }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyReceiverAsync(currentUserId, cancellationToken);
         return OperationResult.SuccessResult("已添加为好友");
     }
 
@@ -121,6 +127,7 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
 
         entity.Reject();
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyReceiverAsync(currentUserId, cancellationToken);
         return OperationResult.SuccessResult("已拒绝");
     }
 
@@ -139,7 +146,15 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
 
         entity.Ignore();
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyReceiverAsync(currentUserId, cancellationToken);
         return OperationResult.SuccessResult("已忽略");
+    }
+
+    private async Task NotifyReceiverAsync(Guid receiverId, CancellationToken cancellationToken)
+    {
+        var pendingReceivedCount = await _friendRequestRepository.GetPendingCountAsync(receiverId, cancellationToken);
+        await _realtimeNotifier.SendToUserAsync(
+            receiverId.ToString(), "FriendRequestChanged", new { pendingReceivedCount }, cancellationToken);
     }
 
     private static FriendRequestResponse Map(FriendRequest entity)

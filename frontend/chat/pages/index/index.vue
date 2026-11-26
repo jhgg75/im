@@ -1,23 +1,22 @@
 <template>
     <view class="page-shell" :class="[appThemeClass, { desktop }]" :style="{ '--status-inset': statusBarHeight + 'px' }">
         <!-- #ifdef H5 -->
-        <button v-if="desktop" class="rail-profile" aria-label="我的资料" @click="goProfile">
-            <image v-if="profile.avatar" class="avatar-image" :src="profile.avatar" mode="aspectFill" />
-            <text v-else>{{ getAvatarText(profile.nickname || profile.username) }}</text>
-        </button>
+        <DesktopRailProfile />
         <!-- #endif -->
         <view class="conversation-pane">
             <view class="top-bar">
                 <text class="headline page-title">聊天</text>
                 <button class="add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
-                    <view class="add-icon" aria-hidden="true"></view>
+                    <UiIcon name="plus" />
                 </button>
             </view>
 
             <view class="search-entry">
-                <text class="search-icon" aria-hidden="true"></text>
+                <UiIcon name="search" />
                 <input v-model="keyword" class="search-input" placeholder="搜索聊天" placeholder-class="search-placeholder" aria-label="搜索聊天" />
-                <button v-if="keyword" class="clear-search" aria-label="清空搜索" @click="keyword = ''">×</button>
+                <button v-if="keyword" class="clear-search" aria-label="清空搜索" @click="keyword = ''">
+                    <UiIcon name="close" />
+                </button>
             </view>
 
             <scroll-view
@@ -45,9 +44,10 @@
 
                 <view v-else class="conversation-list">
                     <view
-                        v-for="item in visibleConversations"
+                        v-for="(item, index) in visibleConversations"
                         :key="item.id"
                         class="swipe-row"
+                        :class="{ 'with-divider': index < visibleConversations.length - 1 }"
                         @touchstart="handleTouchStart($event, item)"
                         @touchmove="handleTouchMove"
                         @touchend="handleTouchEnd(item)"
@@ -63,15 +63,19 @@
                         </view>
 
                         <view
+                            :id="`conversation-${item.id}`"
                             class="conversation-row"
                             :class="{ pinned: item.isPinned, selected: desktop && activeConversation?.id === item.id }"
                             role="button"
                             tabindex="0"
                             @keydown.enter.prevent="goChat(item)"
-                            @contextmenu.prevent="openMenu(item)"
+                            @keydown="handleConversationMenuKey($event, item)"
+                            @contextmenu.prevent="handleConversationContext($event, item)"
                             :style="{ transform: `translateX(${getRowOffset(item)}rpx)` }"
                             @tap="goChat(item)"
-                            @longpress="openMenu(item)"
+                            @longpress="handleConversationLongPress(item)"
+                            @touchend="finishConversationLongPress($event, item)"
+                            @touchcancel="pendingConversationPress = ''"
                         >
                             <view class="avatar-wrap">
                                 <view class="avatar" :class="{ 'group-avatar': Number(item.type) === 2 }">
@@ -121,14 +125,17 @@
         </view>
         <!-- #endif -->
 
+        <ContextMenu v-if="conversationMenu" :menu="conversationMenu" label="会话操作"
+            @close="closeConversationMenu" @select="selectConversationAction" />
+
         <view v-if="showQuickMenu" class="quick-menu-mask" @click="closeQuickMenu">
             <view class="quick-menu" @click.stop>
                 <button class="quick-item" @click="handleQuickAction('create-group')">
-                    <text class="quick-icon chat-bubble" aria-hidden="true"></text>
+                    <UiIcon name="group-chat" />
                     <text>发起群聊</text>
                 </button>
                 <button class="quick-item" @click="handleQuickAction('add-friend')">
-                    <text class="quick-icon add-person" aria-hidden="true"></text>
+                    <UiIcon name="user-plus" />
                     <text>添加朋友</text>
                 </button>
             </view>
@@ -137,20 +144,31 @@
 </template>
 
 <script>
+import ContextMenu from '@/components/ContextMenu.vue';
+import UiIcon from '@/components/UiIcon.vue';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
+import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 // #endif
 import signalr from '@/utils/signalr.js';
-import { conversationApi, friendRequestApi, momentApi } from '@/utils/api.js';
-import { getToken, getUserInfo, showToast } from '@/utils/request.js';
+import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
+import { getToken, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
+import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
+
+let observingPage = null;
 
 export default {
-    // #ifdef H5
-    components: { ChatPanel },
-    // #endif
+    components: {
+        ContextMenu,
+        UiIcon,
+        // #ifdef H5
+        ChatPanel,
+        DesktopRailProfile
+        // #endif
+    },
     data() {
         return {
             statusBarHeight: 0,
@@ -158,15 +176,22 @@ export default {
             pageVisible: false,
             activeConversation: null,
             keyword: '',
-            profile: {},
             reloadRequested: false,
             conversations: [],
             loading: false,
             refreshing: false,
-            boundRealtimeUpdate: null,
-            boundConversationRefresh: null,
+            conversationRefreshTimer: null,
+            conversationRefreshStartedAt: 0,
+            activityBadgeLoading: false,
+            activityBadgesRefreshedAt: 0,
+            friendBadgeRevision: 0,
+            momentBadgeRevision: 0,
+            pendingFriendCount: null,
+            momentNotificationCount: null,
             activeSwipeId: '',
             showQuickMenu: false,
+            conversationMenu: null,
+            pendingConversationPress: '',
             swipeActionWidth: 236,
             screenWidth: 375,
             touchState: {
@@ -193,14 +218,10 @@ export default {
         this.statusBarHeight = info.statusBarHeight || 0;
         this.updateWindowLayout(info.windowWidth);
         this.screenWidth = info.windowWidth || 375;
-        this.boundRealtimeUpdate = this.handleRealtimeUpdate.bind(this);
-        this.boundConversationRefresh = () => this.loadConversations();
-        this.bindRealtime();
     },
     onShow() {
         this.$nextTick(syncAppearanceChrome);
         this.pageVisible = true;
-        this.profile = getUserInfo() || {};
         if (!getToken()) {
             uni.reLaunch({
                 url: '/pages/login/login'
@@ -208,21 +229,29 @@ export default {
             return;
         }
 
+        this.observeConversations();
         this.ensureRealtimeConnected();
         this.loadConversations();
+        syncTabBarBadges({
+            pendingFriendCount: this.pendingFriendCount,
+            momentNotificationCount: this.momentNotificationCount
+        });
+        if (Date.now() - this.activityBadgesRefreshedAt >= 60_000) {
+            this.refreshActivityBadges();
+        }
     },
     onHide() {
         this.pageVisible = false;
         this.closeQuickMenu();
+        this.closeConversationMenu();
+        this.pendingConversationPress = '';
     },
     onResize({ size }) {
+        this.closeConversationMenu();
         this.updateWindowLayout(size.windowWidth);
     },
     onUnload() {
-        signalr.off('ReceiveMessage', this.boundRealtimeUpdate);
-        signalr.off('MessageRecalled', this.boundRealtimeUpdate);
-        signalr.off('Reconnected', this.boundRealtimeUpdate);
-        uni.$off('conversation-refresh', this.boundConversationRefresh);
+        this.stopObservingConversations();
     },
     methods: {
         updateWindowLayout(width) {
@@ -236,18 +265,59 @@ export default {
             // #endif
         },
 
-        goProfile() {
-            uni.switchTab({ url: '/pages/profile/profile' });
+        observeConversations() {
+            if (observingPage === this) {
+                return;
+            }
+
+            // H5 can keep a previous copy of this tab in the history stack.
+            observingPage?.stopObservingConversations();
+            observingPage = this;
+            signalr.on('ReceiveMessage', this.queueConversationRefresh);
+            signalr.on('MessageRecalled', this.queueConversationRefresh);
+            signalr.on('FriendRequestChanged', this.updateFriendBadge);
+            signalr.on('Reconnected', this.handleReconnect);
+            uni.$on('conversation-refresh', this.queueConversationRefresh);
+            uni.$on('moments-notification-refresh', this.updateMomentBadge);
         },
 
-        bindRealtime() {
-            signalr.on('ReceiveMessage', this.boundRealtimeUpdate);
-            signalr.on('MessageRecalled', this.boundRealtimeUpdate);
-            signalr.on('Reconnected', this.boundRealtimeUpdate);
-            uni.$on('conversation-refresh', this.boundConversationRefresh);
+        stopObservingConversations() {
+            if (observingPage !== this) {
+                return;
+            }
+
+            observingPage = null;
+            clearTimeout(this.conversationRefreshTimer);
+            this.conversationRefreshTimer = null;
+            this.conversationRefreshStartedAt = 0;
+            signalr.off('ReceiveMessage', this.queueConversationRefresh);
+            signalr.off('MessageRecalled', this.queueConversationRefresh);
+            signalr.off('FriendRequestChanged', this.updateFriendBadge);
+            signalr.off('Reconnected', this.handleReconnect);
+            uni.$off('conversation-refresh', this.queueConversationRefresh);
+            uni.$off('moments-notification-refresh', this.updateMomentBadge);
+        },
+
+        queueConversationRefresh() {
+            if (observingPage !== this) {
+                return;
+            }
+
+            // Group message and read events without delaying the list indefinitely during a burst.
+            const now = Date.now();
+            this.conversationRefreshStartedAt ||= now;
+            const wait = Math.min(260, Math.max(0, 550 - (now - this.conversationRefreshStartedAt)));
+            clearTimeout(this.conversationRefreshTimer);
+            this.conversationRefreshTimer = setTimeout(this.loadConversations, wait);
         },
 
         async loadConversations() {
+            clearTimeout(this.conversationRefreshTimer);
+            this.conversationRefreshTimer = null;
+            this.conversationRefreshStartedAt = 0;
+            if (observingPage !== this) {
+                return;
+            }
             if (this.loading) {
                 this.reloadRequested = true;
                 return;
@@ -256,6 +326,9 @@ export default {
             this.loading = true;
             try {
                 const data = await conversationApi.getMine();
+                if (observingPage !== this) {
+                    return;
+                }
                 this.conversations = (data || []).sort((left, right) => {
                     if (left.isPinned !== right.isPinned) {
                         return left.isPinned ? -1 : 1;
@@ -266,7 +339,8 @@ export default {
                 if (this.activeConversation) {
                     this.activeConversation = this.conversations.find((item) => item.id === this.activeConversation.id) || null;
                 }
-                await this.syncBadges();
+                const unreadCount = this.conversations.reduce((sum, item) => sum + (item.unreadCount || 0), 0);
+                syncTabBarBadges({ unreadCount });
             } catch (error) {
                 console.error('加载会话失败', error);
                 showToast(error.message || '加载会话失败');
@@ -275,7 +349,7 @@ export default {
                 this.refreshing = false;
                 if (this.reloadRequested) {
                     this.reloadRequested = false;
-                    this.loadConversations();
+                    this.queueConversationRefresh();
                 }
             }
         },
@@ -283,10 +357,12 @@ export default {
         refreshList() {
             this.refreshing = true;
             this.loadConversations();
+            this.refreshActivityBadges();
         },
 
-        async handleRealtimeUpdate() {
-            await this.loadConversations();
+        handleReconnect() {
+            this.queueConversationRefresh();
+            this.refreshActivityBadges();
         },
 
         async ensureRealtimeConnected() {
@@ -298,6 +374,7 @@ export default {
         },
 
         goChat(item) {
+            if (this.conversationMenu) return;
             if (this.activeSwipeId && this.activeSwipeId === item.id) {
                 this.closeSwipe();
                 return;
@@ -340,32 +417,71 @@ export default {
             });
         },
 
-        openMenu(item) {
-            const options = [
-                item.isPinned ? '取消置顶' : '置顶聊天',
-                item.isMuted ? '取消静音' : '消息免打扰',
-                '删除该聊天'
-            ];
+        handleConversationContext(event, item) {
+            if (isTouchContext(event) || this.pendingConversationPress) return;
+            const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : null;
+            this.openMenu(item, false, point);
+        },
 
-            uni.showActionSheet({
-                itemList: options,
-                success: async ({ tapIndex }) => {
-                    try {
-                        if (tapIndex === 0) {
-                            await this.togglePin(item, false);
-                        } else if (tapIndex === 1) {
-                            await conversationApi.setMute(item.id, !item.isMuted);
-                        } else if (tapIndex === 2) {
-                            await this.deleteConversation(item, false);
-                        }
+        handleConversationMenuKey(event, item) {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                event.preventDefault();
+                this.openMenu(item, false);
+            }
+        },
 
-                        this.loadConversations();
-                    } catch (error) {
-                        console.error('会话操作失败', error);
-                        showToast(error.message || '操作失败');
-                    }
+        handleConversationLongPress(item) {
+            // #ifdef H5
+            this.pendingConversationPress = item.id;
+            // #endif
+            // #ifndef H5
+            this.openMenu(item, true);
+            // #endif
+        },
+
+        finishConversationLongPress(event, item) {
+            if (this.pendingConversationPress === item.id) {
+                this.pendingConversationPress = '';
+                event.preventDefault?.();
+                this.openMenu(item, true);
+            }
+        },
+
+        async openMenu(item, grid, point = null) {
+            this.closeSwipe();
+            this.closeQuickMenu();
+            const actions = [{ id: 'pin', label: item.isPinned ? '取消置顶' : '置顶聊天', icon: 'pin' }];
+            if (item.unreadCount > 0) actions.push({ id: 'read', label: '标为已读', icon: 'check' });
+            actions.push(
+                { id: 'mute', label: item.isMuted ? '开启通知' : '消息免打扰', icon: item.isMuted ? 'bell' : 'bell-off' },
+                { id: 'delete', label: '删除聊天', icon: 'trash', danger: true }
+            );
+            const menu = await locateContextMenu(this, `#conversation-${item.id}`, actions, { grid, point });
+            if (menu && this.pageVisible) this.conversationMenu = { ...menu, item };
+        },
+
+        closeConversationMenu() {
+            this.conversationMenu = null;
+        },
+
+        async selectConversationAction(action) {
+            const id = this.conversationMenu?.item.id;
+            const item = this.conversations.find(conversation => conversation.id === id);
+            this.closeConversationMenu();
+            if (!item) return;
+            if (action === 'pin') return this.togglePin(item);
+            if (action === 'delete') return this.deleteConversation(item);
+
+            try {
+                if (action === 'read') {
+                    await messageApi.markRead(item.id);
+                } else if (action === 'mute') {
+                    await conversationApi.setMute(item.id, !item.isMuted);
                 }
-            });
+                await this.loadConversations();
+            } catch (error) {
+                showToast(error.message || '操作失败');
+            }
         },
 
         handleTouchStart(event, item) {
@@ -437,25 +553,23 @@ export default {
             this.activeSwipeId = '';
         },
 
-        async togglePin(item, shouldRefresh = true) {
+        async togglePin(item) {
             try {
                 await conversationApi.setPin(item.id, !item.isPinned);
                 this.closeSwipe();
-                if (shouldRefresh) {
-                    await this.loadConversations();
-                }
+                await this.loadConversations();
             } catch (error) {
                 console.error('置顶操作失败', error);
                 showToast(error.message || '操作失败');
             }
         },
 
-        async deleteConversation(item, shouldRefresh = true) {
+        async deleteConversation(item) {
             try {
                 const confirmed = await new Promise((resolve) => {
                     uni.showModal({
                         title: '删除聊天',
-                        content: `删除与“${item.title || '未命名会话'}”的聊天记录？`,
+                        content: `将“${item.title || '未命名会话'}”从聊天列表移除？历史消息会保留。`,
                         confirmColor: '#fa5151',
                         success: ({ confirm }) => resolve(confirm),
                         fail: () => resolve(false)
@@ -472,14 +586,10 @@ export default {
                     this.activeConversation = null;
                 }
                 this.closeSwipe();
-                if (shouldRefresh) {
-                    await this.loadConversations();
-                }
+                await this.loadConversations();
             } catch (error) {
                 console.error('删除会话失败', error);
-                if (shouldRefresh) {
-                    await this.loadConversations();
-                }
+                await this.loadConversations();
                 showToast(error.message || '删除失败');
             }
         },
@@ -533,20 +643,55 @@ export default {
             return `${date.getMonth() + 1}月${date.getDate()}日`;
         },
 
-        async syncBadges() {
+        updateFriendBadge({ pendingReceivedCount } = {}) {
+            if (typeof pendingReceivedCount === 'number') {
+                this.friendBadgeRevision += 1;
+                this.pendingFriendCount = pendingReceivedCount;
+                syncTabBarBadges({ pendingFriendCount: pendingReceivedCount });
+            }
+        },
+
+        updateMomentBadge({ unreadNotificationCount } = {}) {
+            if (typeof unreadNotificationCount === 'number') {
+                this.momentBadgeRevision += 1;
+                this.momentNotificationCount = unreadNotificationCount;
+                syncTabBarBadges({ momentNotificationCount: unreadNotificationCount });
+            }
+        },
+
+        async refreshActivityBadges() {
+            if (this.activityBadgeLoading || observingPage !== this) {
+                return;
+            }
+
+            this.activityBadgeLoading = true;
+            const friendRevision = this.friendBadgeRevision;
+            const momentRevision = this.momentBadgeRevision;
             try {
-                const [stats, momentStats] = await Promise.all([
+                const [friends, moments] = await Promise.allSettled([
                     friendRequestApi.getStats(),
                     momentApi.getStats()
                 ]);
-                const totalUnread = this.conversations.reduce((sum, item) => sum + (item.unreadCount || 0), 0);
-                syncTabBarBadges({
-                    unreadCount: totalUnread,
-                    pendingFriendCount: stats?.pendingReceivedCount || 0,
-                    momentNotificationCount: momentStats?.unreadNotificationCount || 0
-                });
-            } catch (error) {
-                console.error('同步 tabbar 徽标失败', error);
+                if (observingPage !== this) {
+                    return;
+                }
+
+                if (friends.status === 'fulfilled' && friendRevision === this.friendBadgeRevision) {
+                    this.updateFriendBadge(friends.value);
+                }
+                if (moments.status === 'fulfilled' && momentRevision === this.momentBadgeRevision) {
+                    this.updateMomentBadge(moments.value);
+                }
+                if (friends.status === 'fulfilled' && moments.status === 'fulfilled') {
+                    this.activityBadgesRefreshedAt = Date.now();
+                }
+                for (const result of [friends, moments]) {
+                    if (result.status === 'rejected') {
+                        console.error('同步活动徽标失败', result.reason);
+                    }
+                }
+            } finally {
+                this.activityBadgeLoading = false;
             }
         }
     }
@@ -617,32 +762,8 @@ export default {
     outline-offset: -2px;
 }
 
-.add-icon {
-    position: relative;
-    width: 46rpx;
-    height: 46rpx;
-    border: 2rpx solid currentColor;
-    border-radius: 50%;
-
-    &::before,
-    &::after {
-        content: '';
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        width: 20rpx;
-        height: 2rpx;
-        border-radius: 2rpx;
-        background: currentColor;
-        transform: translate(-50%, -50%);
-    }
-
-    &::after {
-        transform: translate(-50%, -50%) rotate(90deg);
-    }
-}
-
 .search-entry {
+    --ui-icon-size: 17px;
     display: flex;
     flex: 0 0 auto;
     align-items: center;
@@ -661,27 +782,6 @@ export default {
     }
 }
 
-.search-icon {
-    position: relative;
-    flex: 0 0 auto;
-    width: 22rpx;
-    height: 22rpx;
-    border: 2rpx solid currentColor;
-    border-radius: 50%;
-
-    &::after {
-        content: '';
-        position: absolute;
-        width: 10rpx;
-        height: 2rpx;
-        left: 84%;
-        top: 88%;
-        border-radius: 2rpx;
-        transform: rotate(45deg);
-        background: currentColor;
-    }
-}
-
 .search-input {
     flex: 1;
     min-width: 0;
@@ -694,11 +794,11 @@ export default {
 }
 
 .clear-search {
+    --ui-icon-size: 16px;
     width: 64rpx;
     height: 100%;
     margin-right: -16rpx;
     border-radius: 12rpx;
-    font-size: 36rpx;
 }
 
 .conversation-scroll {
@@ -752,7 +852,7 @@ export default {
     &:active { background: var(--wx-pressed); }
 }
 
-.swipe-row:not(:last-child) .conversation-row::after {
+.swipe-row.with-divider .conversation-row::after {
     content: '';
     position: absolute;
     right: var(--row-gutter);
@@ -767,8 +867,7 @@ export default {
     flex: 0 0 auto;
 }
 
-.avatar,
-.rail-profile {
+.avatar {
     display: grid;
     place-items: center;
     width: var(--row-avatar-size, 88rpx);
@@ -895,6 +994,7 @@ export default {
 }
 
 .quick-item {
+    --ui-icon-size: 19px;
     display: flex;
     align-items: center;
     gap: 18rpx;
@@ -914,56 +1014,6 @@ export default {
     &:active { background: var(--wx-pressed); }
 }
 
-.quick-icon {
-    width: 32rpx;
-    height: 32rpx;
-    position: relative;
-    flex: 0 0 auto;
-    color: var(--wx-text-2);
-}
-
-.chat-bubble {
-    height: 25rpx;
-    border: 2rpx solid currentColor;
-    border-radius: 8rpx;
-
-    &::after {
-        content: '';
-        position: absolute;
-        left: 6rpx;
-        bottom: -5rpx;
-        width: 7rpx;
-        height: 7rpx;
-        border-bottom: 2rpx solid currentColor;
-        border-right: 2rpx solid currentColor;
-        background: var(--wx-card);
-        transform: rotate(45deg);
-    }
-}
-
-.add-person {
-    &::before {
-        content: '';
-        position: absolute;
-        left: 5rpx;
-        top: 0;
-        width: 13rpx;
-        height: 13rpx;
-        border: 2rpx solid currentColor;
-        border-radius: 50%;
-    }
-
-    &::after {
-        content: '+';
-        position: absolute;
-        right: -1rpx;
-        bottom: 1rpx;
-        font-size: 27rpx;
-        font-weight: 500;
-        line-height: 1;
-    }
-}
-
 .desktop {
     position: fixed;
     z-index: 3;
@@ -977,28 +1027,14 @@ export default {
         border-right: 1px solid var(--wx-line);
     }
 
-    .rail-profile {
-        position: fixed;
-        z-index: 999;
-        top: 20px;
-        left: 16px;
-        width: 36px;
-        height: 36px;
-        border-radius: 8px;
-        font-size: 15px;
-    }
-
     .top-bar { min-height: 54px; padding: 0 14px 0 16px; background: var(--list-surface); }
     .page-title { font-size: 17px; }
     .add-btn { width: 32px; height: 32px; border-radius: 8px; }
-    .add-icon { width: 21px; height: 21px; }
     .add-btn:hover, .quick-item:hover { background: var(--wx-pressed); }
 
     .search-entry { height: 34px; margin: 0 16px 10px; padding: 0 10px; gap: 10px; border-radius: 8px; }
-    .search-icon { width: 11px; height: 11px; }
-    .search-icon::after { width: 4px; }
     .search-input { font-size: 13px; }
-    .clear-search { width: 25px; margin-right: -8px; font-size: 17px; }
+    .clear-search { width: 25px; margin-right: -8px; }
 
     .conversation-row {
         --row-gutter: 16px;
@@ -1042,8 +1078,6 @@ export default {
     }
 
     .quick-item { min-height: 42px; padding: 0 12px; gap: 10px; font-size: 14px; }
-    .quick-icon { width: 16px; height: 16px; }
-    .chat-bubble { height: 13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -9,38 +9,49 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
-using Microsoft.Extensions.Configuration;
 
 namespace IMApp.HttpApi.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/messages")]
+[ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
 public class MessagesController : ControllerBase
 {
     private readonly IMessageService _messageService;
     private readonly IMessageMediaStore _media;
-    private readonly string? _mediaPublicOrigin;
+    private readonly IProtectedMessageMedia _protectedMedia;
+    private readonly IChatWireProtection _wire;
     private static readonly FileExtensionContentTypeProvider MediaTypes = new();
 
-    public MessagesController(IMessageService messageService, IMessageMediaStore media, IConfiguration configuration)
+    public MessagesController(IMessageService messageService, IMessageMediaStore media, IProtectedMessageMedia protectedMedia,
+        IChatWireProtection wire)
     {
         _messageService = messageService;
         _media = media;
-        _mediaPublicOrigin = configuration["ChatEncryption:PublicOrigin"]?.TrimEnd('/');
+        _protectedMedia = protectedMedia;
+        _wire = wire;
     }
 
+    [HttpGet("session")]
+    public ApiResponse<ChatWireSession> Session() =>
+        ApiResponse<ChatWireSession>.SuccessResult(_wire.CreateSession(GetCurrentUserId()));
+
     [HttpPost]
-    public async Task<ActionResult<ApiResponse<MessageResponse>>> Send([FromBody] SendMessageRequest request, CancellationToken cancellationToken)
+    [RequestSizeLimit(1_100_000)]
+    public async Task<ApiResponse<ChatEnvelope>> Send([FromBody] ChatEnvelope envelope, CancellationToken cancellationToken)
     {
-        var result = await _messageService.SendAsync(GetCurrentUserId(), request, cancellationToken);
-        return Ok(ApiResponse<MessageResponse>.SuccessResult(result));
+        var userId = GetCurrentUserId();
+        var request = _wire.Open<SendMessageRequest>(userId, "send", envelope);
+        request.Content = await _protectedMedia.ResolveSendReferenceAsync(userId, request.MessageType, request.Content, cancellationToken);
+        var result = await _messageService.SendAsync(userId, request, cancellationToken);
+        return Protect("send", _protectedMedia.Project(userId, result));
     }
 
     [HttpPost("upload")]
     [StreamMultipart]
     [RequestSizeLimit(101 * 1024 * 1024)]
-    public async Task<ActionResult<ApiResponse<FileUploadResponse>>> Upload(CancellationToken cancellationToken)
+    public async Task<IActionResult> Upload(CancellationToken cancellationToken)
     {
         if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var formType) ||
             !string.Equals(formType.MediaType.Value, "multipart/form-data", StringComparison.OrdinalIgnoreCase) ||
@@ -68,7 +79,7 @@ public class MessagesController : ControllerBase
         return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("请选择要发送的文件"));
     }
 
-    private async Task<ActionResult<ApiResponse<FileUploadResponse>>> SaveUploadAsync(FileMultipartSection file, CancellationToken cancellationToken)
+    private async Task<IActionResult> SaveUploadAsync(FileMultipartSection file, CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(file.FileName);
         var contentType = file.Section.ContentType ?? "application/octet-stream";
@@ -105,76 +116,93 @@ public class MessagesController : ControllerBase
         var fileName = $"{GetCurrentUserId():N}_{fileId}{safeExtension}";
         var fileSize = await _media.SaveAsync(subDirectory, fileName, file.FileStream!, maxSize, cancellationToken);
 
-        var relativePath = $"/uploads/messages/{subDirectory}/{fileName}";
-        var publicOrigin = string.IsNullOrWhiteSpace(_mediaPublicOrigin)
-            ? $"{Request.Scheme}://{Request.Host}"
-            : _mediaPublicOrigin;
         var response = new FileUploadResponse
         {
             FileId = fileId,
             FileName = file.FileName,
-            FileUrl = $"{publicOrigin}{relativePath}",
+            MediaReference = _protectedMedia.CreateUploadReference(subDirectory, fileName),
             FileSize = fileSize,
             ContentType = contentType
         };
 
-        return Ok(ApiResponse<FileUploadResponse>.SuccessResult(response, "上传成功"));
+        return Ok(Protect("upload", response));
+    }
+
+    [HttpPost("media")]
+    public async Task<ApiResponse<ChatEnvelope>> RenewMedia(ChatEnvelope envelope, CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        var request = _wire.Open<MessageMediaRequest>(userId, "media", envelope);
+        return Protect("media", await _protectedMedia.RenewAsync(userId, request.Reference, cancellationToken));
     }
 
     [AllowAnonymous]
-    [HttpGet("/uploads/messages/{category}/{name}")]
-    public IActionResult Download(string category, string name)
+    [HttpGet("media/{ticket}")]
+    [HttpHead("media/{ticket}")]
+    public async Task<IActionResult> Download(string ticket, CancellationToken cancellationToken)
     {
-        if (!MessageMediaName.IsValid(category, name) || _media.Open(category, name) is not { } source)
+        if (await _protectedMedia.OpenAsync(ticket, cancellationToken) is not { } source)
         {
             return NotFound();
         }
 
-        var contentType = MediaTypes.TryGetContentType(name, out var mime) ? mime : "application/octet-stream";
-        if (category == "audios" && Path.GetExtension(name).Equals(".webm", StringComparison.OrdinalIgnoreCase))
+        var contentType = MediaTypes.TryGetContentType(source.Name, out var mime) ? mime : "application/octet-stream";
+        if (source.Category == "audios" && Path.GetExtension(source.Name).Equals(".webm", StringComparison.OrdinalIgnoreCase))
         {
             contentType = "audio/webm";
         }
 
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
-        return File(source, contentType, enableRangeProcessing: true);
+        return File(source.Stream, contentType, enableRangeProcessing: true);
     }
 
     [HttpPost("read")]
-    public async Task<ActionResult<ApiResponse<OperationResult>>> MarkRead([FromBody] MarkMessagesAsReadRequest request, CancellationToken cancellationToken)
+    public async Task<ApiResponse<ChatEnvelope>> MarkRead([FromBody] ChatEnvelope envelope, CancellationToken cancellationToken)
     {
+        var request = _wire.Open<MarkMessagesAsReadRequest>(GetCurrentUserId(), "read", envelope);
         var result = await _messageService.MarkAsReadAsync(GetCurrentUserId(), request, cancellationToken);
-        return Ok(ApiResponse<OperationResult>.SuccessResult(result));
+        return Protect("read", result);
     }
 
     [HttpPost("recall")]
-    public async Task<ActionResult<ApiResponse<OperationResult>>> Recall([FromBody] RecallMessageRequest request, CancellationToken cancellationToken)
+    public async Task<ApiResponse<ChatEnvelope>> Recall([FromBody] ChatEnvelope envelope, CancellationToken cancellationToken)
     {
+        var request = _wire.Open<RecallMessageRequest>(GetCurrentUserId(), "recall", envelope);
         var result = await _messageService.RecallAsync(GetCurrentUserId(), request, cancellationToken);
-        return Ok(ApiResponse<OperationResult>.SuccessResult(result));
+        return Protect("recall", result);
     }
 
     [HttpPost("history")]
-    public async Task<ActionResult<ApiResponse<MessageListResponse>>> History([FromBody] GetHistoryMessagesRequest request, CancellationToken cancellationToken)
+    public async Task<ApiResponse<ChatEnvelope>> History([FromBody] ChatEnvelope envelope, CancellationToken cancellationToken)
     {
-        var result = await _messageService.GetHistoryAsync(GetCurrentUserId(), request, cancellationToken);
-        return Ok(ApiResponse<MessageListResponse>.SuccessResult(result));
+        var userId = GetCurrentUserId();
+        var request = _wire.Open<GetHistoryMessagesRequest>(userId, "history", envelope);
+        request.Count = Math.Clamp(request.Count, 1, 100);
+        var result = await _messageService.GetHistoryAsync(userId, request, cancellationToken);
+        result.Messages = result.Messages.Select(message => _protectedMedia.Project(userId, message)).ToList();
+        return Protect("history", result);
     }
 
     [HttpPost("search")]
-    public async Task<ActionResult<ApiResponse<List<MessageResponse>>>> Search([FromBody] SearchMessagesRequest request, CancellationToken cancellationToken)
+    public async Task<ApiResponse<ChatEnvelope>> Search([FromBody] ChatEnvelope envelope, CancellationToken cancellationToken)
     {
-        var result = await _messageService.SearchAsync(GetCurrentUserId(), request, cancellationToken);
-        return Ok(ApiResponse<List<MessageResponse>>.SuccessResult(result));
+        var userId = GetCurrentUserId();
+        var request = _wire.Open<SearchMessagesRequest>(userId, "search", envelope);
+        var result = await _messageService.SearchAsync(userId, request, cancellationToken);
+        return Protect("search", result.Select(message => _protectedMedia.Project(userId, message)));
     }
 
     [HttpGet("offline")]
-    public async Task<ActionResult<ApiResponse<List<OfflineMessageResponse>>>> Offline(CancellationToken cancellationToken)
+    public async Task<ApiResponse<ChatEnvelope>> Offline(CancellationToken cancellationToken)
     {
-        var result = await _messageService.GetOfflineMessagesAsync(GetCurrentUserId(), cancellationToken);
-        return Ok(ApiResponse<List<OfflineMessageResponse>>.SuccessResult(result));
+        var userId = GetCurrentUserId();
+        var result = await _messageService.GetOfflineMessagesAsync(userId, cancellationToken);
+        return Protect("offline", result.Select(message => _protectedMedia.Project(userId, message)));
     }
+
+    private ApiResponse<ChatEnvelope> Protect<T>(string purpose, T value) =>
+        ApiResponse<ChatEnvelope>.SuccessResult(_wire.Seal(GetCurrentUserId(), purpose, value));
 
     private Guid GetCurrentUserId()
     {

@@ -29,7 +29,8 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
         }
 
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
-            .Select(x => new ManagedUser(x.Id, x.Username, x.Nickname, x.CreatedAt, x.LastSeenAt)), request, cancellationToken);
+            .Select(x => new ManagedUser(x.Id, x.Username, x.Nickname, x.CreatedAt, x.LastSeenAt,
+                x.PermanentlySuspended, x.SuspendedUntil, x.SuspensionReason)), request, cancellationToken);
     }
 
     public async Task<AdministrationResult<ManagedGroup>> GetGroupsAsync(AdministrationQuery request, CancellationToken cancellationToken)

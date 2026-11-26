@@ -1,0 +1,155 @@
+<template>
+    <view class="context-menu-layer" @tap="dismiss" @contextmenu.prevent="dismiss">
+        <view class="context-menu-panel" :class="{ 'icon-grid': menu.grid, 'above-anchor': menu.aboveAnchor }"
+            :style="menu.style" role="menu" :aria-label="label" @tap.stop>
+            <button
+                v-for="action in menu.actions"
+                :key="action.id"
+                class="context-menu-action"
+                :class="{ 'is-danger': action.danger }"
+                role="menuitem"
+                :disabled="action.disabled"
+                :tabindex="action.disabled ? -1 : 0"
+                @tap="activate(action)"
+                @keydown.enter.stop.prevent="activate(action)"
+                @keydown.space.stop.prevent="activate(action)"
+            >
+                <UiIcon v-if="action.icon" :name="action.icon" />
+                <text class="context-action-label">{{ action.label }}</text>
+            </button>
+        </view>
+    </view>
+</template>
+
+<script>
+import UiIcon from './UiIcon.vue';
+
+export default {
+    components: { UiIcon },
+    props: {
+        menu: { type: Object, required: true },
+        label: { type: String, required: true }
+    },
+    emits: ['close', 'select'],
+    mounted() {
+        // #ifdef H5
+        window.addEventListener('keydown', this.handleKey);
+        if (!this.menu.grid) this.$el.querySelector('.context-menu-action:not([disabled])')?.focus();
+        // #endif
+    },
+    beforeUnmount() {
+        // #ifdef H5
+        window.removeEventListener('keydown', this.handleKey);
+        // #endif
+    },
+    methods: {
+        dismiss() {
+            this.$emit('close');
+        },
+        activate(action) {
+            if (!action.disabled) this.$emit('select', action.id);
+        },
+        handleKey(event) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                this.dismiss();
+            }
+        }
+    }
+};
+</script>
+
+<style lang="scss" scoped>
+.context-menu-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 24;
+}
+
+.context-menu-panel {
+    position: absolute;
+    display: grid;
+    box-sizing: border-box;
+    padding: 5px;
+    border: 1px solid var(--wx-line);
+    border-radius: 10px;
+    background: var(--wx-card);
+    box-shadow: 0 8px 28px rgba(15, 24, 41, .22);
+}
+
+.context-menu-action {
+    --ui-icon-size: 17px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+    height: 36px;
+    margin: 0;
+    padding: 0 10px;
+    border-radius: 6px;
+    color: var(--wx-text);
+    font-size: 14px;
+    line-height: 1.15;
+    text-align: left;
+    cursor: pointer;
+
+    &.is-danger { color: var(--wx-danger); }
+    &[disabled] { opacity: .5; cursor: default; }
+
+    &:not([disabled]):active,
+    &:not([disabled]):focus-visible {
+        background: var(--wx-accent-muted);
+    }
+}
+
+.context-action-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.icon-grid {
+    isolation: isolate;
+    grid-template-columns: repeat(var(--context-columns), minmax(0, 1fr));
+    border-radius: 12px;
+
+    &::after {
+        position: absolute;
+        z-index: -1;
+        top: -5px;
+        left: calc(var(--context-arrow-offset) - 5px);
+        width: 9px;
+        height: 9px;
+        transform: rotate(45deg);
+        border-top: 1px solid var(--wx-line);
+        border-left: 1px solid var(--wx-line);
+        background: var(--wx-card);
+        content: '';
+    }
+
+    &.above-anchor::after {
+        top: auto;
+        bottom: -5px;
+        transform: rotate(225deg);
+    }
+
+    .context-menu-action {
+        --ui-icon-size: 22px;
+        flex-direction: column;
+        justify-content: center;
+        gap: 6px;
+        height: 60px;
+        padding: 0 2px;
+        font-size: 12px;
+        text-align: center;
+    }
+
+    .context-action-label { max-width: 100%; }
+}
+
+@media (hover: hover) {
+    .context-menu-action:not([disabled]):hover { background: var(--wx-accent-muted); }
+}
+</style>

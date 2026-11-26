@@ -6,10 +6,31 @@ public static class DatabaseSchemaFixer
 {
     public static async Task EnsureCompatibilityAsync(IMAppDbContext dbContext, CancellationToken cancellationToken = default)
     {
+        if (dbContext.Database.IsSqlServer())
+        {
+            await dbContext.Database.ExecuteSqlRawAsync("""
+                IF COL_LENGTH(N'Users', N'SessionStamp') IS NULL ALTER TABLE [Users] ADD [SessionStamp] uniqueidentifier NULL;
+                IF COL_LENGTH(N'Users', N'PermanentlySuspended') IS NULL ALTER TABLE [Users] ADD [PermanentlySuspended] bit NOT NULL DEFAULT 0;
+                IF COL_LENGTH(N'Users', N'SuspendedUntil') IS NULL ALTER TABLE [Users] ADD [SuspendedUntil] datetime2 NULL;
+                IF COL_LENGTH(N'Users', N'SuspensionReason') IS NULL ALTER TABLE [Users] ADD [SuspensionReason] nvarchar(200) NULL;
+                IF COL_LENGTH(N'Conversations', N'IsGroupMuted') IS NULL ALTER TABLE [Conversations] ADD [IsGroupMuted] bit NOT NULL DEFAULT 0;
+                IF COL_LENGTH(N'Conversations', N'Announcement') IS NULL ALTER TABLE [Conversations] ADD [Announcement] nvarchar(500) NULL;
+                IF COL_LENGTH(N'ConversationMembers', N'IsSpeechRestricted') IS NULL ALTER TABLE [ConversationMembers] ADD [IsSpeechRestricted] bit NOT NULL DEFAULT 0;
+                """, cancellationToken);
+        }
+
         if (!dbContext.Database.IsSqlite())
         {
             return;
         }
+
+        await AddColumnIfMissingAsync(dbContext, "Users", "SessionStamp", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Users", "PermanentlySuspended", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Users", "SuspendedUntil", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Users", "SuspensionReason", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Conversations", "IsGroupMuted", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Conversations", "Announcement", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "ConversationMembers", "IsSpeechRestricted", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
 
         await AddColumnIfMissingAsync(
             dbContext,

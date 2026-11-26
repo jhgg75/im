@@ -1,6 +1,7 @@
 <script>
 import signalr from './utils/signalr.js';
-import { getToken } from './utils/request.js';
+import { getToken, invalidateChatSession } from './utils/request.js';
+import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage } from './utils/notifications.js';
 import { initializeAppearance } from './utils/theme.js';
 
@@ -24,13 +25,36 @@ export default {
         });
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
+        signalr.on('AccountSuspended', this.handleAccountSuspended);
+        signalr.on('Closed', this.checkChatSession);
+        uni.$on('chat-session-invalidated', this.clearChatSession);
     },
 
     onUnload() {
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
+        signalr.off('AccountSuspended', this.handleAccountSuspended);
+        signalr.off('Closed', this.checkChatSession);
+        uni.$off('chat-session-invalidated', this.clearChatSession);
     },
 
     methods: {
+        handleAccountSuspended(payload) {
+            const title = payload?.permanentlySuspended ? '账号已永久封禁' : '账号已被临时封禁';
+            const until = payload?.suspendedUntil ? '，解封时间 ' + new Date(payload.suspendedUntil).toLocaleString() : '';
+            invalidateChatSession(title + until + (payload?.reason ? '。' + payload.reason : ''));
+        },
+
+        async checkChatSession() {
+            if (!getToken()) return;
+            const { userApi } = await import('./utils/api.js');
+            await userApi.getCurrent().catch(() => {});
+        },
+
+        clearChatSession() {
+            resetChatWire();
+            signalr.stop().catch(error => console.error('停止实时连接失败', error));
+        },
+
         handleGlobalMessage(payload) {
             notifyIncomingMessage(payload).catch((error) => {
                 console.error('系统通知发送失败', error);
@@ -119,8 +143,17 @@ uni-page-body {
         color: var(--wx-text-2) !important;
     }
 
-    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-active.svg"]) .uni-tabbar__label {
-        color: var(--wx-brand) !important;
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-blue.svg"]) {
+        .uni-tabbar__label {
+            color: var(--wx-brand) !important;
+            font-weight: 600;
+        }
+
+        .uni-tabbar__icon {
+            background: var(--wx-accent-muted);
+            border-radius: 7px;
+            box-shadow: 0 0 0 2px var(--wx-accent-muted);
+        }
     }
 }
 

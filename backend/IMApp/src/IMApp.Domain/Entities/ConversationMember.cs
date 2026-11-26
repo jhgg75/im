@@ -88,6 +88,14 @@ public class ConversationMember : Entity<Guid>, IAuditableEntity, ISoftDeletable
         IsMuted = isMuted;
         UpdatedAt = DateTime.UtcNow;
     }
+
+    public bool IsSpeechRestricted { get; private set; }
+
+    public void RestrictSpeech(bool restricted)
+    {
+        IsSpeechRestricted = restricted;
+        UpdatedAt = DateTime.UtcNow;
+    }
     
     public void SetPinStatus(bool isPinned)
     {
@@ -109,6 +117,7 @@ public class ConversationMember : Entity<Guid>, IAuditableEntity, ISoftDeletable
         InviterId = inviterId;
         NicknameInGroup = null;
         IsMuted = false;
+        IsSpeechRestricted = false;
         IsPinned = false;
         UpdatedAt = DateTime.UtcNow;
     }

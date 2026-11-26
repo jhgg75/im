@@ -69,9 +69,9 @@ public class OperationResult
 /// </summary>
 public class FileUploadResponse
 {
+    public string MediaReference { get; set; } = string.Empty;
     public string FileId { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
-    public string FileUrl { get; set; } = string.Empty;
     public long FileSize { get; set; }
     public string ContentType { get; set; } = string.Empty;
 }

@@ -1,4 +1,5 @@
 import { request } from './request.js';
+import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 
 export const authApi = {
     login(payload) {
@@ -84,12 +85,16 @@ export const friendRequestApi = {
 };
 
 export const conversationApi = {
-    getMine() {
-        return request.get('/api/conversations');
+    async getMine() {
+        return openChatEnvelope('conversations', await request.get('/api/conversations'));
     },
 
     getDetail(conversationId) {
         return request.get(`/api/conversations/${conversationId}`);
+    },
+
+    update(conversationId, changes) {
+        return request.put(`/api/conversations/${conversationId}`, changes);
     },
 
     createPrivate(targetUserId) {
@@ -116,6 +121,11 @@ export const conversationApi = {
         return request.delete(`/api/conversations/${conversationId}/members/${userId}`);
     },
 
+    restrictSpeech(conversationId, restricted, userId = null) {
+        const member = userId ? `/members/${userId}` : '';
+        return request.put(`/api/conversations/${conversationId}${member}/speech`, { restricted });
+    },
+
     setPin(conversationId, isPinned) {
         return request.post(`/api/conversations/${conversationId}/pin`, {
             isPinned
@@ -136,48 +146,57 @@ export const conversationApi = {
 };
 
 export const messageApi = {
-    getHistory(conversationId, beforeSequence = null, count = 30) {
-        return request.post('/api/messages/history', {
+    async getHistory(conversationId, beforeSequence = null, count = 30) {
+        const page = await postEncrypted('/api/messages/history', 'history', {
             conversationId,
             beforeSequence,
             count
         });
+        page.messages.forEach(normalizeChatMessage);
+        return page;
     },
 
-    search(conversationId, keyword) {
-        return request.post('/api/messages/search', {
+    async search(conversationId, keyword) {
+        const messages = await postEncrypted('/api/messages/search', 'search', {
             conversationId,
             keyword
         });
+        return messages.map(normalizeChatMessage);
     },
 
-    send(payload) {
-        return request.post('/api/messages', payload);
+    async send(payload) {
+        return normalizeChatMessage(await postEncrypted('/api/messages', 'send', payload));
     },
 
-    uploadMedia(filePath) {
-        return request.upload('/api/messages/upload', filePath, 'file');
+    async uploadMedia(filePath) {
+        return openChatEnvelope('upload', await request.upload('/api/messages/upload', filePath, 'file'));
     },
 
-    uploadMediaFile(file) {
-        return request.uploadBlob('/api/messages/upload', file, 'file');
+    async uploadMediaFile(file) {
+        return openChatEnvelope('upload', await request.uploadBlob('/api/messages/upload', file, 'file'));
     },
 
     markRead(conversationId, messageIds = []) {
-        return request.post('/api/messages/read', {
+        return postEncrypted('/api/messages/read', 'read', {
             conversationId,
             messageIds
         });
     },
 
     recall(messageId) {
-        return request.post('/api/messages/recall', {
+        return postEncrypted('/api/messages/recall', 'recall', {
             messageId
         });
     },
 
-    getOffline() {
-        return request.get('/api/messages/offline');
+    async getOffline() {
+        const messages = await openChatEnvelope('offline', await request.get('/api/messages/offline'));
+        return messages.map(normalizeChatMessage);
+    },
+
+    async renewMedia(reference) {
+        const link = await postEncrypted('/api/messages/media', 'media', { reference });
+        return { ...link, url: absoluteMediaUrl(link.url) };
     }
 };
 

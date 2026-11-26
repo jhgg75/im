@@ -14,7 +14,7 @@ services:
       Administration__UserIds: ${IM_ADMIN_USER_IDS:-}
       ChatEncryption__Key: ${CHAT_ENCRYPTION_KEY:?Set CHAT_ENCRYPTION_KEY}
       ChatEncryption__MediaPath: /app/data/message-media
-      ChatEncryption__PublicOrigin: ${IM_PUBLIC_ORIGIN:-}
+      Networking__TrustedProxy: 172.29.130.10
       Jwt__Issuer: IMApp
       Jwt__Audience: IMAppClient
       Jwt__ExpireHours: 168
@@ -22,8 +22,8 @@ services:
       - imapp-data:/app/data
       - imapp-uploads:/app/wwwroot/uploads
       - imapp-logs:/app/logs
-    ports:
-      - "58034:8080"
+    networks:
+      - imapp
 
   web:
     build:
@@ -34,9 +34,21 @@ services:
     depends_on:
       - api
     ports:
-      - "8080:80"
+      - "${IM_HTTPS_PORT:-8443}:443"
+    volumes:
+      - "${IM_TLS_CERTIFICATE:?Set IM_TLS_CERTIFICATE}:/etc/nginx/tls/cert.pem:ro"
+      - "${IM_TLS_KEY:?Set IM_TLS_KEY}:/etc/nginx/tls/key.pem:ro"
+    networks:
+      imapp:
+        ipv4_address: 172.29.130.10
 
 volumes:
   imapp-data:
   imapp-uploads:
   imapp-logs:
+
+networks:
+  imapp:
+    ipam:
+      config:
+        - subnet: 172.29.130.0/24

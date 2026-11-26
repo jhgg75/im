@@ -32,6 +32,7 @@ export const administration = {
     login: (body) => request('/auth/login', { method: 'POST', body, signedIn: false }),
     overview: (signal) => request('/overview', { signal }),
     directory: (kind, filters, signal) => request('/' + kind + '?' + new URLSearchParams(filters), { signal }),
+    suspend: (id, body) => request('/users/' + encodeURIComponent(id) + '/suspension', { method: 'PUT', body }),
     async rename(kind, id, name) {
         const field = kind === 'users' ? 'nickname' : 'title';
         const result = await request('/' + kind + '/' + encodeURIComponent(id) + '/' + field, {

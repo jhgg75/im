@@ -22,6 +22,8 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
     public long LastMessageSequence { get; private set; }
     public DateTime? LastMessageAt { get; private set; }
     public bool IsArchived { get; private set; }
+    public bool IsGroupMuted { get; private set; }
+    public string? Announcement { get; private set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public bool IsDeleted { get; set; }
@@ -94,6 +96,36 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         UpdatedAt = DateTime.UtcNow;
         AddDomainEvent(new Events.ConversationUpdatedEvent(Id, Title, Avatar));
     }
+
+    public bool IsGroupOwner(Guid userId) =>
+        Type == ConversationType.Group && CreatorId == userId && Members.Any(x => x.UserId == userId && !x.IsDeleted);
+
+    public void SetGroupMute(bool muted)
+    {
+        IsGroupMuted = muted;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void SetAnnouncement(string announcement)
+    {
+        Announcement = announcement.Length == 0 ? null : announcement;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public string? GetSpeechRestriction(ConversationMember member)
+    {
+        if (Type != ConversationType.Group || CreatorId == member.UserId)
+        {
+            return null;
+        }
+
+        if (member.IsSpeechRestricted)
+        {
+            return "你已被群主禁言";
+        }
+
+        return IsGroupMuted && member.Role != MemberRole.Admin ? "群主已开启全群禁言" : null;
+    }
     
     public void AddMember(Guid userId, MemberRole role = MemberRole.Member, Guid? inviterId = null)
     {
@@ -127,16 +159,11 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         if (member == null)
             throw new InvalidOperationException("用户不是群成员");
         
-        // 检查权限：只有群主可以移除管理员，管理员可以移除普通成员
-        var operatorMember = Members.FirstOrDefault(m => m.UserId == operatorId && !m.IsDeleted);
-        if (operatorMember == null)
-            throw new InvalidOperationException("操作者不是群成员");
-        
-        if (member.Role == MemberRole.Owner)
+        if (!IsGroupOwner(operatorId))
+            throw new InvalidOperationException("只有群主可以移除成员");
+
+        if (member.UserId == CreatorId)
             throw new InvalidOperationException("不能移除群主");
-        
-        if (member.Role == MemberRole.Admin && operatorMember.Role != MemberRole.Owner)
-            throw new InvalidOperationException("只有群主可以移除管理员");
         
         member.SoftDelete();
         if (ActiveMemberCount > 0)

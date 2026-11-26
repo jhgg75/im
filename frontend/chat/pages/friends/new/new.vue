@@ -89,19 +89,11 @@ export default {
                 const data = await friendRequestApi.getMine();
                 this.receivedRequests = data?.receivedRequests || [];
                 this.sentRequests = data?.sentRequests || [];
-                await this.syncBadges();
+                syncTabBarBadges({ pendingFriendCount: data?.totalPendingReceived || 0 });
             } catch (error) {
                 showToast(error.message || '加载失败');
             } finally {
                 this.loading = false;
-            }
-        },
-        async syncBadges() {
-            try {
-                const stats = await friendRequestApi.getStats();
-                syncTabBarBadges({ pendingFriendCount: stats?.pendingReceivedCount || 0 });
-            } catch (error) {
-                console.error('同步好友徽标失败', error);
             }
         },
         async acceptRequest(item) {

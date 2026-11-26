@@ -15,6 +15,7 @@ public class AdministrationAppService(
     IUserRepository users,
     IConversationRepository conversations,
     IUserConversationSummaryRepository summaries,
+    IAdministrationAccess access,
     IRealtimeNotifier realtime) : ApplicationService, IAdministrationAppService
 {
     public virtual Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken) =>
@@ -64,6 +65,38 @@ public class AdministrationAppService(
             group.Members.Where(member => !member.IsDeleted).Select(member => member.UserId.ToString()),
             "ConversationChanged", new { ConversationId = groupId }, cancellationToken);
         return OperationResult.SuccessResult("群名称已更新");
+    }
+
+    public virtual async Task<OperationResult> UpdateUserSuspensionAsync(
+        Guid userId, AdministrationSuspension request, CancellationToken cancellationToken)
+    {
+        if (access.IsGranted(userId))
+        {
+            throw new ValidationException("管理员账号由管理员授权配置管理");
+        }
+
+        var now = DateTime.UtcNow;
+        var until = request.Mode switch
+        {
+            "temporary" when request.Hours is >= 1 and <= 8760 => (DateTime?)now.AddHours(request.Hours.Value),
+            "none" or "permanent" => null,
+            _ => throw new ValidationException("请选择有效的封禁等级和时长")
+        };
+        var user = await users.GetByIdAsync(userId, cancellationToken) ?? throw new NotFoundException("用户不存在");
+        if (request.Mode == "none" && !user.IsSuspendedAt(now))
+        {
+            return OperationResult.SuccessResult("账号当前可用");
+        }
+
+        var permanent = request.Mode == "permanent";
+        var reason = request.Mode == "none" ? null : request.Reason?.Trim();
+        user.SetSuspension(permanent, until, reason);
+        if (request.Mode != "none")
+        {
+            await realtime.SendToUserAsync(userId.ToString(), "AccountSuspended",
+                new { PermanentlySuspended = permanent, SuspendedUntil = until, Reason = reason }, cancellationToken);
+        }
+        return OperationResult.SuccessResult(request.Mode == "none" ? "账号已解封" : "封禁已生效");
     }
 
     private static AdministrationQuery ToQuery(AdministrationPage request) =>

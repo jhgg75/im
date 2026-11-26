@@ -159,13 +159,18 @@ export default {
 }
 
 .submit-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     height: 96rpx;
     margin-top: 46rpx;
+    padding: 0 18rpx;
     border-radius: 12rpx;
     background: var(--wx-brand);
     color: var(--wx-on-brand);
     font-size: 32rpx;
     font-weight: 500;
+    line-height: 1.3;
 
     &[disabled] {
         background: var(--wx-dim-button);

@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.Services;
-using IMApp.Application.DTOs.Responses;
+using IMApp.HttpApi.Media;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
@@ -13,11 +13,16 @@ public class ChatHub : Hub
     private readonly IMessageService _messageService;
 
     private readonly IConversationService _conversations;
+    private readonly IChatWireProtection _wire;
+    private readonly IProtectedMessageMedia _media;
 
-    public ChatHub(IMessageService messageService, IConversationService conversations)
+    public ChatHub(IMessageService messageService, IConversationService conversations, IChatWireProtection wire,
+        IProtectedMessageMedia media)
     {
         _messageService = messageService;
         _conversations = conversations;
+        _wire = wire;
+        _media = media;
     }
 
     public async Task JoinConversation(Guid conversationId)
@@ -35,28 +40,36 @@ public class ChatHub : Hub
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, conversationId.ToString());
     }
 
-    public async Task<MessageResponse> SendMessage(SendMessageRequest request)
+    public async Task<ChatEnvelope> SendMessage(ChatEnvelope envelope)
     {
         var userId = GetCurrentUserId();
-        return await _messageService.SendAsync(userId, request, Context.ConnectionAborted);
+        var request = _wire.Open<SendMessageRequest>(userId, "send", envelope);
+        request.Content = await _media.ResolveSendReferenceAsync(userId, request.MessageType, request.Content, Context.ConnectionAborted);
+        var result = await _messageService.SendAsync(userId, request, Context.ConnectionAborted);
+        return _wire.Seal(userId, "send", _media.Project(userId, result));
     }
 
-    public async Task<OperationResult> MarkAsRead(MarkMessagesAsReadRequest request)
+    public async Task<ChatEnvelope> MarkAsRead(ChatEnvelope envelope)
     {
         var userId = GetCurrentUserId();
-        return await _messageService.MarkAsReadAsync(userId, request, Context.ConnectionAborted);
+        var result = await _messageService.MarkAsReadAsync(userId,
+            _wire.Open<MarkMessagesAsReadRequest>(userId, "read", envelope), Context.ConnectionAborted);
+        return _wire.Seal(userId, "read", result);
     }
 
-    public async Task<OperationResult> RecallMessage(RecallMessageRequest request)
+    public async Task<ChatEnvelope> RecallMessage(ChatEnvelope envelope)
     {
         var userId = GetCurrentUserId();
-        return await _messageService.RecallAsync(userId, request, Context.ConnectionAborted);
+        var result = await _messageService.RecallAsync(userId,
+            _wire.Open<RecallMessageRequest>(userId, "recall", envelope), Context.ConnectionAborted);
+        return _wire.Seal(userId, "recall", result);
     }
 
-    public async Task<List<OfflineMessageResponse>> SyncOfflineMessages()
+    public async Task<ChatEnvelope> SyncOfflineMessages()
     {
         var userId = GetCurrentUserId();
-        return await _messageService.GetOfflineMessagesAsync(userId, Context.ConnectionAborted);
+        var result = await _messageService.GetOfflineMessagesAsync(userId, Context.ConnectionAborted);
+        return _wire.Seal(userId, "offline", result.Select(message => _media.Project(userId, message)));
     }
 
     private Guid GetCurrentUserId()

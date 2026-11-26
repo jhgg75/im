@@ -1,5 +1,8 @@
 <template>
     <view class="page-shell" :class="appThemeClass" :style="{ '--contacts-status-bar': statusBarHeight + 'px' }">
+        <!-- #ifdef H5 -->
+        <DesktopRailProfile />
+        <!-- #endif -->
         <view class="top-bar">
             <view class="directory-width top-row">
                 <text class="headline title">通讯录</text>
@@ -115,12 +118,19 @@
 </template>
 
 <script>
+// #ifdef H5
+import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
+// #endif
 import { contactApi, conversationApi, friendRequestApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
+import signalr from '@/utils/signalr.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 
 export default {
+    // #ifdef H5
+    components: { DesktopRailProfile },
+    // #endif
     data() {
         return {
             statusBarHeight: 0,
@@ -194,12 +204,14 @@ export default {
         this.currentUserId = getUserInfo()?.id || getUserInfo()?.userId || '';
         this.handleContactsRefresh = () => this.bootstrapPage();
         uni.$on('contacts-refresh', this.handleContactsRefresh);
+        signalr.on('FriendRequestChanged', this.updatePendingFriendCount);
     },
     onShow() {
         this.$nextTick(syncAppearanceChrome);
         this.bootstrapPage();
     },
     onUnload() {
+        signalr.off('FriendRequestChanged', this.updatePendingFriendCount);
         if (this.handleContactsRefresh) {
             uni.$off('contacts-refresh', this.handleContactsRefresh);
         }
@@ -245,24 +257,23 @@ export default {
         async loadFriendRequests() {
             try {
                 const data = await friendRequestApi.getMine();
-                this.pendingReceivedCount = data?.totalPendingReceived || 0;
+                this.updatePendingFriendCount({ pendingReceivedCount: data?.totalPendingReceived || 0 });
             } catch (error) {
                 console.error('加载好友请求失败', error);
                 showToast(error.message || '加载好友请求失败');
             }
         },
 
+        updatePendingFriendCount({ pendingReceivedCount }) {
+            this.pendingReceivedCount = pendingReceivedCount;
+            syncTabBarBadges({ pendingFriendCount: pendingReceivedCount });
+        },
+
         async syncBadges() {
             try {
-                const [conversations, stats] = await Promise.all([
-                    conversationApi.getMine(),
-                    friendRequestApi.getStats()
-                ]);
+                const conversations = await conversationApi.getMine();
                 const unreadCount = (conversations || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0);
-                syncTabBarBadges({
-                    unreadCount,
-                    pendingFriendCount: stats?.pendingReceivedCount || 0
-                });
+                syncTabBarBadges({ unreadCount });
             } catch (error) {
                 console.error('同步通讯录徽标失败', error);
             }

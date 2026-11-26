@@ -68,6 +68,7 @@ export default {
             keyword: '',
             searchFocused: false,
             groups: [],
+            pageVisible: false,
             loading: false
         };
     },
@@ -88,8 +89,12 @@ export default {
         uni.$on('conversation-refresh', this.handleConversationRefresh);
     },
     onShow() {
+        this.pageVisible = true;
         this.ensureRealtimeConnected();
         this.loadGroups();
+    },
+    onHide() {
+        this.pageVisible = false;
     },
     onUnload() {
         signalr.off('Reconnected', this.handleConversationRefresh);
@@ -104,7 +109,9 @@ export default {
             }
         },
         handleConversationRefresh() {
-            this.loadGroups();
+            if (this.pageVisible) {
+                this.loadGroups();
+            }
         },
         async loadGroups() {
             this.loading = true;

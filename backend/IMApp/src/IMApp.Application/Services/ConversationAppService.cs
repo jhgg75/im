@@ -6,6 +6,7 @@ using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Entities;
 using IMApp.Domain.Enums;
+using IMApp.Domain.Exceptions;
 using IMApp.Domain.Repositories;
 
 namespace IMApp.Application.Services;
@@ -91,7 +92,9 @@ public class ConversationAppService : ApplicationService, IConversationService
     public virtual async Task<ConversationDetailResponse> GetDetailAsync(Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default)
     {
         var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
-            ?? throw new InvalidOperationException("会话不存在");
+            ?? throw new NotFoundException("会话不存在");
+        var member = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)
+            ?? throw new ForbiddenException("你已不在当前会话中");
 
         var response = new ConversationDetailResponse
         {
@@ -108,8 +111,11 @@ public class ConversationAppService : ApplicationService, IConversationService
                 .Select(MapMember)
                 .ToList(),
             MemberCount = conversation.Members.Count(x => !x.IsDeleted),
-            IsCurrentUserMember = conversation.Members.Any(x => x.UserId == currentUserId && !x.IsDeleted),
-            CurrentUserRole = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)?.Role.ToString()
+            IsCurrentUserMember = true,
+            CurrentUserRole = member.Role.ToString(),
+            IsGroupMuted = conversation.IsGroupMuted,
+            SpeechRestriction = conversation.GetSpeechRestriction(member),
+            Announcement = conversation.Announcement
         };
 
         return response;
@@ -198,15 +204,28 @@ public class ConversationAppService : ApplicationService, IConversationService
         var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
             ?? throw new InvalidOperationException("会话不存在");
 
-        conversation.UpdateInfo(request.Title, request.Avatar);
-
-        foreach (var member in conversation.Members.Where(x => !x.IsDeleted))
+        if (!conversation.Members.Any(x => x.UserId == currentUserId && !x.IsDeleted) ||
+            (conversation.Type == ConversationType.Group && !conversation.IsGroupOwner(currentUserId)))
         {
-            var summary = await _summaryRepository.GetByUserAndConversationAsync(member.UserId, conversationId, cancellationToken);
-            summary?.UpdateConversationInfo(conversation.Title, conversation.Avatar);
+            throw new ForbiddenException("只有群主可以修改群资料");
+        }
+
+        if (request.Announcement is { } announcement && conversation.Type == ConversationType.Group)
+        {
+            if (announcement.Length > 500) throw new ValidationException("群公告最多 500 个字符");
+            conversation.SetAnnouncement(announcement.Trim());
+        }
+        if (request.Title is not null || request.Avatar is not null)
+        {
+            conversation.UpdateInfo(request.Title, request.Avatar);
+            foreach (var summary in await _summaryRepository.GetByConversationIdAsync(conversationId, cancellationToken))
+            {
+                summary.UpdateConversationInfo(conversation.Title, conversation.Avatar);
+            }
         }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyGroupChangeAsync(conversation, "DetailsChanged", null, cancellationToken);
         return MapConversation(conversation);
     }
 
@@ -244,6 +263,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             }
 
             await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+            await NotifyGroupChangeAsync(conversation, "GroupDissolved", null, cancellationToken);
             return OperationResult.SuccessResult("群聊已解散");
         }
 
@@ -276,9 +296,10 @@ public class ConversationAppService : ApplicationService, IConversationService
             return OperationResult.ErrorResult("当前用户不在会话中");
         }
 
-        if (operatorMember.Role != MemberRole.Owner)
+        var isOwner = conversation.IsGroupOwner(currentUserId);
+        if (!isOwner && !await _contactRepository.IsContactAsync(currentUserId, request.UserId, cancellationToken))
         {
-            return OperationResult.ErrorResult("只有群主可以添加成员");
+            throw new ForbiddenException("只能邀请自己的好友入群");
         }
 
         var targetUser = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
@@ -297,7 +318,9 @@ public class ConversationAppService : ApplicationService, IConversationService
             return OperationResult.ErrorResult("群聊成员数已达上限");
         }
 
-        var role = Enum.TryParse<MemberRole>(request.Role, true, out var parsedRole) ? parsedRole : MemberRole.Member;
+        var role = isOwner && Enum.TryParse<MemberRole>(request.Role, true, out var parsedRole) && parsedRole == MemberRole.Admin
+            ? MemberRole.Admin
+            : MemberRole.Member;
         var now = DateTime.UtcNow;
         await _conversationRepository.UpsertMemberAsync(
             conversationId,
@@ -321,21 +344,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             cancellationToken);
 
         await _conversationRepository.RefreshActiveMemberCountAsync(conversationId, now, cancellationToken);
-        await _realtimeNotifier.SendToUsersAsync(
-            conversation.Members
-                .Where(x => !x.IsDeleted)
-                .Select(x => x.UserId)
-                .Append(request.UserId)
-                .Distinct()
-                .Select(x => x.ToString()),
-            "ConversationChanged",
-            new
-            {
-                conversationId,
-                type = "MemberAdded",
-                userId = request.UserId
-            },
-            cancellationToken);
+        await NotifyGroupChangeAsync(conversation, "MemberAdded", request.UserId, cancellationToken);
         return OperationResult.SuccessResult("成员已添加");
     }
 
@@ -348,6 +357,10 @@ public class ConversationAppService : ApplicationService, IConversationService
         {
             return OperationResult.ErrorResult("只有群聊可以移除成员");
         }
+        if (!conversation.IsGroupOwner(currentUserId))
+        {
+            throw new ForbiddenException("只有群主可以移除成员");
+        }
 
         conversation.RemoveMember(request.UserId, currentUserId);
         var summary = await _summaryRepository.GetByUserAndConversationAsync(request.UserId, conversationId, cancellationToken);
@@ -357,7 +370,43 @@ public class ConversationAppService : ApplicationService, IConversationService
         }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyGroupChangeAsync(conversation, "MemberRemoved", request.UserId, cancellationToken);
         return OperationResult.SuccessResult("成员已移除");
+    }
+
+    public virtual async Task<OperationResult> SetSpeechRestrictionAsync(Guid currentUserId, Guid conversationId,
+        Guid? memberId, bool restricted, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
+            ?? throw new NotFoundException("群聊不存在");
+        if (!conversation.IsGroupOwner(currentUserId))
+        {
+            throw new ForbiddenException("只有群主可以设置群聊禁言");
+        }
+
+        if (memberId is { } id)
+        {
+            if (id == currentUserId) throw new ValidationException("不能禁言群主");
+            var member = conversation.Members.FirstOrDefault(x => x.UserId == id && !x.IsDeleted)
+                ?? throw new NotFoundException("该用户已不在群聊中");
+            member.RestrictSpeech(restricted);
+        }
+        else
+        {
+            conversation.SetGroupMute(restricted);
+        }
+
+        await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyGroupChangeAsync(conversation, "SpeechRestrictionChanged", memberId, cancellationToken);
+        return OperationResult.SuccessResult(restricted ? "禁言已开启" : "禁言已解除");
+    }
+
+    private Task NotifyGroupChangeAsync(Conversation conversation, string type, Guid? userId, CancellationToken cancellationToken)
+    {
+        var recipients = conversation.Members.Where(member => !member.IsDeleted).Select(member => member.UserId);
+        if (userId.HasValue) recipients = recipients.Append(userId.Value);
+        return _realtimeNotifier.SendToUsersAsync(recipients.Distinct().Select(id => id.ToString()),
+            "ConversationChanged", new { conversationId = conversation.Id, type, userId }, cancellationToken);
     }
 
     public virtual async Task<OperationResult> ChangeMemberRoleAsync(Guid currentUserId, Guid conversationId, ChangeMemberRoleRequest request, CancellationToken cancellationToken = default)
@@ -365,7 +414,11 @@ public class ConversationAppService : ApplicationService, IConversationService
         var conversation = await _conversationRepository.GetWithMembersAsync(conversationId, cancellationToken)
             ?? throw new InvalidOperationException("会话不存在");
 
-        if (!Enum.TryParse<MemberRole>(request.NewRole, true, out var role))
+        if (!conversation.IsGroupOwner(currentUserId))
+        {
+            throw new ForbiddenException("只有群主可以变更成员角色");
+        }
+        if (!Enum.TryParse<MemberRole>(request.NewRole, true, out var role) || role is not (MemberRole.Admin or MemberRole.Member))
         {
             return OperationResult.ErrorResult("角色无效");
         }
@@ -406,6 +459,7 @@ public class ConversationAppService : ApplicationService, IConversationService
         }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await NotifyGroupChangeAsync(conversation, "MemberLeft", currentUserId, cancellationToken);
         return OperationResult.SuccessResult("已退出会话");
     }
 
@@ -494,6 +548,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             Nickname = member.User?.Nickname,
             Avatar = member.User?.Avatar,
             Role = (int)member.Role,
+            IsSpeechRestricted = member.IsSpeechRestricted,
             NicknameInGroup = member.NicknameInGroup,
             JoinedAt = member.CreatedAt
         };

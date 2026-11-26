@@ -50,6 +50,8 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         modelBuilder.Entity<User>(entity =>
         {
             entity.ToTable("Users");
+            entity.Property(x => x.SessionStamp).IsConcurrencyToken();
+            entity.Property(x => x.SuspensionReason).HasMaxLength(200);
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Username).HasMaxLength(50).IsRequired();
             entity.Property(x => x.PasswordHash).HasMaxLength(256).IsRequired();
@@ -110,6 +112,7 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         modelBuilder.Entity<Conversation>(entity =>
         {
             entity.ToTable("Conversations");
+            entity.Property(x => x.Announcement).HasMaxLength(500);
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Title).HasMaxLength(200);
             entity.Property(x => x.Avatar).HasMaxLength(500);
@@ -122,6 +125,7 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         modelBuilder.Entity<ConversationMember>(entity =>
         {
             entity.ToTable("ConversationMembers");
+            entity.Property(x => x.IsSpeechRestricted).HasDefaultValue(false);
             entity.HasKey(x => x.Id);
             entity.Property(x => x.NicknameInGroup).HasMaxLength(100);
 

@@ -31,7 +31,7 @@ dotnet run --project backend/IMApp/src/IMApp.HttpApi.Host --no-launch-profile --
 
 先创建要授权的 IM 账户，通过聊天登录响应的 `userId` 取得 GUID，再将其填入 `Administration__UserIds` 并重启 API。多个 GUID 用逗号分隔，配置为空时管理台登录关闭。聊天令牌和管理台令牌使用不同的受众。管理台会话有效期为两小时。
 
-在单独终端启动聊天端。
+在单独终端使用 Node.js 20.19 或更高版本启动聊天端。
 
 ```powershell
 cd frontend/chat
@@ -51,7 +51,7 @@ npm run dev
 
 ## Docker 与旧数据升级
 
-Compose 从环境变量或本机 `.env` 读取 `CHAT_ENCRYPTION_KEY`、`JWT_SIGNING_KEY` 和可选的 `IM_ADMIN_USER_IDS`。运行 `docker compose up --build -d` 后，聊天端位于 [本地入口](http://localhost:8080/)，管理台位于 [管理入口](http://localhost:8080/admin/)。
+Compose 从环境变量或本机 `.env` 读取 `CHAT_ENCRYPTION_KEY`、`JWT_SIGNING_KEY` 和可选的 `IM_ADMIN_USER_IDS`。将 `IM_TLS_CERTIFICATE` 和 `IM_TLS_KEY` 指向部署域名对应的 PEM 证书链及私钥文件，再运行 `docker compose up --build -d`。默认对外端口为 8443，可以通过 `IM_HTTPS_PORT` 调整。聊天端位于 HTTPS 根路径，管理台位于 `/admin/`。API 容器只在 Compose 网络内提供服务，供受信任的 Nginx 代理访问。
 
 API 启动时会迁移旧数据库和旧消息附件。维护窗口内先停止所有旧版本写入并备份数据库和附件，确保新版本指向原来的数据卷。也可先执行数据库迁移，再由 Host 迁移原上传目录。手工运行迁移器时应设置与 Host 一致的 `ConnectionStrings__Default` 和 `ChatEncryption__Key`，SQLite 建议用绝对路径。
 
@@ -59,11 +59,15 @@ API 启动时会迁移旧数据库和旧消息附件。维护窗口内先停止�
 dotnet run --project backend/IMApp/src/IMApp.DbMigrator
 ```
 
-历史聊天正文、消息附加数据和会话预览会转为 AES-256-GCM 密文。附件逐块加密到 `ChatEncryption__MediaPath`，Compose 使用 `/app/data/message-media`。迁移会保留原附件 URL。数据库历史备份、事务日志和存储快照可能保留迁移前副本，应按现有数据保留策略处理。
+历史聊天正文、消息附加数据和会话预览会转为 AES-256-GCM 密文。附件逐块加密到 `ChatEncryption__MediaPath`，Compose 使用 `/app/data/message-media`。历史消息中的附件位置会在读取时转换为新的加密链接。数据库历史备份、事务日志和存储快照可能保留迁移前副本，应按现有数据保留策略处理。
 
 ## 聊天加密与性能
 
 - 数据库按字段加密，媒体按 64 KiB 分块认证加密。视频拖动进度条只读取覆盖请求范围的分块。
 - 最近消息用会话和序号索引读取。关键词搜索在该会话中按序号分批解密匹配，最多返回 50 条结果，最坏需要扫描该会话的历史。
-- 密文的读取和校验由服务端完成。生产入口应使用 HTTPS/WSS，并将 `ChatEncryption__PublicOrigin` 或 Compose 的 `IM_PUBLIC_ORIGIN` 设置为该 HTTPS 入口。
-- 附件保留原有的随机链接访问方式，持有链接即可读取。密钥丢失会导致历史内容无法读取。
+- 发送、历史、搜索、离线同步、会话预览及实时消息正文使用 AES-256-GCM 消息封包。客户端登录后通过受认证的 HTTPS 请求获取封包密钥，服务端用它处理消息和搜索。客户端和服务端应一起升级。生产 API 仅接受 HTTPS/WSS，开发环境仅允许本机回环地址走 HTTP。构建原生客户端时通过 `VITE_IM_API_URL` 设置 HTTPS API 地址。
+- 图片、视频和语音使用 30 分钟有效的加密链接。播放时校验签发对象的会话成员身份、消息撤回状态和账号封禁状态，并支持 HTTP Range。有效链接可作为访问凭据，客户端应按私密数据处理。旧的公开消息附件路径已关闭，基于旧地址保存的本地表情可以从原消息重新收藏。密钥丢失会导致历史内容无法读取。
+
+## 账号封禁
+
+管理台用户列表支持临时封禁、永久封禁和解除封禁。临时封禁到期自动恢复登录资格。封禁会使账号当前的 REST 会话、刷新令牌和实时连接立即失效，解封后账号可以重新登录。配置在管理台授权列表中的管理员由部署配置管理。

@@ -9,10 +9,17 @@ namespace IMApp.Domain.Repositories;
 /// </summary>
 public interface IUserRepository : ISoftDeleteRepository<User>
 {
+    Task<UserSessionState?> GetSessionStateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default);
     Task<User?> GetByPhoneNumberAsync(PhoneNumber phoneNumber, CancellationToken cancellationToken = default);
     Task<bool> ExistsByUsernameAsync(string username, CancellationToken cancellationToken = default);
     Task<bool> ExistsByPhoneNumberAsync(PhoneNumber phoneNumber, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<User>> SearchByKeywordAsync(string keyword, int maxResults = 20, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
+}
+
+public sealed record UserSessionState(Guid? Stamp, bool PermanentlySuspended, DateTime? SuspendedUntil)
+{
+    public bool IsSuspendedAt(DateTime utcNow) =>
+        PermanentlySuspended || SuspendedUntil > utcNow;
 }

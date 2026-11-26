@@ -5,7 +5,7 @@ namespace IMApp.Application.DTOs.Responses;
 /// <summary>
 /// 消息响应
 /// </summary>
-public class MessageResponse
+public record MessageResponse
 {
     public Guid Id { get; set; }
     public Guid ConversationId { get; set; }
@@ -15,6 +15,8 @@ public class MessageResponse
     public string? SenderAvatar { get; set; }
     public int Type { get; set; }
     public string Content { get; set; } = string.Empty;
+    public string? MediaReference { get; set; }
+    public DateTime? MediaExpiresAt { get; set; }
     public string? ExtraData { get; set; }
     public int Status { get; set; }
     public Guid? ReplyToMessageId { get; set; }
@@ -52,7 +54,7 @@ public class MessageListResponse
 /// <summary>
 /// 离线消息响应
 /// </summary>
-public class OfflineMessageResponse
+public record OfflineMessageResponse
 {
     public Guid MessageId { get; set; }
     public Guid ConversationId { get; set; }
@@ -60,5 +62,7 @@ public class OfflineMessageResponse
     public string SenderName { get; set; } = string.Empty;
     public int Type { get; set; }
     public string Content { get; set; } = string.Empty;
+    public string? MediaReference { get; set; }
+    public DateTime? MediaExpiresAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
