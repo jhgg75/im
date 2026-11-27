@@ -1,0 +1,44 @@
+# Explicit HTTP trial profile. The regular root Compose remains HTTPS-only.
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: backend/IMApp/Dockerfile
+    container_name: imapp-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      DatabaseProvider: SQLite
+      ConnectionStrings__DefaultConnection: Data Source=/app/data/IMDatabase.db
+      Jwt__Key: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY}
+      ChatEncryption__Key: ${CHAT_ENCRYPTION_KEY:?Set CHAT_ENCRYPTION_KEY}
+      ChatEncryption__MediaPath: /app/data/message-media
+      Administration__UserIds: ${IM_ADMIN_USER_IDS:-}
+      Networking__InsecureHttpOrigin: ${IM_HTTP_ORIGIN:?Set IM_HTTP_ORIGIN}
+      Jwt__Issuer: IMApp
+      Jwt__Audience: IMAppClient
+      Jwt__ExpireHours: 168
+    volumes:
+      - imapp-data:/app/data
+      - imapp-uploads:/app/wwwroot/uploads
+      - imapp-logs:/app/logs
+    networks: [imapp]
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        IM_HTTP_TRIAL: "true"
+    container_name: imapp-web
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${IM_HTTP_PORT:-8080}:80"
+    networks: [imapp]
+volumes:
+  imapp-data:
+  imapp-uploads:
+  imapp-logs:
+networks:
+  imapp:

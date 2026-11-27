@@ -20,3 +20,5 @@ backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads
 backend/IMApp/src/IMApp.HttpApi.Host/data
 tmp
 output
+desktop
+TestResults

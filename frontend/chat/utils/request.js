@@ -25,7 +25,12 @@ function normalizeBaseUrl(url) {
 }
 
 export function shouldUseStoredBaseUrl(url) {
-    return process.env.NODE_ENV !== 'production' || !url || /^https:\/\//i.test(url);
+    return process.env.NODE_ENV !== 'production' || !url || /^https:\/\//i.test(url) || isSameOriginHttpTrial(url);
+}
+
+function isSameOriginHttpTrial(base) {
+    return typeof window !== 'undefined' && window.__IMAPP_CONFIG__?.allowInsecureHttp === true &&
+        window.location?.protocol === 'http:' && (!base || base === window.location.origin);
 }
 
 export function getDefaultBaseUrl() {
@@ -45,7 +50,7 @@ export function getBaseUrl() {
 
     const base = shouldIgnoreStoredBaseUrl ? defaultBaseUrl : normalizeBaseUrl(storedBaseUrl || defaultBaseUrl);
     if (process.env.NODE_ENV === 'production' && !/^https:\/\//i.test(base)) {
-        if (base || typeof window === 'undefined' || window.location?.protocol !== 'https:') {
+        if (!isSameOriginHttpTrial(base) && (base || typeof window === 'undefined' || window.location?.protocol !== 'https:')) {
             throw new Error('请使用 HTTPS 访问 IM 服务');
         }
     }

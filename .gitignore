@@ -40,4 +40,7 @@ backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads/
 
 # Local secrets and encrypted media
 .env
+desktop/node_modules/
+desktop/build-config.json
+output/
 backend/IMApp/src/IMApp.HttpApi.Host/data/

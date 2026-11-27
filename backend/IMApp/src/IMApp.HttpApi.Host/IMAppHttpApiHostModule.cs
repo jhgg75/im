@@ -177,6 +177,7 @@ public class IMAppHttpApiHostModule : AbpModule
     {
         var app = context.GetApplicationBuilder();
         var environment = context.GetEnvironment();
+        var configuration = context.ServiceProvider.GetRequiredService<IConfiguration>();
 
         app.UseForwardedHeaders();
         app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -188,7 +189,7 @@ public class IMAppHttpApiHostModule : AbpModule
         {
             var localDevelopment = environment.IsDevelopment() && http.Connection.RemoteIpAddress is { } address &&
                 IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
-            if (!http.Request.IsHttps && !localDevelopment)
+            if (!http.Request.IsHttps && !localDevelopment && !InsecureHttpTrialAccess.IsAllowed(http.Request, configuration))
             {
                 http.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await http.Response.WriteAsJsonAsync(new { success = false, message = "请使用 HTTPS 访问" });
