@@ -84,7 +84,14 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
         string? email = null)
     {
         if (string.IsNullOrWhiteSpace(username))
+        {
             throw new ArgumentException("用户名不能为空", nameof(username));
+        }
+        if (username.Length < 3 || username.Length > 32)
+        {
+            throw new ArgumentException("用户名长度应为 3–32 位", nameof(username));
+        }
+        var normalizedEmail = EmailAddress.Normalize(email);
         
         var user = new User
         {
@@ -95,7 +102,7 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
             Nickname = nickname ?? username,
             Avatar = avatar,
             PhoneNumber = phoneNumber,
-            Email = email,
+            Email = normalizedEmail,
             Status = UserStatus.Offline,
             CreatedAt = DateTime.UtcNow
         };
@@ -107,6 +114,7 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     
     public void UpdateProfile(string? nickname, string? avatar, PhoneNumber? phoneNumber, string? email)
     {
+        var normalizedEmail = EmailAddress.Normalize(email);
         if (!string.IsNullOrWhiteSpace(nickname))
             Nickname = nickname;
         
@@ -116,8 +124,8 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
         if (phoneNumber != null)
             PhoneNumber = phoneNumber;
         
-        if (!string.IsNullOrWhiteSpace(email))
-            Email = email;
+        if (normalizedEmail != null)
+            Email = normalizedEmail;
         
         UpdatedAt = DateTime.UtcNow;
         AddDomainEvent(new Events.UserProfileUpdatedEvent(Id));

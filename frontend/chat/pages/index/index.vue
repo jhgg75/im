@@ -1,9 +1,13 @@
 <template>
-    <view class="page-shell" :class="[appThemeClass, { desktop, 'mobile-conversations': !desktop }]" :style="{ '--status-inset': statusBarHeight + 'px' }">
+    <view class="page-shell" :class="[appThemeClass, { desktop, 'mobile-conversations': !desktop }]" :style="{ '--status-inset': statusBarHeight + 'px', '--conversation-width': boundedConversationWidth + 'px' }">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->
         <view class="conversation-pane">
+            <!-- #ifdef H5 -->
+            <DesktopResizeHandle v-if="desktop" axis="x" label="调整会话列表宽度" :value="boundedConversationWidth" :min="220" :max="maxConversationWidth"
+                @update:value="conversationWidth = $event" @change="saveConversationWidth" />
+            <!-- #endif -->
             <view v-if="!desktop" class="top-bar">
                 <text class="headline page-title">聊天</text>
                 <button class="add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
@@ -27,7 +31,7 @@
             <scroll-view
                 class="conversation-scroll"
                 scroll-y
-                refresher-enabled
+                :refresher-enabled="!desktop"
                 refresher-background="var(--list-surface)"
                 :refresher-default-style="appThemeClass === 'im-theme-dark' ? 'white' : 'black'"
                 :refresher-triggered="refreshing"
@@ -164,6 +168,7 @@ import ChatPanel from '@/components/chat/ChatPanel.vue';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
+import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
 // #endif
 import signalr from '@/utils/signalr.js';
 import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
@@ -185,7 +190,8 @@ export default {
         ChatPanel,
         AddFriendDialog,
         CreateGroupDialog,
-        DesktopRailProfile
+        DesktopRailProfile,
+        DesktopResizeHandle
         // #endif
     },
     data() {
@@ -216,6 +222,7 @@ export default {
             pendingConversationPress: '',
             swipeActionWidth: 236,
             screenWidth: 375,
+            conversationWidth: 240,
             touchState: {
                 startX: 0,
                 startY: 0,
@@ -228,6 +235,8 @@ export default {
         };
     },
     computed: {
+        maxConversationWidth() { return Math.max(220, Math.min(480, this.screenWidth - 68 - 360)); },
+        boundedConversationWidth() { return Math.max(220, Math.min(this.maxConversationWidth, this.conversationWidth)); },
         visibleConversations() {
             const keyword = this.keyword.trim().toLocaleLowerCase();
             return keyword
@@ -236,6 +245,8 @@ export default {
         }
     },
     onLoad() {
+        const savedWidth = Number(uni.getStorageSync('im-desktop-conversation-width'));
+        if (savedWidth >= 220 && savedWidth <= 480) this.conversationWidth = savedWidth;
         const info = uni.getSystemInfoSync();
         this.statusBarHeight = info.statusBarHeight || 0;
         this.updateWindowLayout(info.windowWidth);
@@ -290,6 +301,7 @@ export default {
         this.stopObservingConversations();
     },
     methods: {
+        saveConversationWidth() { uni.setStorageSync('im-desktop-conversation-width', this.boundedConversationWidth); },
         updateWindowLayout(width) {
             this.screenWidth = width || 375;
             // #ifdef H5
@@ -337,9 +349,24 @@ export default {
             uni.$off('moments-notification-refresh', this.updateMomentBadge);
         },
 
-        queueConversationRefresh() {
+        queueConversationRefresh(payload) {
             if (observingPage !== this) {
                 return;
+            }
+
+            // Read acknowledgements only change badges, never reorder or replace the list.
+            if (payload?.conversationId && Number.isSafeInteger(payload.lastReadSequence) &&
+                payload.lastReadSequence >= 0 && Number.isSafeInteger(payload.lastMessageSequence) &&
+                payload.lastReadSequence <= payload.lastMessageSequence && Number.isSafeInteger(payload.unreadCount)) {
+                const item = this.conversations.find(item => item.id === payload.conversationId);
+                if (item && payload.lastReadSequence < item.lastReadSequence) return;
+                if (item && payload.lastMessageSequence === item.lastMessageSequence && payload.unreadCount >= 0) {
+                    item.lastReadSequence = payload.lastReadSequence;
+                    item.unreadCount = payload.unreadCount;
+                    if (payload.unreadCount === 0) item.hasUnreadMention = false;
+                    syncTabBarBadges({ unreadCount: conversationBadgeCount(this.conversations) });
+                    return;
+                }
             }
 
             // Group message and read events without delaying the list indefinitely during a burst.
@@ -369,12 +396,24 @@ export default {
                 if (observingPage !== this) {
                     return;
                 }
+                const previousOrder = new Map(this.conversations.map((item, index) => [item.id, index]));
+                const currentItems = new Map(this.conversations.map(item => [item.id, item]));
+                for (const incoming of data || []) {
+                    const current = currentItems.get(incoming.id);
+                    if (current && current.lastMessageSequence === incoming.lastMessageSequence && current.lastReadSequence > incoming.lastReadSequence) {
+                        incoming.lastReadSequence = current.lastReadSequence;
+                        incoming.unreadCount = current.unreadCount;
+                        incoming.hasUnreadMention = current.hasUnreadMention;
+                    }
+                }
                 this.conversations = (data || []).sort((left, right) => {
-                    if (left.isPinned !== right.isPinned) {
+                    if (!!left.isPinned !== !!right.isPinned) {
                         return left.isPinned ? -1 : 1;
                     }
 
-                    return getTimeValue(right.lastMessageTime) - getTimeValue(left.lastMessageTime);
+                    return getTimeValue(right.lastMessageTime) - getTimeValue(left.lastMessageTime) ||
+                        (previousOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (previousOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER) ||
+                        String(left.id).localeCompare(String(right.id));
                 });
                 if (this.activeConversation) {
                     const refreshed = this.conversations.find((item) => item.id === this.activeConversation.id);
@@ -770,6 +809,7 @@ export default {
 }
 
 .conversation-pane {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;

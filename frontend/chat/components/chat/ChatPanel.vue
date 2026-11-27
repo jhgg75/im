@@ -41,7 +41,7 @@
             @refresherrefresh="loadMore"
             >
         <!-- #endif -->
-            <view class="message-stack-wrap">
+            <view class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
                 <view
                     v-if="historyLoading || hasMore"
                     class="history-tip"
@@ -338,6 +338,11 @@
             <text role="status">{{ speechRestriction }}</text>
         </view>
         <view v-else class="composer" :style="composerStyle">
+            <!-- #ifdef H5 -->
+            <DesktopResizeHandle v-if="isDesktopLayout" axis="y" reverse label="调整聊天输入区高度"
+                :value="boundedComposerHeight" :min="136" :max="maxComposerHeight"
+                @update:value="desktopComposerHeight = $event" @change="saveComposerHeight" />
+            <!-- #endif -->
             <view v-if="replyingTo" class="reply-draft">
                 <view class="reply-draft-copy">
                     <text class="reply-draft-label ellipsis">回复 {{ replyingTo.senderName || '未知用户' }}</text>
@@ -568,13 +573,16 @@ import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
 import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
+// #ifdef H5
+import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
+// #endif
 
 export default {
     components: {
         ContextMenu,
         UiIcon,
         // #ifdef H5
-        UserProfilePopover
+        UserProfilePopover, DesktopResizeHandle
         // #endif
     },
     props: {
@@ -603,8 +611,11 @@ export default {
             currentUserId: '',
             scrollIntoView: '',
             scrollWithAnimation: false,
+            initialScrollPending: true,
             bottomAnchorId: 'chat-bottom-anchor-init',
             composerHeight: 118,
+            desktopComposerHeight: 180,
+            desktopWindowHeight: 800,
             viewportHeight: 0,
             contentHeight: 0,
             keyboardHeight: 0,
@@ -847,9 +858,12 @@ export default {
 
         composerStyle() {
             return {
-                bottom: `${this.keyboardHeight}px`
+                bottom: `${this.keyboardHeight}px`,
+                ...(this.isDesktopLayout ? { height: `${this.boundedComposerHeight}px` } : {})
             };
         },
+        maxComposerHeight() { return Math.max(136, Math.min(420, this.desktopWindowHeight - 264)); },
+        boundedComposerHeight() { return Math.max(136, Math.min(this.maxComposerHeight, this.desktopComposerHeight)); },
 
         pillStyle() {
             return {
@@ -914,7 +928,10 @@ export default {
         const info = uni.getSystemInfoSync();
         this.statusBarHeight = info.statusBarHeight || 0;
         // #ifdef H5
-        this.windowResizeHandler = subscribeWebLayout(({ desktop }) => {
+        const savedHeight = Number(uni.getStorageSync('im-desktop-composer-height'));
+        if (savedHeight >= 136 && savedHeight <= 420) this.desktopComposerHeight = savedHeight;
+        this.windowResizeHandler = subscribeWebLayout(({ desktop, height }) => {
+            this.desktopWindowHeight = height;
             if (this.desktop && !desktop) {
                 this.profilePopover = null;
                 this.closeMoreSheet();
@@ -993,6 +1010,10 @@ export default {
         }
     },
     methods: {
+        saveComposerHeight() {
+            uni.setStorageSync('im-desktop-composer-height', this.boundedComposerHeight);
+            this.scheduleLayoutMeasure(this.isNearBottom);
+        },
         async initPage() {
             await Promise.all([
                 this.loadConversationDetail(),
@@ -1005,6 +1026,16 @@ export default {
             }
             this.scrollWithAnimation = false;
             this.ensureBottomVisible(true);
+            // Position the first history batch before showing it; later history loads retain their anchor.
+            // #ifdef H5
+            if (this.isDesktopLayout) {
+                await this.$nextTick();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                if (this.disposed) return;
+                this.forceH5ScrollToBottom();
+            }
+            // #endif
+            this.initialScrollPending = false;
             this.queueMarkAllRead();
         },
 
@@ -2457,7 +2488,7 @@ export default {
                 this.$nextTick(() => {
                     // #ifdef H5
                     const textarea = this.$refs.draftInput;
-                    if (textarea) {
+                    if (textarea && !this.isDesktopLayout) {
                         textarea.style.height = '0px';
                         textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`;
                     }

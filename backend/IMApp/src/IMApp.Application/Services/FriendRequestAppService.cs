@@ -90,7 +90,7 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
 
         var saved = (await _friendRequestRepository.GetBySenderIdAsync(currentUserId, cancellationToken))
             .First(x => x.Id == entity.Id);
-        await NotifyReceiverAsync(entity.ReceiverId, cancellationToken);
+        await NotifyReceiverAsync(entity.ReceiverId, cancellationToken, isNewRequest: true);
         return Map(saved);
     }
 
@@ -193,11 +193,11 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
             }, cancellationToken);
     }
 
-    private async Task NotifyReceiverAsync(Guid receiverId, CancellationToken cancellationToken)
+    private async Task NotifyReceiverAsync(Guid receiverId, CancellationToken cancellationToken, bool isNewRequest = false)
     {
         var pendingReceivedCount = await _friendRequestRepository.GetPendingCountAsync(receiverId, cancellationToken);
         await _realtimeNotifier.SendToUserAsync(
-            receiverId.ToString(), "FriendRequestChanged", new { pendingReceivedCount }, cancellationToken);
+            receiverId.ToString(), "FriendRequestChanged", new { pendingReceivedCount, isNewRequest }, cancellationToken);
     }
 
     private static FriendRequestResponse Map(FriendRequest entity)

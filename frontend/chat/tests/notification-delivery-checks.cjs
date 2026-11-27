@@ -26,5 +26,16 @@ async function run(platform) {
 }
 (async () => {
     await run('h5'); await run('app-plus');
+    shared.initPreContext('h5');
+    const code = shared.preJs(source).replace(/export /g, '');
+    let attention = 0;
+    const desktop = new Function('window', 'document', code + '; return {notifyIncomingMessage, notifyIncomingFriendRequest};')(
+        { imDesktop: { notifyIncomingMessage: () => attention++ } }, { visibilityState: 'visible' });
+    await desktop.notifyIncomingMessage({ shouldNotify: false });
+    await desktop.notifyIncomingFriendRequest({ isNewRequest: false, pendingReceivedCount: 2 });
+    assert.equal(attention, 0, 'Muted messages and request status changes do not flash');
+    await desktop.notifyIncomingMessage({ shouldNotify: true });
+    await desktop.notifyIncomingFriendRequest({ isNewRequest: true, pendingReceivedCount: 3 });
+    assert.equal(attention, 2, 'Messages and new inbound requests reach the desktop attention bridge');
     console.log('PASS: H5 and native notification gates suppress silent messages and permit server-approved alerts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -33,7 +33,7 @@ function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0
       if (newArrival) backend.last++;
     }
   };
-  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', source)(messageApi, conversationApi, text => notices.push(text), {}, {}, {});
+  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', source)(messageApi, conversationApi, text => notices.push(text), {}, {}, {}, {});
   const instance = {
     ...options.data(), currentUserId: 'me', conversationId: 'conversation', messages: loaded,
     initialLastReadSequence: read, initialLastMessageSequence: last, aboveUnreadCount: above,

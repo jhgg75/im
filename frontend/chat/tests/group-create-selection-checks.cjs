@@ -67,13 +67,13 @@ function instance(api = {}, contactsApi = {getMine:async()=>people}) {
   assert.equal(race.contacts[0].contactUserId,'b');
   console.log('PASS: stale directory response cannot replace latest contacts');
 
-  const listPending=deferred(); const indexState={activeConversation:{id:'old'},conversationOpenRevision:0,loading:false,reloadRequested:false,conversationRefreshTimer:null,conversationRefreshStartedAt:0,showAddFriendDialog:false,showCreateGroupDialog:true,refreshing:false,queueConversationRefresh:()=>indexState.queued=true};
+  const listPending=deferred(); const indexState={conversations:[],activeConversation:{id:'old'},conversationOpenRevision:0,loading:false,reloadRequested:false,conversationRefreshTimer:null,conversationRefreshStartedAt:0,showAddFriendDialog:false,showCreateGroupDialog:true,refreshing:false,queueConversationRefresh:()=>indexState.queued=true};
   const indexSource=script('pages/index/index.vue').replace('let observingPage = null;', '');
   const names=['ContextMenu','UiIcon','ChatPanel','DesktopRailProfile','AddFriendDialog','CreateGroupDialog','conversationApi','getTimeValue','syncTabBarBadges','showToast','observingPage'];
   let listReads=0;
   const values=[{},{},{},{},{},{},{getMine:()=>++listReads===1?listPending.promise:Promise.resolve([{id:'new',title:'New'}])},()=>0,()=>{},error=>{throw new Error(error);},indexState];
   const badgeCount = new Function(fs.readFileSync(path.resolve(__dirname, '../utils/conversationUnread.js'),'utf8').replace(/export /g,'')+';return conversationBadgeCount;')();
-  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount',indexSource)(...values,{},badgeCount);
+  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount','DesktopResizeHandle',indexSource)(...values,{},badgeCount,{});
   indexState.loadConversations=indexOptions.methods.loadConversations.bind(indexState);
   indexState.openDialogConversation=indexOptions.methods.openDialogConversation.bind(indexState);
   const staleList=indexState.loadConversations(); indexState.openDialogConversation({id:'new',title:'New'});

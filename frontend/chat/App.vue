@@ -2,7 +2,7 @@
 import signalr from './utils/signalr.js';
 import { getToken, invalidateChatSession } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
-import { ensureNotificationPermission, notifyIncomingMessage } from './utils/notifications.js';
+import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
 
@@ -26,6 +26,7 @@ export default {
         });
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
+        signalr.on('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.on('AccountSuspended', this.handleAccountSuspended);
         signalr.on('SessionReplaced', this.handleSessionReplaced);
         signalr.on('Closed', this.checkChatSession);
@@ -35,6 +36,7 @@ export default {
     onUnload() {
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
+        signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('SessionReplaced', this.handleSessionReplaced);
         signalr.off('Closed', this.checkChatSession);
@@ -42,6 +44,9 @@ export default {
     },
 
     methods: {
+        handleFriendRequestNotice(payload) {
+            notifyIncomingFriendRequest(payload).catch(error => console.error('好友申请提醒失败', error));
+        },
         handleSessionReplaced(payload) {
             const id = String(payload?.sessionId || '').replace(/-/g, '').toLowerCase();
             if (id && id === tokenSessionId(getToken() || '')) {

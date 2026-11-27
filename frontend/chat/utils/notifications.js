@@ -1,5 +1,10 @@
 const NOTIFICATION_PERMISSION_KEY = 'messageNotificationEnabled';
 
+export function notifyIncomingFriendRequest(payload) {
+    if (payload?.isNewRequest !== true) return Promise.resolve();
+    return notifyIncomingMessage({ shouldNotify: true, senderName: '新的好友申请', content: '你收到了一条新的好友申请' });
+}
+
 export async function ensureNotificationPermission() {
     // #ifdef H5
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -36,6 +41,8 @@ export async function notifyIncomingMessage(payload) {
     const body = payload.content || '收到一条新消息';
 
     // #ifdef H5
+    // The desktop host owns taskbar/tray attention, including on the HTTP trial site.
+    if (typeof window !== 'undefined') window.imDesktop?.notifyIncomingMessage();
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         return;
     }

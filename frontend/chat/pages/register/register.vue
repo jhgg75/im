@@ -9,23 +9,26 @@
         <view class="form-card wx-card">
             <view class="field-row">
                 <text class="field-label">用户名</text>
-                <input v-model.trim="form.username" class="field-input" maxlength="32" placeholder="3-32 位用户名" />
+                <input v-model.trim="form.username" class="field-input" :disabled="loading" maxlength="32" placeholder="3–32 位用户名" aria-label="用户名" @blur="touched.username = true" />
             </view>
+            <text v-if="showError('username')" class="field-error" role="alert">{{ errors.username }}</text>
             <view class="field-row">
                 <text class="field-label">昵称</text>
-                <input v-model.trim="form.nickname" class="field-input" maxlength="32" placeholder="给自己一个昵称" />
+                <input v-model.trim="form.nickname" class="field-input" :disabled="loading" maxlength="32" placeholder="给自己一个昵称" aria-label="昵称" />
             </view>
             <view class="field-row">
                 <text class="field-label">密码</text>
-                <input v-model="form.password" class="field-input" password maxlength="64" placeholder="至少 6 位密码" />
+                <input v-model="form.password" class="field-input" :disabled="loading" password maxlength="64" placeholder="6–64 位密码" aria-label="密码" @blur="touched.password = true" />
             </view>
+            <text v-if="showError('password')" class="field-error" role="alert">{{ errors.password }}</text>
             <view class="field-row last">
                 <text class="field-label">邮箱</text>
-                <input v-model.trim="form.email" class="field-input" maxlength="64" placeholder="选填" />
+                <input v-model.trim="form.email" class="field-input" :disabled="loading" maxlength="100" placeholder="选填，例如 name@example.com" aria-label="邮箱" @blur="touched.email = true" @confirm="handleRegister" />
             </view>
+            <text v-if="showError('email')" class="field-error" role="alert">{{ errors.email }}</text>
         </view>
 
-        <button class="submit-btn" :disabled="loading || !canSubmit" @click="handleRegister">
+        <button class="submit-btn" :disabled="loading" @click="handleRegister">
             <text>{{ loading ? '注册中...' : '完成注册' }}</text>
         </button>
     </view>
@@ -35,6 +38,7 @@
 import signalr from '@/utils/signalr.js';
 import { authApi, userApi } from '@/utils/api.js';
 import { setRefreshToken, setToken, setUserInfo, showToast } from '@/utils/request.js';
+import { registrationErrors } from '@/utils/registrationValidation.js';
 
 export default {
     data() {
@@ -45,17 +49,26 @@ export default {
                 password: '',
                 email: ''
             },
-            loading: false
+            loading: false,
+            submitted: false,
+            touched: { username: false, password: false, email: false }
         };
     },
     computed: {
-        canSubmit() {
-            return this.form.username.length >= 3 && this.form.password.length >= 6;
-        }
+        errors() { return registrationErrors(this.form); }
     },
     methods: {
+        showError(field) {
+            return this.errors[field] && (this.submitted || this.touched[field] || this.form[field].length > 0);
+        },
         async handleRegister() {
-            if (!this.canSubmit || this.loading) {
+            if (this.loading) {
+                return;
+            }
+            this.submitted = true;
+            const firstError = Object.values(this.errors).find(Boolean);
+            if (firstError) {
+                showToast(firstError);
                 return;
             }
 
@@ -96,6 +109,7 @@ export default {
 
 <style lang="scss" scoped>
 .page-shell {
+    box-sizing: border-box;
     min-height: 100vh;
     padding: max(88rpx, env(safe-area-inset-top)) 0 calc(40rpx + env(safe-area-inset-bottom));
     background: var(--wx-bg);
@@ -156,6 +170,17 @@ export default {
     height: 102rpx;
     color: var(--wx-text);
     font-size: 30rpx;
+    min-width: 0;
+}
+
+.field-error {
+    display: block;
+    padding: 8px 15px;
+    color: var(--wx-danger);
+    background: var(--wx-card);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
 }
 
 .submit-btn {
