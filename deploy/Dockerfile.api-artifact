@@ -1,0 +1,10 @@
+ARG IM_API_RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:8.0
+FROM ${IM_API_RUNTIME_IMAGE}
+WORKDIR /app
+# This only cleans the new image layer, never a host directory or existing container.
+RUN find /app -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+COPY api/ /app/
+RUN mkdir -p /app/data /app/logs /app/wwwroot/uploads/avatars
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "IMApp.HttpApi.Host.dll"]

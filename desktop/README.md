@@ -16,4 +16,6 @@ Electron 加载部署后的 HTTPS PC 页面，复用 Web 的 API、实时连接�
 
 启动本地聊天 H5 服务后执行 `npm run test:smoke`，覆盖 HTTP 拒绝、连接失败恢复、加载 PC 登录页和远程页面隔离。它使用独立临时用户目录，不读取已有登录令牌。`IM_DESKTOP_TEST_SERVER_URL` 可指定其他本地开发站点。
 
+安装后设置 `IM_DESKTOP_TEST_EXECUTABLE` 为实际安装的 EXE 路径、`IM_TEST_API_URL` 为部署站点地址，再执行 `node tests/installed-smoke.cjs`。该检查创建独立测试账号，验证安装版真实登录、PC 界面、单实例与页面隔离；账号和令牌不会写入仓库。
+
 默认未配置代码签名证书，安装包为未签名的测试构建；对外正式分发时在构建环境配置签名证书。当前不提供自动更新，线上页面随服务端部署更新，Electron 宿主升级需要重新安装。

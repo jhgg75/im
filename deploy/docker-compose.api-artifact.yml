@@ -1,0 +1,4 @@
+# Use with docker-compose.http.yml after building the release artifact image.
+services:
+  api:
+    image: imapp-current-api:artifact

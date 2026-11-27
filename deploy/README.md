@@ -18,3 +18,9 @@ docker compose --env-file .env -p imapp-current -f deploy/docker-compose.http.ym
 访问 `http://server:8080/` 和 `/admin/`。先在聊天端注册测试账号；管理台仍需通过 `IM_ADMIN_USER_IDS` 配置授权，默认关闭管理员登录。升级 HTTPS 时使用根目录 Compose 与有效证书，移除 HTTP 试用配置并重新构建 Web。
 
 对应的桌面试用包需要显式设置 `IM_DESKTOP_ALLOW_HTTP=true`、`IM_DESKTOP_SERVER_URL=http://server:8080` 后运行 `npm run dist:win`。不设置这个开关的桌面包仍然只接受 HTTPS。
+
+## 已构建后端产物
+
+服务器下载 SDK 受阻时，可以在开发机完成 `dotnet publish -c Release` 和业务验收，再上传发布产物。使用 `Dockerfile.api-artifact` 构建 `imapp-current-api:artifact`，并在上面的 Compose 命令追加 `-f deploy/docker-compose.api-artifact.yml`。发布包的 `api/` 只包含运行程序集、依赖、运行时配置和已核对的 `appsettings.json`，不包含本地数据库、上传、日志或开发密钥。
+
+该 Dockerfile 默认使用官方 ASP.NET 8 运行镜像；`IM_API_RUNTIME_IMAGE` 构建参数可指定已核实版本的可信现有运行镜像。它清理的 `/app` 仅属于新镜像构建层。上传后先校验 SHA-256，再构建和切换服务。现有 Web 镜像可以沿用同一次源码构建产生的镜像。
