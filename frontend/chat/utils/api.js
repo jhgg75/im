@@ -214,6 +214,9 @@ function normalizeMoment(moment) {
 }
 
 export const momentApi = {
+    async getDetail(momentId) {
+        return normalizeMoment(await request.get(`/api/moments/${encodeURIComponent(momentId)}`));
+    },
     async getTimeline(page = 1, pageSize = 20, userId = null) {
         const moments = await request.get('/api/moments', {
             page,

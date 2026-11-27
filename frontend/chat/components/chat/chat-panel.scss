@@ -9,6 +9,9 @@
     color: var(--wx-text);
 }
 
+.system-message { margin: 12px auto; padding: 2px 12px; max-width: 90%; color: var(--wx-text-3); text-align: center; font-size: 24rpx; line-height: 1.6; }
+.desktop-chat .system-message { font-size: 12px; }
+
 .chat-top {
     display: flex;
     flex: 0 0 auto;
@@ -1548,11 +1551,9 @@
     .field-label { font-size: 12px; }
     .field-input { height: 30px; padding: 0 8px; border-radius: 4px; font-size: 12px; }
     .detail-primary-btn { height: 32px; margin-bottom: 12px; border-radius: 4px; font-size: 12px; line-height: 32px; }
-    .message-scroll, .composer { transition: margin-right 180ms ease; }
     .chat-details-enter-active.desktop-detail-overlay, .chat-details-leave-active.desktop-detail-overlay { transition: transform 180ms cubic-bezier(.2,.7,.2,1), opacity 160ms ease; }
     .chat-details-enter-from.desktop-detail-overlay, .chat-details-leave-to.desktop-detail-overlay { transform: translateX(100%); opacity: 0; }
     .chat-details-leave-active.desktop-detail-overlay { pointer-events: none; }
-    &.details-open .message-scroll, &.details-open .composer { margin-right: 260px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

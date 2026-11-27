@@ -1,6 +1,7 @@
 <template>
-    <view class="page-shell" :class="[appThemeClass, { desktop }]" @tap="handleSurfaceTap">
-        <view class="top-bar" :style="{ paddingTop: desktop ? '0px' : statusBarHeight + 'px' }">
+    <view class="page-shell" :class="[appThemeClass, { desktop, 'moment-detail': !!momentId }]" @tap="handleSurfaceTap">
+        <MomentsFeed v-if="detailMomentId" :key="detailMomentId" class="moment-detail-view" :moment-id="detailMomentId" :desktop="desktop" @detail-back="detailMomentId = ''" @detail-changed="replaceMoment" />
+        <view v-show="!detailMomentId" class="top-bar" :style="{ paddingTop: desktop ? '0px' : statusBarHeight + 'px' }">
             <view class="top-bar-inner">
                 <view class="nav-start"><button v-if="showBack" class="icon-btn back-btn" aria-label="返回" @tap="goBack"><text class="back-icon" aria-hidden="true"></text></button></view>
                 <text class="headline page-title">{{ feedTitle }}</text>
@@ -8,7 +9,7 @@
                     <button v-if="desktop" class="icon-btn" aria-label="刷新朋友圈" :disabled="loading || refreshing" @tap="refreshTimeline(false)">
                         <view class="refresh-icon" aria-hidden="true"></view>
                     </button>
-                    <button v-if="!userId" class="icon-btn" aria-label="朋友圈互动" :aria-expanded="showNotifications" @tap.stop="openNotifications">
+                    <button v-if="!userId && !momentId" class="icon-btn" aria-label="朋友圈互动" :aria-expanded="showNotifications" @tap.stop="openNotifications">
                         <text class="notice-icon" aria-hidden="true"></text>
                         <text v-if="unreadCount > 0" class="nav-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
                     </button>
@@ -40,6 +41,7 @@
         <MomentComposerDialog v-if="showPublishDialog" v-show="desktop" @close="showPublishDialog = false" @publishing-change="publishingMoment = $event" @published="handlePublishedMoment" />
 
         <scroll-view
+            v-show="!detailMomentId"
             class="moment-scroll"
             scroll-y
             refresher-enabled
@@ -117,13 +119,22 @@
 
                         <view v-if="(item.likes && item.likes.length) || (item.comments && item.comments.length)" class="social-box">
                             <view v-if="item.likes && item.likes.length" class="likes-line">
-                                <text class="likes-icon">♥</text>
-                                <text class="likes-text">{{ item.likes.map((like) => like.nickname || like.username).join('、') }}</text>
+                                <view v-if="momentId" class="detail-social-icon heart-outline" aria-hidden="true"></view>
+                                <text v-else class="likes-icon">♥</text>
+                                <view v-if="momentId" class="detail-like-avatars"><view v-for="like in item.likes" :key="like.userId" class="detail-social-avatar" :title="like.nickname || like.username"><image v-if="like.avatar" :src="like.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(like.nickname || like.username) }}</text></view></view>
+                                <text v-else class="likes-text">{{ item.likes.map((like) => like.nickname || like.username).join('、') }}</text>
                             </view>
                             <view v-if="item.comments && item.comments.length" class="comment-list">
+                                <view v-if="momentId" class="detail-social-icon comment-outline detail-comment-icon" aria-hidden="true"></view>
                                 <view v-for="comment in item.comments" :id="commentElementId(comment.id)" :key="comment.id" class="comment-row" :class="{ 'comment-row-replyable': desktop, 'comment-highlighted': desktop && highlightedCommentId === comment.id }" :role="desktop ? 'button' : undefined" :tabindex="desktop ? 0 : undefined" @tap.stop="desktop && replyToComment(item, comment)" @keydown.enter.prevent="desktop && replyToComment(item, comment)">
+                                    <template v-if="momentId">
+                                        <view class="detail-social-avatar"><image v-if="comment.avatar" :src="comment.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(comment.nickname || comment.username) }}</text></view>
+                                        <view class="detail-comment-main"><view class="detail-comment-heading"><text class="comment-name">{{ comment.nickname || comment.username }}</text><text class="detail-comment-time">{{ formatTime(comment.createdAt) }}</text></view><view class="detail-comment-content"><template v-if="comment.replyToCommentId"><text>回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text><text>：</text></template><text>{{ comment.content }}</text></view></view>
+                                    </template>
+                                    <template v-else>
                                     <text class="comment-name">{{ comment.nickname || comment.username }}</text><template v-if="comment.replyToCommentId"><text class="comment-reply-label"> 回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text></template><text>：</text>
                                     <text class="comment-content">{{ comment.content }}</text>
+                                    </template>
                                 </view>
                             </view>
                         </view>
@@ -150,7 +161,7 @@
                     </view>
                 </view>
 
-                <view v-if="moments.length" class="load-state">
+                <view v-if="moments.length && !momentId" class="load-state">
                     <text v-if="loadingMore">加载中...</text>
                     <text v-else-if="!hasMore">没有更多动态了</text>
                 </view>
@@ -169,19 +180,22 @@ import MomentNotifications from './MomentNotifications.vue';
 import MomentComposerDialog from './MomentComposerDialog.vue';
 
 export default {
+    name: 'MomentsFeed',
     components: { MomentNotifications, MomentComposerDialog },
     props: {
         userId: { type: String, default: '' },
+        momentId: { type: String, default: '' },
         desktop: { type: Boolean, default: false },
         showBack: { type: Boolean, default: true },
         statusBarHeight: { type: Number, default: 0 }
     },
-    emits: ['unread-change'],
+    emits: ['unread-change', 'detail-back', 'detail-changed'],
     computed: {
         canPublishHere() {
-            return !this.userId || this.userId === (this.currentUser.id || this.currentUser.userId);
+            return !this.momentId && (!this.userId || this.userId === (this.currentUser.id || this.currentUser.userId));
         },
         feedTitle() {
+            if (this.momentId) return '详情';
             if (!this.userId) return '朋友圈';
             const author = this.moments.find(item => item.userId === this.userId);
             if (author) return `${author.nickname || author.username}的朋友圈`;
@@ -207,6 +221,7 @@ export default {
     data() {
         return {
             currentUser: {},
+            detailMomentId: '',
             showPublishDialog: false,
             publishingMoment: false,
             moments: [],
@@ -257,7 +272,7 @@ export default {
                     momentNotificationCount: this.unreadCount
                 });
             }
-            if (!this.userId && !this.markingNotificationsRead) this.loadNotifications();
+            if (!this.userId && !this.momentId && !this.markingNotificationsRead) this.loadNotifications();
         };
         signalr.start().catch((error) => console.error('朋友圈实时连接失败', error));
         uni.$on('moments-notification-refresh', this.handleMomentNotification);
@@ -279,7 +294,7 @@ export default {
     methods: {
         async bootstrap() {
             const tasks = [this.refreshTimeline(false)];
-            if (!this.userId) tasks.push(this.loadStats(), this.loadNotifications());
+            if (!this.userId && !this.momentId) tasks.push(this.loadStats(), this.loadNotifications());
             await Promise.all(tasks);
         },
 
@@ -293,10 +308,10 @@ export default {
             const userId = this.userId || null;
             this.timelineRefreshTask = (async () => {
                 try {
-                    const items = await momentApi.getTimeline(1, this.pageSize, userId);
+                    const items = this.momentId ? [await momentApi.getDetail(this.momentId)] : await momentApi.getTimeline(1, this.pageSize, userId);
                     if (revision !== this.timelineRevision) return false;
                     this.moments = items || [];
-                    this.hasMore = this.moments.length >= this.pageSize;
+                    this.hasMore = !this.momentId && this.moments.length >= this.pageSize;
                     return true;
                 } catch (error) {
                     if (revision !== this.timelineRevision) return false;
@@ -515,6 +530,7 @@ export default {
                 if (currentMoment && !(currentMoment.comments || []).some(existing => existing.id === comment.id)) {
                     currentMoment.comments = [...(currentMoment.comments || []), comment];
                     currentMoment.commentCount = (currentMoment.commentCount || 0) + 1;
+                    if (this.momentId) this.$emit('detail-changed', currentMoment);
                 }
                 this.commentDrafts[item.id] = '';
                 if (this.commentingMomentId === item.id) {
@@ -657,6 +673,13 @@ export default {
 
         async locateNotification(notification) {
             if (!notification.momentId || this.locatingNotificationId) return;
+            if (this.desktop) {
+                this.closeCommentEditor();
+                this.closeNotifications();
+                this.activeActionMomentId = '';
+                this.detailMomentId = notification.momentId;
+                return;
+            }
             const version = ++this.notificationNavigationVersion;
             this.locatingNotificationId = notification.id;
             try {
@@ -705,6 +728,7 @@ export default {
             if (index >= 0) {
                 this.moments.splice(index, 1, updated);
             }
+            if (this.momentId) this.$emit('detail-changed', updated);
         },
 
         previewImages(item, index) {
@@ -712,6 +736,10 @@ export default {
         },
 
         goBack() {
+            if (this.momentId) {
+                this.$emit('detail-back');
+                return;
+            }
             uni.navigateBack({
                 fail: () => {
                     uni.switchTab({
@@ -1260,6 +1288,26 @@ export default {
     height: 100%;
     min-height: 0;
     background: var(--wx-card);
+
+    &.moment-detail-view { position: absolute; z-index: 25; inset: 0; }
+    &.moment-detail {
+        .timeline { max-width: 640px; margin: 0 auto; padding-top: 26px; }
+        .moment-row { border-bottom: 0; }
+        .social-box { margin-top: 12px; }
+        .likes-line { align-items: flex-start; gap: 12px; padding: 8px; }
+        .detail-social-icon { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 7px; background: var(--wx-link); mask-size: contain; mask-position: center; mask-repeat: no-repeat; -webkit-mask-size: contain; -webkit-mask-position: center; -webkit-mask-repeat: no-repeat; }
+        .detail-like-avatars { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; min-width: 0; }
+        .detail-social-avatar { display: flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; overflow: hidden; border-radius: 4px; background: var(--wx-input); font-size: 12px; }
+        .detail-social-avatar image { display: block; width: 100%; height: 100%; }
+        .comment-list { position: relative; padding: 8px 8px 8px 36px; }
+        .detail-comment-icon { position: absolute; top: 9px; left: 8px; }
+        .comment-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; margin: 0; line-height: 1.5; border-radius: 0; }
+        .comment-row + .comment-row { border-top: 1px solid var(--wx-line-soft); }
+        .detail-comment-main { flex: 1; min-width: 0; }
+        .detail-comment-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 12px; }
+        .detail-comment-time { color: var(--wx-text-3); font-size: 11px; }
+        .detail-comment-content { margin-top: 3px; overflow-wrap: anywhere; }
+    }
 
     .top-bar {
         background: var(--wx-card);

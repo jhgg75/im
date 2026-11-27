@@ -7,6 +7,8 @@ namespace IMApp.Application.DTOs.Responses;
 /// </summary>
 public record MessageResponse
 {
+    // Only realtime delivery sets this per recipient. History and sender responses stay silent.
+    public bool ShouldNotify { get; init; }
     public Guid Id { get; set; }
     public Guid ConversationId { get; set; }
     public Guid SenderId { get; set; }

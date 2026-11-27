@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.SignalR;
 using IMApp.HttpApi.Host.Services;
 using IMApp.Application.DTOs.Responses;
 using IMApp.HttpApi.Media;
+using IMApp.Domain.Entities;
+using IMApp.Domain.Enums;
+using IMApp.Domain.Repositories;
 
 namespace IMApp.HttpApi.Host.Extensions;
 
@@ -52,14 +55,28 @@ public class SignalRRealtimeNotifier : IRealtimeNotifier
             return PublishAsync(async () =>
             {
                 using var scope = _scopes.CreateScope();
+                using var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWorkManager>().Begin(requiresNew: true, isTransactional: false);
                 var wire = scope.ServiceProvider.GetRequiredService<IChatWireProtection>();
                 var media = scope.ServiceProvider.GetRequiredService<IProtectedMessageMedia>();
+                var conversations = scope.ServiceProvider.GetRequiredService<IConversationRepository>();
+                var conversation = await conversations.GetWithMembersAsync(message.ConversationId);
+                var members = conversation?.Members.Where(x => !x.IsDeleted).ToDictionary(x => x.UserId);
                 var connected = _connections.ConnectedUsers();
                 await Task.WhenAll(recipients.Where(connected.Contains).Select(id =>
                 {
                     var viewer = Guid.Parse(id);
-                    return _hubContext.Clients.User(id).SendAsync(method, wire.Seal(viewer, "realtime", media.Project(viewer, message)));
+                    if (members == null || !members.TryGetValue(viewer, out var member))
+                    {
+                        return Task.CompletedTask;
+                    }
+                    var projected = media.Project(viewer, message) with
+                    {
+                        ShouldNotify = MessageNotificationPolicy.ShouldNotify(message.SenderId, (MessageType)message.Type,
+                            conversation!.Type == ConversationType.Group ? message.ExtraData : null, member)
+                    };
+                    return _hubContext.Clients.User(id).SendAsync(method, wire.Seal(viewer, "realtime", projected));
                 }));
+                await unitOfWork.CompleteAsync();
             });
         }
         return PublishAsync(() => _hubContext.Clients.Users(recipients).SendAsync(method, data));

@@ -30,6 +30,10 @@ public class MessageAppService : ApplicationService, IMessageService
 
     public virtual async Task<MessageResponse> SendAsync(Guid currentUserId, SendMessageRequest request, CancellationToken cancellationToken = default)
     {
+        if (!Enum.IsDefined(typeof(MessageType), request.MessageType) || request.MessageType == (int)MessageType.System)
+        {
+            throw new InvalidOperationException("不支持发送此消息类型");
+        }
         var conversation = await _conversationRepository.GetWithMembersAsync(request.ConversationId, cancellationToken)
             ?? throw new InvalidOperationException("会话不存在");
 

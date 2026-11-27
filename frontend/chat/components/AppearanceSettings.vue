@@ -15,6 +15,7 @@
                 @keydown.space.prevent="changeMode(choice.value)"
             >
                 <view
+                    v-if="!compact"
                     class="mode-symbol"
                     :class="choice.value === 'light' ? 'mode-symbol-light' : 'mode-symbol-dark'"
                     aria-hidden="true"

@@ -290,6 +290,31 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
             .FirstOrDefaultAsync(x => x.Id == conversationId && !x.IsDeleted, cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, List<ConversationAvatarMember>>> GetGroupAvatarMembersAsync(
+        IEnumerable<Guid> conversationIds, CancellationToken cancellationToken = default)
+    {
+        var ids = conversationIds.Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return new Dictionary<Guid, List<ConversationAvatarMember>>();
+        }
+
+        var db = await GetDbContextAsync();
+        // EF's correlated Take projection emits APPLY, which SQLite cannot execute.
+        // ROW_NUMBER is supported by both configured providers; values remain EF parameters.
+        var placeholders = string.Join(", ", Enumerable.Range(0, ids.Length).Select(index => "{" + index + "}"));
+        var sql = "SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY [ConversationId] ORDER BY [CreatedAt], [UserId]) AS [AvatarRank] " +
+            "FROM [ConversationMembers] WHERE [IsDeleted] = 0 AND [ConversationId] IN (" + placeholders +
+            ")) AS [AvatarMembers] WHERE [AvatarRank] <= 9";
+        var members = await db.ConversationMembers.FromSqlRaw(sql, ids.Cast<object>().ToArray()).AsNoTracking()
+            .Where(m => !m.Conversation.IsDeleted && m.Conversation.Type == Domain.Enums.ConversationType.Group)
+            .OrderBy(m => m.CreatedAt).ThenBy(m => m.UserId)
+            .Select(m => new { m.ConversationId, m.UserId, DisplayName = m.User.Nickname ?? m.User.Username, m.User.Avatar })
+            .ToListAsync(cancellationToken);
+        return members.GroupBy(m => m.ConversationId).ToDictionary(group => group.Key,
+            group => group.Select(m => new ConversationAvatarMember(m.UserId, m.DisplayName, m.Avatar)).ToList());
+    }
+
     public async Task<Conversation?> GetWithMessagesAsync(Guid conversationId, int messageCount = 20, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();

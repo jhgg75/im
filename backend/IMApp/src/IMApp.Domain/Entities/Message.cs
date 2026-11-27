@@ -31,6 +31,13 @@ public class Message : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomai
     public User Sender { get; private set; } = null!;
     public Message? ReplyToMessage { get; private set; }
     private Message() { }
+
+    public static Message CreateFriendAccepted(Guid conversationId, Guid acceptedBy, long sequence)
+    {
+        var message = Create(conversationId, acceptedBy, sequence, MessageType.System, "通过好友验证，我们一起聊天吧~");
+        message.MarkAsSent();
+        return message;
+    }
     
     public static Message Create(
         Guid conversationId,

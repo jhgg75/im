@@ -46,6 +46,14 @@ public class MomentAppService : ApplicationService, IMomentService
         return moments.Select(x => MapMoment(x, currentUserId)).ToList();
     }
 
+    public virtual async Task<MomentResponse> GetDetailAsync(Guid currentUserId, Guid momentId, CancellationToken cancellationToken = default)
+    {
+        await EnsureVisibleAsync(currentUserId, momentId, cancellationToken);
+        var moment = await _momentRepository.GetDetailAsync(momentId, cancellationToken)
+            ?? throw new NotFoundException("这条动态已被删除");
+        return MapMoment(moment, currentUserId);
+    }
+
     public virtual async Task<MomentResponse> CreateAsync(Guid currentUserId, CreateMomentRequest request, CancellationToken cancellationToken = default)
     {
         var images = await _imageProtection.ValidateForCreateAsync(currentUserId, request.Images, cancellationToken);
@@ -203,7 +211,8 @@ public class MomentAppService : ApplicationService, IMomentService
                 {
                     UserId = x.UserId,
                     Username = x.User.Username,
-                    Nickname = x.User.Nickname
+                    Nickname = x.User.Nickname,
+                    Avatar = x.User.Avatar
                 })
                 .ToList(),
             Comments = moment.Comments

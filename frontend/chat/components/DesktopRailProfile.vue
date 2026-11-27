@@ -21,7 +21,7 @@
                     <AppearanceSettings ref="appearance" compact />
                     <view class="rail-account-settings">
                         <text class="rail-section-label">账号</text>
-                        <button class="rail-logout" role="button" tabindex="0" :disabled="loggingOut" @tap="logout"><UiIcon name="undo" /><text>{{ loggingOut ? '正在退出...' : '退出登录' }}</text></button>
+                        <button class="rail-logout" role="button" tabindex="0" :disabled="loggingOut" @tap="logout"><text>{{ loggingOut ? '正在退出...' : '退出登录' }}</text></button>
                     </view>
                 </view>
                 <view v-else class="rail-dialog-content">

@@ -84,7 +84,8 @@
                         >
                             <view class="avatar-wrap">
                                 <view class="avatar" :class="{ 'group-avatar': Number(item.type) === 2 }">
-                                    <image v-if="item.avatar" class="avatar-image" :src="item.avatar" mode="aspectFill" />
+                                    <GroupAvatar v-if="Number(item.type) === 2" :members="item.avatarMembers || []" :label="item.title" />
+                                    <image v-else-if="item.avatar" class="avatar-image" :src="item.avatar" mode="aspectFill" />
                                     <text v-else>{{ getAvatarText(item.title) }}</text>
                                 </view>
                                 <view v-if="item.unreadCount > 0" class="badge" :class="{ 'badge-muted': item.isMuted }" :aria-label="item.unreadCount + ' 条未读消息'">
@@ -102,7 +103,7 @@
                                         <text v-if="item.hasUnreadMention" class="mention-alert">[有人@我]</text>
                                         <text class="preview">{{ formatPreview(item) }}</text>
                                     </view>
-                                    <text v-if="item.isMuted" class="status-tip">静音</text>
+                                    <view v-if="item.isMuted" class="mute-indicator" role="img" aria-label="消息免打扰"></view>
                                     <text v-else-if="item.isPinned" class="status-tip">置顶</text>
                                 </view>
                             </view>
@@ -156,6 +157,7 @@
 <script>
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import GroupAvatar from '@/components/GroupAvatar.vue';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
@@ -177,6 +179,7 @@ export default {
     components: {
         ContextMenu,
         UiIcon,
+        GroupAvatar,
         // #ifdef H5
         ChatPanel,
         AddFriendDialog,
@@ -971,6 +974,9 @@ export default {
     height: 16rpx;
     padding: 0;
 }
+
+.mute-indicator { display: block; flex: 0 0 14px; width: 14px; height: 14px; margin-left: 6px; align-self: center; background: var(--wx-text-3); mask: url('/static/icons/bell-off.svg') center / contain no-repeat; -webkit-mask: url('/static/icons/bell-off.svg') center / contain no-repeat; }
+.conversation-row.selected .mute-indicator { background: currentColor; opacity: .65; }
 
 .conversation-main { flex: 1; min-width: 0; }
 

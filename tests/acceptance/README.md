@@ -2,6 +2,16 @@
 
 使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。
 
+## 免打扰、好友验证提示、群头像与朋友圈详情：17 项
+
+```powershell
+node tests/acceptance/chat-notification-details-acceptance.mjs
+```
+
+此脚本使用聊天端已有的 SignalR 依赖，运行前需在 `frontend/chat` 完成 `npm ci`。它创建 11 个带唯一 `notify_qa_` 前缀的账号、一个 10 人群、一组好友关系及相应私聊、消息和朋友圈数据，覆盖真实加密 HTTP 和 SignalR 投递。检查免打扰静默、@ 本人例外、@ 他人不可绕过、恢复通知、自发消息与系统消息静默、私聊伪造 @ 不可绕过、双方同一条好友验证提示、重复处理防重、系统消息不可伪造、群头像人数上限与当前资料、单条动态详情及认证、好友、反向拉黑权限。
+
+仅在允许创建验收数据的开发或测试环境运行。密码运行时随机生成，不保存或输出；账号和测试数据保留，临时拉黑在检查后恢复。报告为 `TestResults/acceptance/chat-notification-details-acceptance.json`，不包含令牌、密钥和密码。
+
 从仓库根目录运行下面的命令。报告始终写入当前仓库的 `TestResults/acceptance/`，目录会自动创建，并由现有 `.gitignore` 排除。成功退出码为 `0`，检查失败退出码为 `1`。脚本不打印密码、访问令牌或加密会话密钥。
 
 ## 头像资料卡与自聊：24 项

@@ -56,7 +56,8 @@
                 <view class="message-list">
                     <template v-for="(item, index) in messages" :key="item.id">
                         <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ formatDateTime(item.createdAt) }}</text>
-                        <view :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id }">
+                        <view v-if="Number(item.type) === 99" :id="`message-${item.id}`" class="system-message" :class="{ highlighted: highlightedMessageId === item.id }"><text>{{ item.content }}</text></view>
+                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id }">
                             <view v-if="item.senderId !== currentUserId" class="avatar"
                                 @tap="openMessageSenderDetail(item, $event)"
                                 @contextmenu="handleMessageContextMenu($event, item, 'avatar')"

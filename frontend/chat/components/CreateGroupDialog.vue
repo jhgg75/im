@@ -17,7 +17,7 @@
                         <text v-else-if="!filteredGroups.length" class="group-list-state">{{ keyword ? '没有匹配的群聊' : '暂无已加入的群聊' }}</text>
                         <button v-for="group in filteredGroups" :key="group.id" class="group-person-row" :class="{ selected: selectedGroupId === group.id }" role="radio" tabindex="0" :aria-checked="selectedGroupId === group.id" :disabled="submitting" @tap="selectGroup(group)">
                             <view class="group-person-selector" :class="{ checked: selectedGroupId === group.id }" aria-hidden="true"><text v-if="selectedGroupId === group.id">✓</text></view>
-                            <view class="group-person-avatar"><image v-if="group.avatar" :src="group.avatar" mode="aspectFill" /><text v-else>{{ avatarText(group.title || '群') }}</text></view>
+                            <view class="group-person-avatar"><GroupAvatar :members="group.avatarMembers || []" :label="group.title" /></view>
                             <text class="group-person-name">{{ group.title || '群聊' }}</text>
                         </button>
                     </view>
@@ -46,7 +46,7 @@
                     <view v-if="selectedGroup" class="group-existing-selection">
                         <text class="group-selection-caption">进入已有群聊</text>
                         <view class="group-existing-card">
-                            <view class="group-person-avatar"><image v-if="selectedGroup.avatar" :src="selectedGroup.avatar" mode="aspectFill" /><text v-else>{{ avatarText(selectedGroup.title || '群') }}</text></view>
+                            <view class="group-person-avatar"><GroupAvatar :members="selectedGroup.avatarMembers || []" :label="selectedGroup.title" /></view>
                             <text class="group-person-name">{{ selectedGroup.title || '群聊' }}</text>
                             <button class="group-selection-remove" role="button" tabindex="0" aria-label="取消选择群聊" :disabled="submitting" @tap="selectedGroupId = ''"><UiIcon name="close" /></button>
                         </view>
@@ -74,11 +74,12 @@
 
 <script>
 import UiIcon from '@/components/UiIcon.vue';
+import GroupAvatar from '@/components/GroupAvatar.vue';
 import { contactApi, conversationApi } from '@/utils/api.js';
 import { getUserInfo } from '@/utils/request.js';
 
 export default {
-    components: { UiIcon },
+    components: { UiIcon, GroupAvatar },
     emits: ['close', 'open-chat'],
     data() {
         const user = getUserInfo() || {};

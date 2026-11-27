@@ -6,6 +6,7 @@ namespace IMApp.Application.Services;
 
 public interface IMomentService : IApplicationService
 {
+    Task<MomentResponse> GetDetailAsync(Guid currentUserId, Guid momentId, CancellationToken cancellationToken = default);
     Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, Guid? userId, CancellationToken cancellationToken = default);
     Task<MomentResponse> CreateAsync(Guid currentUserId, CreateMomentRequest request, CancellationToken cancellationToken = default);

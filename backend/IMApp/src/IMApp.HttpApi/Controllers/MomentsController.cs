@@ -26,6 +26,13 @@ public class MomentsController : ControllerBase
         return Ok(ApiResponse<List<MomentResponse>>.SuccessResult(result));
     }
 
+    [HttpGet("{momentId:guid}")]
+    public async Task<ActionResult<ApiResponse<MomentResponse>>> GetDetail(Guid momentId, CancellationToken cancellationToken)
+    {
+        var result = await _momentService.GetDetailAsync(GetCurrentUserId(), momentId, cancellationToken);
+        return Ok(ApiResponse<MomentResponse>.SuccessResult(result));
+    }
+
     [HttpPost]
     public async Task<ActionResult<ApiResponse<MomentResponse>>> Create([FromBody] CreateMomentRequest request, CancellationToken cancellationToken)
     {

@@ -13,7 +13,7 @@ global.uni = { $emit: event => refreshes.push(event) };
 const source = script('components/CreateGroupDialog.vue');
 const people = [ {id:'contact-a',contactUserId:'a',nickname:'陈明',username:'chen'}, {id:'contact-b',contactUserId:'b',nickname:'林悦',username:'lin'}, {id:'own',contactUserId:'self'}, {id:'blocked',contactUserId:'blocked',isBlocked:true} ];
 function instance(api = {}, contactsApi = {getMine:async()=>people}) {
-  const options = new Function('UiIcon','contactApi','conversationApi','getUserInfo',source)({},contactsApi,api,()=>({id:'self'}));
+  const options = new Function('UiIcon','contactApi','conversationApi','getUserInfo','GroupAvatar',source)({},contactsApi,api,()=>({id:'self'}),{});
   const state = {...options.data(), $emit:(...args)=>state.events.push(args), events:[]};
   Object.entries(options.methods).forEach(([name,fn])=>state[name]=fn.bind(state));
   Object.entries(options.computed).forEach(([name,fn])=>Object.defineProperty(state,name,{get:fn.bind(state)}));
@@ -66,7 +66,7 @@ function instance(api = {}, contactsApi = {getMine:async()=>people}) {
   const names=['ContextMenu','UiIcon','ChatPanel','DesktopRailProfile','AddFriendDialog','CreateGroupDialog','conversationApi','getTimeValue','syncTabBarBadges','showToast','observingPage'];
   let listReads=0;
   const values=[{},{},{},{},{},{},{getMine:()=>++listReads===1?listPending.promise:Promise.resolve([{id:'new',title:'New'}])},()=>0,()=>{},error=>{throw new Error(error);},indexState];
-  const indexOptions=new Function(...names,indexSource)(...values);
+  const indexOptions=new Function(...names,'GroupAvatar',indexSource)(...values,{});
   indexState.loadConversations=indexOptions.methods.loadConversations.bind(indexState);
   indexState.openDialogConversation=indexOptions.methods.openDialogConversation.bind(indexState);
   const staleList=indexState.loadConversations(); indexState.openDialogConversation({id:'new',title:'New'});

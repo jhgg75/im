@@ -1,6 +1,5 @@
 using Volo.Abp.Application.Services;
 using Volo.Abp.Uow;
-using System.Text.Json;
 using IMApp.Application.Common.Interfaces;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
@@ -131,6 +130,8 @@ public class ConversationAppService : ApplicationService, IConversationService
             .Select(x => x.Id)
             .ToHashSet();
         summaries = summaries.Where(x => activeConversationIds.Contains(x.ConversationId)).ToList();
+        var groupAvatars = await _conversationRepository.GetGroupAvatarMembersAsync(
+            summaries.Where(x => x.ConversationType == ConversationType.Group).Select(x => x.ConversationId), cancellationToken);
         var senderIds = summaries.Where(x => x.LastMessageSenderId.HasValue).Select(x => x.LastMessageSenderId!.Value).Distinct();
         var senders = (await _userRepository.GetByIdsAsync(senderIds, cancellationToken)).ToDictionary(x => x.Id, x => x);
 
@@ -164,7 +165,7 @@ public class ConversationAppService : ApplicationService, IConversationService
         foreach (var summary in summaries.Where(x => x.ConversationType == ConversationType.Group && x.UnreadCount > 0))
         {
             var unreadMessages = await _messageRepository.GetUnreadByUserAsync(userId, summary.ConversationId, cancellationToken);
-            if (unreadMessages.Any(message => IsMentioned(message.ExtraData, userId)))
+            if (unreadMessages.Any(message => MessageNotificationPolicy.IsMentioned(message.ExtraData, userId)))
             {
                 unreadMentionConversationIds.Add(summary.ConversationId);
             }
@@ -188,6 +189,9 @@ public class ConversationAppService : ApplicationService, IConversationService
             return new ConversationListItemResponse
             {
                 Id = x.ConversationId,
+                AvatarMembers = groupAvatars.TryGetValue(x.ConversationId, out var avatarMembers)
+                    ? avatarMembers.Select(m => new GroupAvatarMemberResponse { UserId = m.UserId, DisplayName = m.DisplayName, Avatar = m.Avatar }).ToList()
+                    : new(),
                 Title = isSelfConversation ? $"{otherUser!.Nickname ?? otherUser.Username}（我）" : contactAlias ?? otherUser?.Nickname ?? otherUser?.Username ?? x.ConversationTitle,
                 Avatar = x.ConversationType == ConversationType.Private ? otherUser?.Avatar : x.ConversationAvatar,
                 Type = (int)x.ConversationType,
@@ -565,36 +569,4 @@ public class ConversationAppService : ApplicationService, IConversationService
         };
     }
 
-    private static bool IsMentioned(string? extraData, Guid userId)
-    {
-        if (string.IsNullOrWhiteSpace(extraData))
-        {
-            return false;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(extraData);
-            if (!document.RootElement.TryGetProperty("mentions", out var mentions) || mentions.ValueKind != JsonValueKind.Array)
-            {
-                return false;
-            }
-
-            var userIdText = userId.ToString();
-            foreach (var mention in mentions.EnumerateArray())
-            {
-                if (mention.TryGetProperty("userId", out var mentionedUserId) &&
-                    string.Equals(mentionedUserId.GetString(), userIdText, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-
-        return false;
-    }
 }

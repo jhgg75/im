@@ -15,17 +15,29 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
     private readonly IContactRepository _contactRepository;
     private readonly IUserRepository _userRepository;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IConversationService _conversationService;
+    private readonly IConversationRepository _conversationRepository;
+    private readonly IMessageRepository _messageRepository;
+    private readonly IUserConversationSummaryRepository _summaryRepository;
 
     public FriendRequestAppService(
         IFriendRequestRepository friendRequestRepository,
         IContactRepository contactRepository,
         IUserRepository userRepository,
-        IRealtimeNotifier realtimeNotifier)
+        IRealtimeNotifier realtimeNotifier,
+        IConversationService conversationService,
+        IConversationRepository conversationRepository,
+        IMessageRepository messageRepository,
+        IUserConversationSummaryRepository summaryRepository)
     {
         _friendRequestRepository = friendRequestRepository;
         _contactRepository = contactRepository;
         _userRepository = userRepository;
         _realtimeNotifier = realtimeNotifier;
+        _conversationService = conversationService;
+        _conversationRepository = conversationRepository;
+        _messageRepository = messageRepository;
+        _summaryRepository = summaryRepository;
     }
 
     public virtual async Task<FriendRequestListResponse> GetMyRequestsAsync(Guid currentUserId, CancellationToken cancellationToken = default)
@@ -108,7 +120,9 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
         }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await AddFriendAcceptedMessageAsync(entity, cancellationToken);
         await NotifyReceiverAsync(currentUserId, cancellationToken);
+        await NotifyReceiverAsync(entity.SenderId, cancellationToken);
         return OperationResult.SuccessResult("已添加为好友");
     }
 
@@ -148,6 +162,35 @@ public class FriendRequestAppService : ApplicationService, IFriendRequestService
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
         await NotifyReceiverAsync(currentUserId, cancellationToken);
         return OperationResult.SuccessResult("已忽略");
+    }
+
+    private async Task AddFriendAcceptedMessageAsync(FriendRequest request, CancellationToken cancellationToken)
+    {
+        var created = await _conversationService.CreatePrivateAsync(request.ReceiverId,
+            new CreatePrivateConversationRequest { TargetUserId = request.SenderId }, cancellationToken);
+        var conversation = await _conversationRepository.GetWithMembersAsync(created.Id, cancellationToken)
+            ?? throw new InvalidOperationException("好友会话创建失败");
+        var message = Message.CreateFriendAccepted(conversation.Id, request.ReceiverId, conversation.AllocateNextMessageSequence());
+        conversation.ApplyLastMessage(message);
+        await _messageRepository.AddAsync(message, cancellationToken);
+        var summaries = await _summaryRepository.GetAllForConversationAsync(conversation.Id, cancellationToken);
+        foreach (var summary in summaries)
+        {
+            if (summary.IsDeleted)
+            {
+                summary.Restore(summary.ConversationTitle, summary.ConversationAvatar, ConversationType.Private);
+            }
+            summary.UpdateLastMessage(message);
+            summary.IncreaseUnreadTo(message.Sequence);
+        }
+        await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        await _realtimeNotifier.SendToUsersAsync(new[] { request.SenderId.ToString(), request.ReceiverId.ToString() },
+            "ReceiveMessage", new MessageResponse
+            {
+                Id = message.Id, ConversationId = conversation.Id, SenderId = message.SenderId,
+                Sequence = message.Sequence, Type = (int)message.Type, Content = message.Content,
+                Status = (int)message.Status, CreatedAt = message.CreatedAt
+            }, cancellationToken);
     }
 
     private async Task NotifyReceiverAsync(Guid receiverId, CancellationToken cancellationToken)

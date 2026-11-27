@@ -39,6 +39,7 @@ public class ConversationMemberResponse
 /// </summary>
 public class ConversationListItemResponse
 {
+    public List<GroupAvatarMemberResponse> AvatarMembers { get; set; } = new();
     public Guid Id { get; set; }
     public string? Title { get; set; }
     public string? Avatar { get; set; }

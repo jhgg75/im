@@ -30,6 +30,8 @@ export async function ensureNotificationPermission() {
 }
 
 export async function notifyIncomingMessage(payload) {
+    // The server evaluates mute preferences for each recipient. All clients share this gate.
+    if (payload?.shouldNotify !== true) return;
     const title = payload.senderName || '新消息';
     const body = payload.content || '收到一条新消息';
 

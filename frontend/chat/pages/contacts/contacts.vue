@@ -39,7 +39,7 @@
                             <button v-else-if="groupsError" class="directory-retry" @tap="loadGroups">{{ groupsError }}，点击重试</button>
                             <view v-else-if="!filteredGroups.length" class="directory-state">{{ keyword ? '没有匹配的群聊' : '暂无群聊' }}</view>
                             <button v-for="item in filteredGroups" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'group' }" @tap="selectGroup(item)">
-                                <view class="directory-avatar"><image v-if="item.avatar" :src="item.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(item.title || '群') }}</text></view>
+                                <view class="directory-avatar"><GroupAvatar :members="item.avatarMembers || []" :label="item.title" /></view>
                                 <view class="directory-item-main"><text class="directory-item-name">{{ item.title || '群聊' }}</text></view>
                             </button>
                         </view>
@@ -65,7 +65,7 @@
                 <view v-if="!selectedDirectoryItem" class="directory-placeholder"><image src="/static/tabbar/contacts.svg" mode="aspectFit" /><text>选择联系人、群聊或好友申请</text></view>
                 <view v-else class="desktop-detail-content">
                     <view class="detail-profile">
-                        <view class="directory-avatar detail-avatar"><image v-if="directoryPerson.avatar" :src="directoryPerson.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(directoryPerson.name) }}</text></view>
+                        <view class="directory-avatar detail-avatar"><GroupAvatar v-if="selectedDirectoryType === 'group'" :members="selectedDirectoryItem.avatarMembers || []" :label="directoryPerson.name" /><image v-else-if="directoryPerson.avatar" :src="directoryPerson.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(directoryPerson.name) }}</text></view>
                         <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text class="detail-account">{{ selectedDirectoryType === 'group' ? '群聊' : `账号：${directoryPerson.username || '-'}` }}</text></view>
                     </view>
                     <template v-if="selectedDirectoryType === 'request'">
@@ -216,6 +216,7 @@
 <script>
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
+import GroupAvatar from '@/components/GroupAvatar.vue';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 // #endif
@@ -228,7 +229,7 @@ import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
     // #ifdef H5
-    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog },
+    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar },
     // #endif
     data() {
         return {
