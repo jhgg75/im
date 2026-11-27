@@ -72,13 +72,13 @@ export default {
     box-sizing: border-box;
     padding: 5px;
     border: 1px solid var(--wx-line);
-    border-radius: 10px;
+    border-radius: 8px;
     background: var(--wx-card);
-    box-shadow: 0 8px 28px rgba(15, 24, 41, .22);
+    box-shadow: 0 4px 16px rgba(15, 24, 41, .16);
 }
 
 .context-menu-action {
-    --ui-icon-size: 17px;
+    --ui-icon-size: 16px;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -89,7 +89,7 @@ export default {
     padding: 0 10px;
     border-radius: 6px;
     color: var(--wx-text);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1.15;
     text-align: left;
     cursor: pointer;

@@ -4,7 +4,7 @@ Electron 加载部署后的 HTTPS PC 页面，复用 Web 的 API、实时连接�
 
 ## 构建
 
-使用 Node.js 24，在本目录执行 `npm ci`、`npm test`、`npm run dist:win`。Windows x64 NSIS 安装器输出到 `../output/desktop/IM-Setup-1.0.1-x64.exe`。可选择当前用户或所有用户安装；当前用户安装无需管理员权限，所有用户安装需要 Windows 授权。目录页自动在所选父目录下添加 `IM`，已有末级 `IM` 不重复添加；拒绝与源码目录混用，以及升级安装在磁盘根目录或源码目录中的旧版本。
+使用 Node.js 24，在本目录执行 `npm ci`、`npm test`、`npm run dist:win`。Windows x64 NSIS 安装器输出到 `../output/desktop/IM-Setup-<版本>-x64.exe`。可选择当前用户或所有用户安装；当前用户安装无需管理员权限，所有用户安装需要 Windows 授权。目录页自动在所选父目录下添加 `IM`，已有末级 `IM` 不重复添加；拒绝与源码目录混用，以及升级安装在磁盘根目录或源码目录中的旧版本。
 
 首次启动填写 HTTPS 根地址；也可以在打包前设置 `IM_DESKTOP_SERVER_URL` 预填默认服务器地址。生成的 `build-config.json` 不提交仓库。连接成功后地址保存到当前 Windows 用户的数据目录，后续从托盘右键“连接服务器”修改。
 

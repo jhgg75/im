@@ -8,8 +8,24 @@
                 <text class="headline chat-title ellipsis">{{ chatTitle }}<text v-if="isDesktopLayout && isGroupConversation"> ({{ conversation.memberCount || 0 }})</text></text>
                 <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ `${conversation.memberCount || 0} 位成员` }}</text>
             </view>
-            <button class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
-                <UiIcon name="more" />
+            <view class="chat-top-actions">
+                <button v-if="isDesktopLayout" class="nav-btn" role="button" tabindex="0" aria-label="查找聊天内容"
+                    @click="openChatSearch" @keydown.enter.prevent="openChatSearch" @keydown.space.prevent="openChatSearch">
+                    <UiIcon name="search" />
+                </button>
+                <button class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
+                    <UiIcon name="more" />
+                </button>
+            </view>
+            <button v-if="aboveUnreadCount > 0" class="unread-above-pill"
+                :class="{ 'with-details': isDesktopLayout && showMoreSheet }"
+                :disabled="unreadLocating || historyLoading"
+                :aria-label="`跳到第一条未读消息，共 ${aboveUnreadCount} 条`"
+                :aria-busy="unreadLocating"
+                role="button" tabindex="0"
+                @tap="jumpToFirstUnread" @keydown.enter.prevent="jumpToFirstUnread" @keydown.space.prevent="jumpToFirstUnread">
+                <text class="unread-above-arrow" aria-hidden="true"></text>
+                <text>{{ unreadLocating ? '定位中…' : `${aboveUnreadCount}条新消息` }}</text>
             </button>
         </view>
 
@@ -163,9 +179,6 @@
             <text class="new-message-arrow">↓</text>
             <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}</text>
         </view>
-        <button v-if="isDesktopLayout && aboveUnreadCount > 0" class="unread-above-pill" :class="{ 'with-details': showMoreSheet }" :disabled="unreadLocating || historyLoading" @tap="jumpToFirstUnread">
-            <text class="unread-above-arrow">↑</text><text class="unread-above-count">{{ aboveUnreadCount > 99 ? '99+' : aboveUnreadCount }}</text><text>{{ unreadLocating ? '定位中...' : '条新消息' }}</text>
-        </button>
 
         <view v-if="mentionResultVisible" class="mention-result-overlay" @tap="closeMentionResults">
             <view class="mention-result-sheet" @tap.stop>
@@ -614,7 +627,7 @@ export default {
             initialScrollPending: true,
             bottomAnchorId: 'chat-bottom-anchor-init',
             composerHeight: 118,
-            desktopComposerHeight: 180,
+            desktopComposerHeight: 144,
             desktopWindowHeight: 800,
             viewportHeight: 0,
             contentHeight: 0,
@@ -940,6 +953,9 @@ export default {
             this.showEmojiPanel = false;
             this.scheduleLayoutMeasure();
         });
+        window.addEventListener('focus', this.resumeReadTracking);
+        document.addEventListener('visibilitychange', this.resumeReadTracking);
+        this.stopDesktopFocusTracking = window.imDesktop?.onWindowFocused?.(this.resumeReadTracking);
         // #endif
         const user = getUserInfo();
         this.currentUserId = user?.id || user?.userId || '';
@@ -968,6 +984,9 @@ export default {
         this.preferencesRequest += 1;
         // #ifdef H5
         this.windowResizeHandler?.();
+        window.removeEventListener('focus', this.resumeReadTracking);
+        document.removeEventListener('visibilitychange', this.resumeReadTracking);
+        this.stopDesktopFocusTracking?.();
         // #endif
         if (this.isRecording) {
             this.cancelVoiceRecording();
@@ -1622,13 +1641,30 @@ export default {
             }
         },
 
+        canMarkRead() {
+            if (!this.active || this.disposed) return false;
+            // #ifdef H5
+            if (document.visibilityState === 'hidden') return false;
+            // #endif
+            return true;
+        },
+
+        resumeReadTracking() {
+            if (this.isNearBottom) this.queueMarkAllRead();
+        },
+
         async markAllRead({ consumeInitial = false } = {}) {
-            if (this.unreadBoundaryLoading || !this.unreadBoundaryReady || (this.initialUnreadPending && !consumeInitial)) return false;
+            if (!this.canMarkRead() || this.unreadBoundaryLoading || !this.unreadBoundaryReady ||
+                (this.initialUnreadPending && !consumeInitial)) return false;
             let messageIds = [];
             const latestDisplayed = this.messages[this.messages.length - 1];
             if (!latestDisplayed) return false;
             messageIds = [latestDisplayed.id];
             try {
+                // #ifdef H5
+                const host = window.imDesktop;
+                if (host?.canReadMessages && (!(await host.canReadMessages()) || !this.canMarkRead())) return false;
+                // #endif
                 await messageApi.markRead(this.conversationId, messageIds);
                 if (this.disposed) return false;
                 if (consumeInitial) {
@@ -1649,7 +1685,7 @@ export default {
         },
 
         queueMarkAllRead() {
-            if (!this.active || this.disposed || this.unreadBoundaryLoading || !this.unreadBoundaryReady || this.initialUnreadPending) {
+            if (!this.canMarkRead() || this.unreadBoundaryLoading || !this.unreadBoundaryReady || this.initialUnreadPending) {
                 return;
             }
 
@@ -1657,11 +1693,7 @@ export default {
                 clearTimeout(this.markReadTimer);
             }
 
-            this.markReadTimer = setTimeout(() => {
-                if (this.active && !this.disposed) {
-                    this.markAllRead();
-                }
-            }, 180);
+            this.markReadTimer = setTimeout(() => this.markAllRead(), 180);
         },
 
         handleMessageLongPress(item, kind = 'message') {

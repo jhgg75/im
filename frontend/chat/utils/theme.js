@@ -3,8 +3,8 @@ import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
-    light: { background: '#f7f7f7', text: '#111111', active: '#15ac70', border: 'black' },
-    dark: { background: '#151e2d', text: '#9baec9', active: '#82aaff', border: 'white' }
+    light: { background: '#ededed', text: '#48554e', active: '#087848', border: 'black' },
+    dark: { background: '#202326', text: '#a0aba5', active: '#54d790', border: 'white' }
 };
 const themeMode = ref('light');
 let stopAppearanceLayout;
@@ -42,18 +42,12 @@ export function syncAppearanceChrome() {
         const desktop = getWebLayout().desktop;
         if (desktop) {
             palette = themeMode.value === 'dark'
-                ? { ...palette, background: '#151e2d', active: '#64d7a0' }
-                : { background: '#e0e0e0', text: '#777777', active: '#15ac70', border: 'black' };
+                ? { ...palette, background: '#252929' }
+                : { ...palette, background: '#e7e9e9' };
         }
-        ['chat', 'contacts', 'discover', 'profile'].forEach((name, index) => {
-            uni.setTabBarItem?.({
-                index,
-                selectedIconPath: `/static/tabbar/${name}-selected-green.svg`,
-                fail: () => {}
-            });
-        });
         document.documentElement.dataset.imTheme = themeMode.value;
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.background);
+        window.imDesktop?.setAppearance?.(themeMode.value);
     }
     // #endif
 

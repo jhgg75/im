@@ -162,7 +162,6 @@
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
-import { conversationBadgeCount } from '@/utils/conversationUnread.js';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
@@ -173,7 +172,7 @@ import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
 import signalr from '@/utils/signalr.js';
 import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
 import { getToken, showToast } from '@/utils/request.js';
-import { syncTabBarBadges } from '@/utils/tabbar.js';
+import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
@@ -364,7 +363,7 @@ export default {
                     item.lastReadSequence = payload.lastReadSequence;
                     item.unreadCount = payload.unreadCount;
                     if (payload.unreadCount === 0) item.hasUnreadMention = false;
-                    syncTabBarBadges({ unreadCount: conversationBadgeCount(this.conversations) });
+                    syncConversationBadges(this.conversations);
                     return;
                 }
             }
@@ -420,8 +419,7 @@ export default {
                     if (refreshed) this.activeConversation = refreshed;
                     else if (openRevisionAtStart === this.conversationOpenRevision) this.activeConversation = null;
                 }
-                const unreadCount = conversationBadgeCount(this.conversations);
-                syncTabBarBadges({ unreadCount });
+                syncConversationBadges(this.conversations);
             } catch (error) {
                 console.error('加载会话失败', error);
                 showToast(error.message || '加载会话失败');
@@ -1136,11 +1134,11 @@ export default {
     .add-btn { width: 32px; height: 32px; border-radius: 8px; }
     .add-btn:hover, .quick-item:hover { background: var(--wx-pressed); }
 
-    .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 12px; padding: 0 14px 0 12px; }
-    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 27px; margin: 0; padding: 0 9px; gap: 7px; border-radius: 5px; background: var(--wx-card); }
+    .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 8px; padding: 0 12px; }
+    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-card); }
     .search-input { font-size: 12px; }
     .clear-search { width: 25px; margin-right: -8px; }
-    .desktop-add-btn { --ui-icon-size: 13px; width: 18px; height: 18px; border: 1px solid var(--wx-text-2); border-radius: 50%; }
+    .desktop-add-btn { --ui-icon-size: 17px; width: 30px; height: 30px; border: 1px solid var(--wx-line-soft); border-radius: 7px; color: var(--wx-text-2); }
 
     .conversation-row {
         --row-gutter: 12px;
@@ -1151,15 +1149,14 @@ export default {
         cursor: pointer;
 
         &:hover { background: var(--wx-pressed); }
-        &.selected { background: var(--wx-brand); box-shadow: none; }
-        &.selected .name { color: var(--wx-on-brand); }
-        &.selected .preview,
-        &.selected .time,
-        &.selected .status-tip,
-        &.selected .mention-alert { color: rgba(255, 255, 255, 0.78); }
+        &.selected {
+            background: var(--wx-accent-muted);
+            box-shadow: inset 3px 0 var(--wx-brand);
+        }
+        &.selected .name { color: var(--wx-brand-deep); font-weight: 600; }
     }
 
-    .swipe-row.with-divider .conversation-row::after { display: none; }
+    .swipe-row.with-divider .conversation-row::after { height: 1px; }
     .avatar { border-radius: 5px; font-size: 16px; }
     .badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
     .badge-muted { width: 8px; min-width: 8px; height: 8px; padding: 0; }

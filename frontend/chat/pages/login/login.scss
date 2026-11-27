@@ -1,7 +1,7 @@
 .page-shell { box-sizing: border-box; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--wx-bg); color: var(--wx-text); }
 .login-panel { box-sizing: border-box; width: 100%; max-width: 400px; padding: 28px; border: 1px solid var(--wx-line); border-radius: 14px; background: var(--wx-card); box-shadow: 0 8px 30px rgba(0,0,0,.04); }
 .brand-block { display: flex; flex-direction: column; align-items: center; margin-bottom: 32px; }
-.logo-box { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 19px; border-radius: 14px; background: #15ac70; }
+.logo-box { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 19px; border-radius: 14px; background: var(--wx-brand); color: var(--wx-on-brand); }
 .logo-box image { width: 31px; height: 31px; filter: brightness(0) invert(1); }
 .app-title { font-size: 25px; line-height: 1.5; letter-spacing: 1px; }
 .app-subtitle { margin-top: 6px; color: var(--wx-text-3); font-size: 13px; }

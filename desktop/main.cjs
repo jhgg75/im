@@ -1,8 +1,11 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeServerUrl, isSameOrigin } = require('./server-url.cjs');
+const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
+
+if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
 
 let window;
 let connectionWindow;
@@ -14,6 +17,9 @@ let tray;
 let trayMenu;
 let quitting = false;
 let attentionTimer;
+let trayHovered = false;
+let unreadCount = 0;
+let unreadSender = '';
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
 const configPath = () => path.join(app.getPath('userData'), 'connection.json');
@@ -53,7 +59,10 @@ function createChatWindow() {
     });
     window.setMenu(null);
     hideOnClose(window);
-    window.on('focus', stopAttention);
+    window.on('focus', () => {
+        stopAttention();
+        window.webContents.send('chat:focused');
+    });
     const contents = window.webContents;
     contents.setWindowOpenHandler(({ url }) => {
         // Only web links may leave the isolated IM window. Never launch custom protocols.
@@ -103,20 +112,41 @@ function restoreWindow(target = connectionWindow || window) {
 
 function createTray() {
     tray = new Tray(iconPath);
-    tray.setToolTip('IM');
+    tray.setToolTip(productName);
     const menu = Menu.buildFromTemplate([
-        { label: '打开 IM', click: () => restoreWindow() },
+        { label: `打开 ${productName}`, click: () => restoreWindow() },
         { label: '连接服务器…', click: () => showConnection() },
         { label: '重新加载', click: () => { if (activeOrigin) connect(activeOrigin); } },
-        { label: '关于 IM', click: () => dialog.showMessageBox({ type: 'info', title: '关于 IM', message: `IM ${app.getVersion()}` }) },
+        { label: `关于 ${productName}`, click: () => dialog.showMessageBox({ type: 'info', title: `关于 ${productName}`, message: `${productName} ${app.getVersion()}` }) },
         { type: 'separator' },
-        { label: '退出 IM', click: () => app.quit() }
+        { label: `退出 ${productName}`, click: () => app.quit() }
     ]);
     trayMenu = menu;
     tray.setContextMenu(menu);
     tray.on('click', () => restoreWindow());
     tray.on('double-click', () => restoreWindow());
+    tray.on('mouse-enter', () => {
+        trayHovered = true;
+        if (attentionTimer) tray.setImage(iconPath);
+    });
+    tray.on('mouse-leave', () => { trayHovered = false; });
     return menu;
+}
+
+function senderLabel(sender) {
+    return typeof sender === 'string' ? sender.slice(0, 80).replace(/[\r\n\t\0]+/g, ' ').trim().slice(0, 48) : '';
+}
+
+function updateTrayTooltip() {
+    const count = unreadCount > 0 ? `${productName} · ${unreadCount} 条未读` : productName;
+    tray?.setToolTip(unreadSender ? `${count}\n最近发送者 ${unreadSender}` : count);
+}
+
+function setUnreadSummary(count, sender) {
+    if (!Number.isSafeInteger(count) || count < 0) return;
+    unreadCount = count;
+    unreadSender = count ? senderLabel(sender) : '';
+    updateTrayTooltip();
 }
 
 function stopAttention() {
@@ -126,13 +156,17 @@ function stopAttention() {
     if (tray && !tray.isDestroyed()) tray.setImage(iconPath);
 }
 
-function requestAttention() {
-    if (!window || window.isDestroyed() || window.isFocused()) return;
+function requestAttention(sender) {
+    if (!window || window.isDestroyed() || (window.isVisible() && window.isFocused())) return;
+    const label = senderLabel(sender);
+    if (label) unreadSender = label;
+    updateTrayTooltip();
     window.flashFrame(true);
     if (attentionTimer || !tray || tray.isDestroyed()) return;
     let visible = true;
     attentionTimer = setInterval(() => {
         if (!tray || tray.isDestroyed()) { stopAttention(); return; }
+        if (trayHovered) { visible = true; return; }
         visible = !visible;
         tray.setImage(visible ? iconPath : nativeImage.createEmpty());
     }, 600);
@@ -145,7 +179,12 @@ async function connect(value) {
     connecting = true;
     try {
         // Changing sites closes the old page before any new origin is trusted.
-        if (window && activeOrigin !== origin) { window.destroy(); window = null; }
+        if (window && activeOrigin !== origin) {
+            stopAttention();
+            setUnreadSummary(0);
+            window.destroy();
+            window = null;
+        }
         activeOrigin = origin;
         createChatWindow();
         await window.loadURL(`${origin}/`);
@@ -167,9 +206,14 @@ function trustedConnectionSender(event) {
     return connectionWindow && event.sender === connectionWindow.webContents && event.senderFrame?.url === connectionUrl;
 }
 
+function trustedChatSender(event) {
+    return window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
+        isSameOrigin(event.senderFrame.url, activeOrigin);
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-    app.setAppUserModelId('com.imapp.desktop');
+    app.setAppUserModelId(desktopAppId);
     app.on('second-instance', () => {
         restoreWindow();
     });
@@ -179,10 +223,18 @@ else {
     app.whenReady().then(async () => {
         Menu.setApplicationMenu(null);
         createTray();
-        ipcMain.on('chat:attention', event => {
-            if (window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
-                isSameOrigin(event.senderFrame.url, activeOrigin)) requestAttention();
+        ipcMain.on('chat:attention', (event, sender) => {
+            if (trustedChatSender(event)) requestAttention(sender);
         });
+        ipcMain.on('chat:unread', (event, count, sender) => {
+            if (trustedChatSender(event)) setUnreadSummary(count, sender);
+        });
+        ipcMain.on('chat:appearance', (event, mode) => {
+            if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {
+                nativeTheme.themeSource = mode;
+            }
+        });
+        ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
         ipcMain.handle('connection:read', event => {
             if (!trustedConnectionSender(event)) throw new Error('无效请求');
             const config = readConfiguration();

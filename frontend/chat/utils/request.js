@@ -1,4 +1,4 @@
-const LOCAL_BASE_URL = 'http://localhost:58034';
+const LOCAL_BASE_URL = import.meta.env.VITE_IM_API_URL || 'http://localhost:58034';
 const PRODUCTION_BASE_URL = import.meta.env.VITE_IM_API_URL || '';
 // #ifdef H5
 const PRODUCTION_H5_BASE_URL = '';
@@ -104,6 +104,9 @@ export function clearAuth() {
     uni.removeStorageSync(TOKEN_KEY);
     uni.removeStorageSync(REFRESH_TOKEN_KEY);
     uni.removeStorageSync(USER_INFO_KEY);
+    // #ifdef H5
+    if (typeof window !== 'undefined') window.imDesktop?.setUnreadSummary?.(0, '');
+    // #endif
     uni.$emit('my-profile-changed');
 }
 

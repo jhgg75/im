@@ -51,7 +51,7 @@ Function ImNormalizeDirectory
 FunctionEnd
 
 Function ImDirectoryCreate
-  !insertmacro MUI_HEADER_TEXT "选择安装位置" "IM 将安装到所选位置下的 IM 文件夹。"
+  !insertmacro MUI_HEADER_TEXT "选择安装位置" "${PRODUCT_NAME} 将安装到所选位置下的 ${APP_FILENAME} 文件夹。"
   nsDialogs::Create 1018
   Pop $ImDirectoryPage
   ${If} $ImDirectoryPage == error
@@ -60,7 +60,7 @@ Function ImDirectoryCreate
   Push $INSTDIR
   Call ImNormalizeDirectory
   Pop $INSTDIR
-  ${NSD_CreateLabel} 0 0 100% 30u "请选择安装位置。选择磁盘或父文件夹后，会自动添加 IM 子目录。"
+  ${NSD_CreateLabel} 0 0 100% 30u "请选择安装位置。选择磁盘或父文件夹后，会自动添加 ${APP_FILENAME} 子目录。"
   Pop $0
   ${NSD_CreateText} 0 42u 76% 14u "$INSTDIR"
   Pop $ImDirectoryInput

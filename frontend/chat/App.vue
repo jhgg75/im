@@ -288,6 +288,7 @@ uni-page-body {
     }
 
     .uni-tabbar-bottom .uni-tabbar__bd:hover { background: var(--wx-pressed); }
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) { background: var(--wx-accent-muted); }
     .uni-tabbar-bottom .uni-tabbar__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .uni-tabbar-bottom .uni-tabbar__icon { margin-top: 0; }
     .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) .uni-tabbar__icon { background: transparent; box-shadow: none; }

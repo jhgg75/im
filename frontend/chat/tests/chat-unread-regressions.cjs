@@ -9,7 +9,7 @@ shared.initPreContext('h5');
 const parsed = parse(shared.preHtml(fs.readFileSync(path.resolve(__dirname, '..', 'components', 'chat', 'ChatPanel.vue'), 'utf8')));
 const source = shared.preJs(parsed.descriptor.script.content).replace(/^import .*$/mg, '').replace('export default', 'return');
 
-function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0, above = last - read, failBoundary = 0, failAck = false, newArrival = false }) {
+function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0, above = last - read, failBoundary = 0, failAck = false, newArrival = false, foreground = true }) {
   const events = [], notices = [], positions = [];
   let boundaryCalls = 0;
   const backend = { read, last };
@@ -33,7 +33,11 @@ function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0
       if (newArrival) backend.last++;
     }
   };
-  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', source)(messageApi, conversationApi, text => notices.push(text), {}, {}, {}, {});
+  const window = { imDesktop: { canReadMessages: async () => foreground } };
+  const document = { visibilityState: 'visible' };
+  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', 'window', 'document', source)(
+    messageApi, conversationApi, text => notices.push(text), {}, {}, {}, {}, window, document
+  );
   const instance = {
     ...options.data(), currentUserId: 'me', conversationId: 'conversation', messages: loaded,
     initialLastReadSequence: read, initialLastMessageSequence: last, aboveUnreadCount: above,
@@ -144,6 +148,10 @@ async function run() {
   assert.equal(test.instance.aboveUnreadCount,4,'another conversation is untouched');
   test.instance.handleConversationRead({conversationId:'conversation',lastReadSequence:3});
   assert.equal(test.instance.aboveUnreadCount,2,'partly read history retains its unread indicator');
+  test = fixture({ all: [message(1)], foreground: false });
+  assert.equal(await test.instance.markAllRead({ consumeInitial: true }), false);
+  assert.equal(test.instance.aboveUnreadCount, 1);
+  assert.equal(test.events.length, 0, 'a background window cannot acknowledge unread messages');
   console.log('PASS: 10 existing unread/self-chat scenarios and cross-device read progress, ordering, stale-response and new-arrival regressions');
 }
 

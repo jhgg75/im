@@ -1,3 +1,25 @@
+import { conversationBadgeCount } from './conversationUnread.js';
+import { getTimeValue } from './time.js';
+
+export function syncConversationBadges(conversations) {
+    const items = conversations || [];
+    // #ifdef H5
+    const desktop = typeof window !== 'undefined' ? window.imDesktop : undefined;
+    if (desktop?.setUnreadSummary) {
+        let total = 0;
+        let latest = null;
+        for (const item of items) {
+            const count = Number(item.unreadCount) || 0;
+            if (count <= 0) continue;
+            total += count;
+            if (!latest || getTimeValue(item.lastMessageTime) > getTimeValue(latest.lastMessageTime)) latest = item;
+        }
+        desktop.setUnreadSummary(total, latest?.lastMessageSenderName || '');
+    }
+    // #endif
+    return syncTabBarBadges({ unreadCount: conversationBadgeCount(items) });
+}
+
 export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotificationCount } = {}) {
     const updateBadge = (index, count) => {
         const action = count > 0 ? uni.setTabBarBadge : uni.removeTabBarBadge;

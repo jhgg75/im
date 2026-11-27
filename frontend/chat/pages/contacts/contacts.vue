@@ -217,10 +217,9 @@ import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 import { contactApi, conversationApi, friendRequestApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
-import { syncTabBarBadges } from '@/utils/tabbar.js';
+import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
-import { conversationBadgeCount } from '@/utils/conversationUnread.js';
 
 export default {
     // #ifdef H5
@@ -519,8 +518,7 @@ export default {
             try {
                 const conversations = await conversationApi.getMine();
                 this.groups = (conversations || []).filter((item) => Number(item.type) === 2);
-                const unreadCount = conversationBadgeCount(conversations);
-                syncTabBarBadges({ unreadCount });
+                syncConversationBadges(conversations);
             } catch (error) {
                 this.groupsError = error.message || '加载群聊失败';
                 console.error('加载通讯录群聊失败', error);
