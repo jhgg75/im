@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
+using IMApp.Domain.Security;
 
 namespace IMApp.HttpApi.Host.Services;
 
@@ -21,11 +22,12 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
     }
 
     public Task<string> GenerateTokenAsync(Guid userId, string username, string? nickname, IEnumerable<string> roles,
-        Guid? sessionStamp, CancellationToken cancellationToken = default)
+        Guid? sessionStamp, string clientType, Guid clientSessionId, CancellationToken cancellationToken = default)
     {
         var audience = _configuration["Jwt:Audience"] ?? "IMAppClient";
         var expires = DateTime.UtcNow.AddHours(int.TryParse(_configuration["Jwt:ExpireHours"], out var expireHours) ? expireHours : 24);
-        return Task.FromResult(WriteToken(userId, username, nickname, roles, audience, expires, sessionStamp: sessionStamp));
+        return Task.FromResult(WriteToken(userId, username, nickname, roles, audience, expires,
+            sessionStamp: sessionStamp, clientType: clientType, clientSessionId: clientSessionId));
     }
 
     public AdministrationSession Issue(Guid userId, string username, string? nickname)
@@ -39,7 +41,7 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
         (configuration["Jwt:Audience"] ?? "IMAppClient") + ".Administration";
 
     private string WriteToken(Guid userId, string username, string? nickname, IEnumerable<string> roles,
-        string audience, DateTime expires, bool administration = false, Guid? sessionStamp = null)
+        string audience, DateTime expires, bool administration = false, Guid? sessionStamp = null, string? clientType = null, Guid? clientSessionId = null)
     {
         var key = GetSigningKey(_configuration);
         var issuer = _configuration["Jwt:Issuer"] ?? "IMApp";
@@ -52,6 +54,11 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
         if (sessionStamp.HasValue)
         {
             claims.Add(new Claim(ChatSessionGuard.StampClaim, sessionStamp.Value.ToString("N")));
+        }
+        if (clientSessionId.HasValue)
+        {
+            claims.Add(new Claim(ClientSessionClaims.Platform, clientType!));
+            claims.Add(new Claim(ClientSessionClaims.SessionId, clientSessionId.Value.ToString("N")));
         }
 
         if (!string.IsNullOrWhiteSpace(nickname))

@@ -1,5 +1,5 @@
 <template>
-    <view class="page-shell" :class="[appThemeClass, { desktop }]" :style="{ '--status-inset': statusBarHeight + 'px' }">
+    <view class="page-shell" :class="[appThemeClass, { desktop, 'mobile-conversations': !desktop }]" :style="{ '--status-inset': statusBarHeight + 'px' }">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->
@@ -158,6 +158,7 @@
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
+import { conversationBadgeCount } from '@/utils/conversationUnread.js';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
@@ -380,7 +381,7 @@ export default {
                     if (refreshed) this.activeConversation = refreshed;
                     else if (openRevisionAtStart === this.conversationOpenRevision) this.activeConversation = null;
                 }
-                const unreadCount = this.conversations.reduce((sum, item) => sum + (item.unreadCount || 0), 0);
+                const unreadCount = conversationBadgeCount(this.conversations);
                 syncTabBarBadges({ unreadCount });
             } catch (error) {
                 console.error('加载会话失败', error);
@@ -667,11 +668,12 @@ export default {
                 5: '[视频]'
             };
             const content = typeMap[Number(item.lastMessageType)] || String(item.lastMessageContent).replace(/\s+/g, ' ').trim();
+            const unreadPrefix = item.isMuted && item.unreadCount > 0 ? `[${item.unreadCount}条] ` : '';
             if (item.lastMessageSenderName && item.type === 2) {
-                return `${item.lastMessageSenderName}: ${content}`;
+                return `${unreadPrefix}${item.lastMessageSenderName}: ${content}`;
             }
 
-            return content;
+            return unreadPrefix + content;
         },
 
         formatTime(value) {

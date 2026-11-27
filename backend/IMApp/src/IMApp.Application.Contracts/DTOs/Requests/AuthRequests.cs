@@ -5,6 +5,7 @@ namespace IMApp.Application.DTOs.Requests;
 /// </summary>
 public class LoginRequest
 {
+    public string ClientType { get; set; } = "pc";
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
 }
@@ -14,6 +15,7 @@ public class LoginRequest
 /// </summary>
 public class RegisterRequest
 {
+    public string ClientType { get; set; } = "pc";
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public string? Nickname { get; set; }

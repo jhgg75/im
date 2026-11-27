@@ -13,5 +13,5 @@ public interface IAuthService : IApplicationService
     Task<LoginResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
     Task<RefreshTokenResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
-    Task<OperationResult> LogoutAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<OperationResult> LogoutAsync(Guid userId, string clientType, Guid sessionId, CancellationToken cancellationToken = default);
 }

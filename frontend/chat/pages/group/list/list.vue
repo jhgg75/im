@@ -43,8 +43,7 @@
                         @tap="openGroup(item)"
                     >
                         <view class="group-avatar">
-                            <image v-if="item.avatar" class="group-avatar-image" :src="item.avatar" mode="aspectFill" />
-                            <text v-else>{{ getAvatarText(item.title) }}</text>
+                            <GroupAvatar :members="item.avatarMembers || []" :label="item.title" />
                         </view>
                         <view class="group-main">
                             <text class="headline group-name">{{ item.title || '群聊' }}</text>
@@ -58,10 +57,12 @@
 
 <script>
 import signalr from '@/utils/signalr.js';
+import GroupAvatar from '@/components/GroupAvatar.vue';
 import { conversationApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 
 export default {
+    components: { GroupAvatar },
     data() {
         return {
             statusBarHeight: 0,

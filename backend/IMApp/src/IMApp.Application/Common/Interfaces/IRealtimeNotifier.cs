@@ -5,6 +5,7 @@ namespace IMApp.Application.Common.Interfaces;
 /// </summary>
 public interface IRealtimeNotifier
 {
+    Task EndClientSessionAsync(Guid userId, Guid sessionId, string message, CancellationToken cancellationToken = default);
     Task SendToUserAsync(string userId, string method, object? data, CancellationToken cancellationToken = default);
     Task SendToUsersAsync(IEnumerable<string> userIds, string method, object? data, CancellationToken cancellationToken = default);
     Task SendToGroupAsync(string groupName, string method, object? data, CancellationToken cancellationToken = default);

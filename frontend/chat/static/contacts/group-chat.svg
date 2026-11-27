@@ -1,5 +1,5 @@
 <svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="72" height="72" rx="18" fill="url(#paint0_linear)"/>
+  <rect width="72" height="72" rx="8" fill="#15AC70"/>
   <circle cx="24" cy="28" r="7" fill="white"/>
   <circle cx="48" cy="28" r="7" fill="white"/>
   <circle cx="36" cy="22" r="7" fill="white" fill-opacity="0.92"/>

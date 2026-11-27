@@ -1,5 +1,5 @@
 <template>
-    <view class="page-shell safe-bottom" :class="appThemeClass">
+    <view class="page-shell safe-bottom" :class="[appThemeClass, { 'mobile-profile': !desktop }]">
         <template v-if="!desktop">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
@@ -40,7 +40,6 @@
                 </button>
             </view>
 
-            <button class="logout-btn" @click="logout">退出登录</button>
         </view>
         </template>
     </view>
@@ -50,9 +49,8 @@
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 // #endif
-import signalr from '@/utils/signalr.js';
-import { authApi, userApi } from '@/utils/api.js';
-import { clearAuth, getToken, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
+import { userApi } from '@/utils/api.js';
+import { getToken, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
@@ -120,20 +118,6 @@ export default {
             } catch (error) {
                 console.error('加载当前用户失败', error);
             }
-        },
-
-        async logout() {
-            try {
-                await authApi.logout();
-            } catch (error) {
-                console.error('退出登录请求失败', error);
-            }
-
-            await signalr.stop();
-            clearAuth();
-            uni.reLaunch({
-                url: '/pages/login/login'
-            });
         },
 
         chooseAvatar() {

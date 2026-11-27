@@ -355,7 +355,7 @@ async function baseRequest({
     const { statusCode } = response;
     const payload = parsePayload(response.data);
 
-    if (withAuth && statusCode === 403 && ['account_suspended', 'session_revoked'].includes(payload?.code)) {
+    if (withAuth && statusCode === 403 && ['account_suspended', 'session_revoked', 'session_replaced'].includes(payload?.code)) {
         invalidateChatSession(payload.message);
         throw new Error(payload.message);
     }

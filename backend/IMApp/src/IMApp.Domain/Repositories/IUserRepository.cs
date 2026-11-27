@@ -10,6 +10,7 @@ namespace IMApp.Domain.Repositories;
 public interface IUserRepository : ISoftDeleteRepository<User>
 {
     Task<UserSessionState?> GetSessionStateAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<bool> RevokeClientSessionAsync(Guid id, string platform, Guid sessionId, CancellationToken cancellationToken = default);
     Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default);
     Task<User?> GetByPhoneNumberAsync(PhoneNumber phoneNumber, CancellationToken cancellationToken = default);
     Task<bool> ExistsByUsernameAsync(string username, CancellationToken cancellationToken = default);
@@ -18,7 +19,7 @@ public interface IUserRepository : ISoftDeleteRepository<User>
     Task<IReadOnlyList<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
 }
 
-public sealed record UserSessionState(Guid? Stamp, bool PermanentlySuspended, DateTime? SuspendedUntil)
+public sealed record UserSessionState(Guid? Stamp, bool PermanentlySuspended, DateTime? SuspendedUntil, Guid? PcSessionId, Guid? MobileSessionId)
 {
     public bool IsSuspendedAt(DateTime utcNow) =>
         PermanentlySuspended || SuspendedUntil > utcNow;

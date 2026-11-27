@@ -28,6 +28,25 @@ public class SignalRRealtimeNotifier : IRealtimeNotifier
         _scopes = scopes;
     }
 
+    public Task EndClientSessionAsync(Guid userId, Guid sessionId, string message, CancellationToken cancellationToken = default)
+    {
+        return PublishAsync(async () =>
+        {
+            try
+            {
+                var ids = _connections.ForSession(userId, sessionId);
+                if (ids.Count > 0)
+                {
+                    await _hubContext.Clients.Clients(ids).SendAsync("SessionReplaced", new { sessionId, message });
+                }
+            }
+            finally
+            {
+                _connections.DisconnectSession(userId, sessionId);
+            }
+        });
+    }
+
     public Task SendToUserAsync(string userId, string method, object? data, CancellationToken cancellationToken = default)
     {
         if (method == "AccountSuspended")

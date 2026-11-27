@@ -19,12 +19,16 @@
 
         <view class="settings-content">
             <AppearanceSettings />
+            <view class="account-settings"><text class="account-title">账号</text><button class="logout-button" :disabled="loggingOut" @tap="logout">{{ loggingOut ? '正在退出...' : '退出登录' }}</button></view>
         </view>
     </view>
 </template>
 
 <script>
 import AppearanceSettings from '@/components/AppearanceSettings.vue';
+import { authApi } from '@/utils/api.js';
+import { clearAuth } from '@/utils/request.js';
+import signalr from '@/utils/signalr.js';
 // #ifdef H5
 import { getWebLayout } from '@/utils/webLayout.js';
 // #endif
@@ -33,13 +37,26 @@ export default {
     components: { AppearanceSettings },
     data() {
         return {
-            statusBarHeight: 0
+            statusBarHeight: 0,
+            loggingOut: false
         };
     },
     onLoad() {
         this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
     },
     methods: {
+        async logout() {
+            if (this.loggingOut) return;
+            this.loggingOut = true;
+            try { await authApi.logout(); }
+            catch (error) { console.error('退出登录请求失败', error); }
+            finally {
+                await signalr.stop();
+                clearAuth();
+                uni.reLaunch({ url: '/pages/login/login' });
+                this.loggingOut = false;
+            }
+        },
         goBack() {
             uni.navigateBack({
                 fail: () => {
@@ -111,4 +128,7 @@ export default {
     padding: 36rpx 26rpx;
 }
 
+.account-settings { margin-top: 28px; }
+.account-title { display: block; margin: 0 2px 12px; color: var(--wx-text-2); font-size: 13px; }
+.logout-button { display: flex; align-items: center; justify-content: center; width: 100%; height: 48px; border: 1px solid var(--wx-line-soft); border-radius: 5px; background: var(--wx-card); color: var(--wx-danger); font-size: 16px; }
 </style>

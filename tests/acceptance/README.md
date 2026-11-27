@@ -2,6 +2,16 @@
 
 使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。
 
+## PC / 移动端会话：15 项
+
+```powershell
+node tests/acceptance/client-session-acceptance.mjs
+```
+
+使用聊天端已有的 SignalR 依赖，运行前需在 `frontend/chat` 完成 `npm ci`。脚本创建一个带 `session_qa_` 前缀的独立账号，密码在运行时随机生成且不保存或输出；不会替换现有用户的登录。检查两个类型并存、各自同端替换、定向断线、旧 HTTP/刷新/重连被拒绝、非法类型和错误密码不影响现有登录、正常刷新不改变会话、共用实时消息、按签名会话退出、两端正常并发及同端两次正常并发。测试结束退出本脚本的有效会话，保留验收账号和自聊记录。
+
+报告为 `TestResults/acceptance/client-session-acceptance.json`，不包含密码、访问令牌或加密密钥。
+
 ## 免打扰、好友验证提示、群头像与朋友圈详情：17 项
 
 ```powershell

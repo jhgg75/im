@@ -135,7 +135,8 @@ public class IMAppHttpApiHostModule : AbpModule
                         {
                             success = false,
                             code = denial,
-                            message = denial == ChatSessionGuard.Suspended ? "账号已被封禁" : "会话已失效，请重新登录"
+                            message = denial == ChatSessionGuard.Suspended ? "账号已被封禁" : denial == ChatSessionGuard.Replaced
+                                ? "账号已在其他同类型设备登录，当前端已退出" : "会话已失效，请重新登录"
                         });
                     },
                     OnMessageReceived = context =>

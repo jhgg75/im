@@ -22,6 +22,8 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public UserStatus Status { get; private set; } = UserStatus.Offline;
     public DateTime? LastSeenAt { get; private set; }
     public Guid? SessionStamp { get; private set; }
+    public Guid? PcSessionId { get; private set; }
+    public Guid? MobileSessionId { get; private set; }
     public bool PermanentlySuspended { get; private set; }
     public DateTime? SuspendedUntil { get; private set; }
     public string? SuspensionReason { get; private set; }
@@ -42,6 +44,23 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public ICollection<UserConversationSummary> ConversationSummaries { get; private set; } = new List<UserConversationSummary>();
     
     private User() { }
+
+    public Guid? GetClientSessionId(string platform) => ClientPlatform.Normalize(platform) == ClientPlatform.Pc ? PcSessionId : MobileSessionId;
+
+    public Guid StartClientSession(string platform)
+    {
+        var sessionId = Guid.NewGuid();
+        if (ClientPlatform.Normalize(platform) == ClientPlatform.Pc)
+        {
+            PcSessionId = sessionId;
+        }
+        else
+        {
+            MobileSessionId = sessionId;
+        }
+        ChangeStatus(UserStatus.Online);
+        return sessionId;
+    }
 
     public bool IsSuspendedAt(DateTime utcNow) =>
         PermanentlySuspended || SuspendedUntil > utcNow;

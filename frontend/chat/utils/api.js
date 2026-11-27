@@ -1,13 +1,14 @@
 import { getBaseUrl, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
+import { getClientType } from './clientSession.js';
 
 export const authApi = {
     login(payload) {
-        return request.post('/api/auth/login', payload, { withAuth: false });
+        return request.post('/api/auth/login', { ...payload, clientType: getClientType() }, { withAuth: false });
     },
 
     register(payload) {
-        return request.post('/api/auth/register', payload, { withAuth: false });
+        return request.post('/api/auth/register', { ...payload, clientType: getClientType() }, { withAuth: false });
     },
 
     logout() {

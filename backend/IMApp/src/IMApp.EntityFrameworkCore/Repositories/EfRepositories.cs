@@ -88,8 +88,22 @@ public class UserRepository : SoftDeleteRepository<User>, IUserRepository
     {
         var db = await GetDbContextAsync();
         return await db.Users.Where(user => user.Id == id && !user.IsDeleted)
-            .Select(user => new UserSessionState(user.SessionStamp, user.PermanentlySuspended, user.SuspendedUntil))
+            .Select(user => new UserSessionState(user.SessionStamp, user.PermanentlySuspended, user.SuspendedUntil, user.PcSessionId, user.MobileSessionId))
             .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<bool> RevokeClientSessionAsync(Guid id, string platform, Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        var query = db.Users.Where(user => user.Id == id && !user.IsDeleted);
+        var updated = Domain.Enums.ClientPlatform.Normalize(platform) == Domain.Enums.ClientPlatform.Pc
+            ? await query.Where(user => user.PcSessionId == sessionId).ExecuteUpdateAsync(setters => setters
+                .SetProperty(user => user.PcSessionId, (Guid?)null)
+                .SetProperty(user => user.Status, user => user.MobileSessionId == null ? UserStatus.Offline : UserStatus.Online), cancellationToken)
+            : await query.Where(user => user.MobileSessionId == sessionId).ExecuteUpdateAsync(setters => setters
+                .SetProperty(user => user.MobileSessionId, (Guid?)null)
+                .SetProperty(user => user.Status, user => user.PcSessionId == null ? UserStatus.Offline : UserStatus.Online), cancellationToken);
+        return updated > 0;
     }
 
     public async Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default)

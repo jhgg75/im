@@ -1,5 +1,5 @@
 <template>
-    <view class="page-shell" :class="[appThemeClass, { desktop }]" :style="{ '--contacts-status-bar': statusBarHeight + 'px' }">
+    <view class="page-shell" :class="[appThemeClass, { desktop, 'mobile-contacts': !desktop }]" :style="{ '--contacts-status-bar': statusBarHeight + 'px' }">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->
@@ -98,16 +98,15 @@
         <view v-if="!desktop" class="top-bar">
             <view class="directory-width top-row">
                 <text class="headline title">通讯录</text>
-                <button class="manage-btn" @tap="openAddFriendPage">
-                    <text class="manage-plus" aria-hidden="true">+</text>
-                    <text>添加朋友</text>
+                <button class="manage-btn" aria-label="添加朋友" @tap="openAddFriendPage">
+                    <image src="/static/icons/user-plus.svg" mode="aspectFit" />
                 </button>
             </view>
             <view class="directory-width search-wrap">
-                <button class="search-box" @tap="openAddFriendPage">
+                <view class="search-box">
                     <view class="search-icon" aria-hidden="true"></view>
-                    <text>搜索用户</text>
-                </button>
+                    <input v-model.trim="keyword" class="mobile-contact-search" placeholder="搜索" aria-label="搜索联系人" />
+                </view>
             </view>
         </view>
 
@@ -126,16 +125,12 @@
                         </button>
                     </view>
 
-                    <view class="contacts-head">
-                        <text class="section-title">我的好友</text>
-                        <text v-if="visibleContacts.length" class="section-meta">{{ visibleContacts.length }} 位联系人</text>
-                    </view>
-
                     <view v-if="loadingContacts && !visibleContacts.length" class="empty-card">
                         <text>正在加载通讯录...</text>
                     </view>
+                    <view v-else-if="contactsError" class="empty-card"><text>{{ contactsError }}</text><button class="empty-action" @tap="loadContacts">重新加载</button></view>
                     <view v-else-if="!visibleContacts.length" class="empty-card">
-                        <text class="empty-title">通讯录还是空的</text>
+                        <text class="empty-title">{{ keyword ? '没有匹配的联系人' : '通讯录还是空的' }}</text>
                         <button class="empty-action" @tap="openAddFriendPage">添加朋友</button>
                     </view>
 
@@ -155,7 +150,6 @@
                                 </view>
                                 <view class="person-main">
                                     <text class="person-name">{{ displayContactName(item) }}</text>
-                                    <text class="person-sub">@{{ item.username }}</text>
                                 </view>
                             </view>
                         </view>
@@ -226,6 +220,7 @@ import signalr from '@/utils/signalr.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
+import { conversationBadgeCount } from '@/utils/conversationUnread.js';
 
 export default {
     // #ifdef H5
@@ -292,7 +287,7 @@ export default {
         visibleContacts() {
             return this.contacts.filter((item) => {
                 const contactUserId = item.contactUserId || item.id;
-                return contactUserId && contactUserId !== this.currentUserId;
+                return contactUserId && contactUserId !== this.currentUserId && this.matchesKeyword(item.alias, item.nickname, item.username);
             });
         },
 
@@ -524,7 +519,7 @@ export default {
             try {
                 const conversations = await conversationApi.getMine();
                 this.groups = (conversations || []).filter((item) => Number(item.type) === 2);
-                const unreadCount = (conversations || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0);
+                const unreadCount = conversationBadgeCount(conversations);
                 syncTabBarBadges({ unreadCount });
             } catch (error) {
                 this.groupsError = error.message || '加载群聊失败';
@@ -697,7 +692,7 @@ export default {
             const pinyinBoundaries = [
                 ['A', '阿'], ['B', '芭'], ['C', '嚓'], ['D', '咑'], ['E', '妸'],
                 ['F', '发'], ['G', '旮'], ['H', '铪'], ['J', '丌'], ['K', '咔'],
-                ['L', '垃'], ['M', '嘸'], ['N', '拏'], ['O', '噢'], ['P', '妑'],
+                ['L', '垃'], ['M', '妈'], ['N', '拏'], ['O', '噢'], ['P', '妑'],
                 ['Q', '七'], ['R', '呥'], ['S', '仨'], ['T', '他'], ['W', '屲'],
                 ['X', '夕'], ['Y', '丫'], ['Z', '帀']
             ];

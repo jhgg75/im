@@ -3,7 +3,7 @@ import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
-    light: { background: '#f7f9fd', text: '#596984', active: '#2458d3', border: 'black' },
+    light: { background: '#f7f7f7', text: '#111111', active: '#15ac70', border: 'black' },
     dark: { background: '#151e2d', text: '#9baec9', active: '#82aaff', border: 'white' }
 };
 const themeMode = ref('light');
@@ -48,7 +48,7 @@ export function syncAppearanceChrome() {
         ['chat', 'contacts', 'discover', 'profile'].forEach((name, index) => {
             uni.setTabBarItem?.({
                 index,
-                selectedIconPath: `/static/tabbar/${name}-selected-${desktop ? 'green' : 'blue'}.svg`,
+                selectedIconPath: `/static/tabbar/${name}-selected-green.svg`,
                 fail: () => {}
             });
         });

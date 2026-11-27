@@ -24,6 +24,12 @@ function instance(api = {}, contactsApi = {getMine:async()=>people}) {
 (async()=>{
   let createCalls=0, detailCalls=0;
   const state=instance({getDetail:async id=>(detailCalls++,{id,title:'群详情'}),createGroup:async()=>{createCalls++; throw new Error('should not create');}});
+  for (const file of ['pages/contacts/contacts.vue','pages/group/create/create.vue']) {
+    const body=script(file).match(/getInitialLetter\(value\)\s*\{([\s\S]*?)\n        \},/)[1];
+    const letter=new Function('value',body);
+    for (const [name,expected] of [['交','J'],['林','L'],['刘','L'],['妈','M'],['陈','C'],['赵','Z']]) assert.equal(letter(name),expected);
+  }
+  assert.equal(state.initialLetter('林'),'L'); assert.equal(state.initialLetter('交'),'J');
   assert.deepEqual(state.availableContacts.map(x=>x.contactUserId),['a','b']);
   assert.equal(state.canConfirm,false);
   state.toggleContact(people[0]); assert.equal(state.canConfirm,true);
@@ -66,7 +72,8 @@ function instance(api = {}, contactsApi = {getMine:async()=>people}) {
   const names=['ContextMenu','UiIcon','ChatPanel','DesktopRailProfile','AddFriendDialog','CreateGroupDialog','conversationApi','getTimeValue','syncTabBarBadges','showToast','observingPage'];
   let listReads=0;
   const values=[{},{},{},{},{},{},{getMine:()=>++listReads===1?listPending.promise:Promise.resolve([{id:'new',title:'New'}])},()=>0,()=>{},error=>{throw new Error(error);},indexState];
-  const indexOptions=new Function(...names,'GroupAvatar',indexSource)(...values,{});
+  const badgeCount = new Function(fs.readFileSync(path.resolve(__dirname, '../utils/conversationUnread.js'),'utf8').replace(/export /g,'')+';return conversationBadgeCount;')();
+  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount',indexSource)(...values,{},badgeCount);
   indexState.loadConversations=indexOptions.methods.loadConversations.bind(indexState);
   indexState.openDialogConversation=indexOptions.methods.openDialogConversation.bind(indexState);
   const staleList=indexState.loadConversations(); indexState.openDialogConversation({id:'new',title:'New'});

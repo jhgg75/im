@@ -38,6 +38,7 @@ class SignalRManager {
             }
         });
         this.connection.on('AccountSuspended', (payload) => this.emit('AccountSuspended', payload));
+        this.connection.on('SessionReplaced', (payload) => this.emit('SessionReplaced', payload));
         this.connection.on('MessageRecalled', (payload) => this.emit('MessageRecalled', payload));
         this.connection.on('FriendRequestChanged', (payload) => this.emit('FriendRequestChanged', payload));
         this.connection.on('ConversationChanged', (payload) => {

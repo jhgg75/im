@@ -3,6 +3,8 @@ using System.Security.Claims;
 using IMApp.Domain.Repositories;
 using Microsoft.AspNetCore.SignalR;
 using Volo.Abp.Uow;
+using IMApp.Domain.Enums;
+using IMApp.Domain.Security;
 
 namespace IMApp.HttpApi.Host.Services;
 
@@ -11,6 +13,7 @@ public sealed class ChatSessionGuard(IUserRepository users, IUnitOfWorkManager u
     public const string StampClaim = "im_session_stamp";
     public const string Suspended = "account_suspended";
     public const string Revoked = "session_revoked";
+    public const string Replaced = "session_replaced";
 
     public async Task<string?> GetDenialAsync(ClaimsPrincipal? principal, CancellationToken cancellationToken)
     {
@@ -27,7 +30,18 @@ public sealed class ChatSessionGuard(IUserRepository users, IUnitOfWorkManager u
         {
             return Suspended;
         }
-        return state is null || state.Stamp != stamp ? Revoked : null;
+        if (state is null || state.Stamp != stamp)
+        {
+            return Revoked;
+        }
+        var platform = principal.FindFirstValue(ClientSessionClaims.Platform);
+        if (platform is not (ClientPlatform.Pc or ClientPlatform.Mobile) ||
+            !Guid.TryParse(principal.FindFirstValue(ClientSessionClaims.SessionId), out var sessionId))
+        {
+            return Revoked;
+        }
+        var currentSession = platform == ClientPlatform.Pc ? state.PcSessionId : state.MobileSessionId;
+        return currentSession != sessionId ? Replaced : null;
     }
 }
 
@@ -44,6 +58,22 @@ public sealed class ChatConnections
         foreach (var connection in _connections.Values)
         {
             if (connection.UserIdentifier == userId)
+            {
+                connection.Abort();
+            }
+        }
+    }
+
+    public List<string> ForSession(Guid userId, Guid sessionId) => _connections.Values
+        .Where(connection => connection.UserIdentifier == userId.ToString() &&
+            Guid.TryParse(connection.User?.FindFirstValue(ClientSessionClaims.SessionId), out var id) && id == sessionId)
+        .Select(connection => connection.ConnectionId).ToList();
+
+    public void DisconnectSession(Guid userId, Guid sessionId)
+    {
+        foreach (var id in ForSession(userId, sessionId))
+        {
+            if (_connections.TryGetValue(id, out var connection))
             {
                 connection.Abort();
             }

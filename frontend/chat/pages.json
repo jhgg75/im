@@ -110,39 +110,39 @@
     ],
     "globalStyle": {
         "navigationBarTextStyle": "black",
-        "navigationBarBackgroundColor": "#f7f9fd",
+        "navigationBarBackgroundColor": "#f7f7f7",
         "navigationBarTitleText": "IM即时通讯",
-        "backgroundColor": "#f0f4fa"
+        "backgroundColor": "#ededed"
     },
     "tabBar": {
         "color": "#596984",
-        "selectedColor": "#2458d3",
+        "selectedColor": "#15ac70",
         "borderStyle": "black",
-        "backgroundColor": "#f7f9fd",
+        "backgroundColor": "#f7f7f7",
         "list": [
             {
                 "pagePath": "pages/index/index",
                 "text": "聊天",
                 "iconPath": "static/tabbar/chat.svg",
-                "selectedIconPath": "static/tabbar/chat-selected-blue.svg"
+                "selectedIconPath": "static/tabbar/chat-selected-green.svg"
             },
             {
                 "pagePath": "pages/contacts/contacts",
                 "text": "通讯录",
                 "iconPath": "static/tabbar/contacts.svg",
-                "selectedIconPath": "static/tabbar/contacts-selected-blue.svg"
+                "selectedIconPath": "static/tabbar/contacts-selected-green.svg"
             },
             {
                 "pagePath": "pages/discover/discover",
                 "text": "发现",
                 "iconPath": "static/tabbar/discover.svg",
-                "selectedIconPath": "static/tabbar/discover-selected-blue.svg"
+                "selectedIconPath": "static/tabbar/discover-selected-green.svg"
             },
             {
                 "pagePath": "pages/profile/profile",
                 "text": "我",
                 "iconPath": "static/tabbar/profile.svg",
-                "selectedIconPath": "static/tabbar/profile-selected-blue.svg"
+                "selectedIconPath": "static/tabbar/profile-selected-green.svg"
             }
         ]
     }

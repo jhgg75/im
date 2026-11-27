@@ -1,5 +1,5 @@
 <template>
-    <view class="discover-page safe-bottom" :class="[appThemeClass, { desktop }]">
+    <view class="discover-page safe-bottom" :class="[appThemeClass, { desktop, 'mobile-discover': !desktop }]">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->

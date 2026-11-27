@@ -4,6 +4,7 @@ import { getToken, invalidateChatSession } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
+import { tokenSessionId } from './utils/clientSession.js';
 
 export default {
     onLaunch() {
@@ -26,6 +27,7 @@ export default {
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
         signalr.on('AccountSuspended', this.handleAccountSuspended);
+        signalr.on('SessionReplaced', this.handleSessionReplaced);
         signalr.on('Closed', this.checkChatSession);
         uni.$on('chat-session-invalidated', this.clearChatSession);
     },
@@ -34,11 +36,18 @@ export default {
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
+        signalr.off('SessionReplaced', this.handleSessionReplaced);
         signalr.off('Closed', this.checkChatSession);
         uni.$off('chat-session-invalidated', this.clearChatSession);
     },
 
     methods: {
+        handleSessionReplaced(payload) {
+            const id = String(payload?.sessionId || '').replace(/-/g, '').toLowerCase();
+            if (id && id === tokenSessionId(getToken() || '')) {
+                invalidateChatSession(payload.message || '账号已在其他同类型设备登录，当前端已退出');
+            }
+        },
         handleAccountSuspended(payload) {
             const title = payload?.permanentlySuspended ? '账号已永久封禁' : '账号已被临时封禁';
             const until = payload?.suspendedUntil ? '，解封时间 ' + new Date(payload.suspendedUntil).toLocaleString() : '';
@@ -67,6 +76,7 @@ export default {
 
 <style lang="scss">
 @use './styles/appearance';
+@use './styles/mobile-pages';
 
 page,
 .im-theme-light,
@@ -156,9 +166,8 @@ uni-page-body {
         }
 
         .uni-tabbar__icon {
-            background: var(--wx-accent-muted);
-            border-radius: 7px;
-            box-shadow: 0 0 0 2px var(--wx-accent-muted);
+            background: transparent;
+            box-shadow: none;
         }
     }
 }

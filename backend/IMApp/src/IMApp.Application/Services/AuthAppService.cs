@@ -7,6 +7,7 @@ using IMApp.Domain.Entities;
 using IMApp.Domain.Exceptions;
 using IMApp.Domain.Repositories;
 using IMApp.Domain.ValueObjects;
+using IMApp.Domain.Enums;
 
 namespace IMApp.Application.Services;
 
@@ -15,19 +16,22 @@ public class AuthAppService : ApplicationService, IAuthService
     private readonly IUserRepository _userRepository;
     private readonly IIdentityService _identityService;
     private readonly ICacheService _cacheService;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
     public AuthAppService(
         IUserRepository userRepository,
         IIdentityService identityService,
-        ICacheService cacheService)
+        ICacheService cacheService, IRealtimeNotifier realtimeNotifier)
     {
         _userRepository = userRepository;
         _identityService = identityService;
         _cacheService = cacheService;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     public virtual async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
+        var platform = ClientPlatform.Normalize(request.ClientType);
         var user = await _userRepository.GetByUsernameAsync(request.Username, cancellationToken)
             ?? throw new InvalidOperationException("用户名或密码错误");
 
@@ -37,12 +41,18 @@ public class AuthAppService : ApplicationService, IAuthService
         }
 
         EnsureAvailable(user);
-        user.ChangeStatus(UserStatus.Online);
+        var previousSession = user.GetClientSessionId(platform);
+        var sessionId = user.StartClientSession(platform);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
 
-        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], user.SessionStamp, cancellationToken);
+        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], user.SessionStamp, platform, sessionId, cancellationToken);
         var refreshToken = Guid.NewGuid().ToString("N");
-        await StoreRefreshTokenAsync(refreshToken, user, cancellationToken);
+        await StoreRefreshTokenAsync(refreshToken, user, platform, sessionId, cancellationToken);
+        if (previousSession is { } oldSession)
+        {
+            await _realtimeNotifier.EndClientSessionAsync(user.Id, oldSession,
+                platform == ClientPlatform.Pc ? "账号已在其他电脑端登录，当前电脑端已退出" : "账号已在其他移动端登录，当前移动端已退出", cancellationToken);
+        }
 
         return new LoginResponse
         {
@@ -58,6 +68,7 @@ public class AuthAppService : ApplicationService, IAuthService
 
     public virtual async Task<LoginResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
+        var platform = ClientPlatform.Normalize(request.ClientType);
         if (await _userRepository.ExistsByUsernameAsync(request.Username, cancellationToken))
         {
             throw new InvalidOperationException("用户名已存在");
@@ -83,7 +94,8 @@ public class AuthAppService : ApplicationService, IAuthService
         return await LoginAsync(new LoginRequest
         {
             Username = request.Username,
-            Password = request.Password
+            Password = request.Password,
+            ClientType = platform
         }, cancellationToken);
     }
 
@@ -99,15 +111,15 @@ public class AuthAppService : ApplicationService, IAuthService
             ?? throw new InvalidOperationException("用户不存在");
 
         EnsureAvailable(user);
-        if (session.Stamp != user.SessionStamp)
+        if (session.Stamp != user.SessionStamp || user.GetClientSessionId(session.Platform) != session.SessionId)
         {
             throw new ForbiddenException("会话已失效，请重新登录");
         }
 
-        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], user.SessionStamp, cancellationToken);
+        var token = await _identityService.GenerateTokenAsync(user.Id, user.Username, user.Nickname, [], user.SessionStamp, session.Platform, session.SessionId, cancellationToken);
         var refreshToken = Guid.NewGuid().ToString("N");
         await _cacheService.RemoveAsync($"refresh:{request.RefreshToken}", cancellationToken);
-        await StoreRefreshTokenAsync(refreshToken, user, cancellationToken);
+        await StoreRefreshTokenAsync(refreshToken, user, session.Platform, session.SessionId, cancellationToken);
 
         return new RefreshTokenResponse
         {
@@ -117,8 +129,8 @@ public class AuthAppService : ApplicationService, IAuthService
         };
     }
 
-    private Task StoreRefreshTokenAsync(string token, User user, CancellationToken cancellationToken) =>
-        _cacheService.SetAsync($"refresh:{token}", new RefreshSession(user.Id, user.SessionStamp), TimeSpan.FromDays(7), cancellationToken);
+    private Task StoreRefreshTokenAsync(string token, User user, string platform, Guid sessionId, CancellationToken cancellationToken) =>
+        _cacheService.SetAsync($"refresh:{token}", new RefreshSession(user.Id, user.SessionStamp, platform, sessionId), TimeSpan.FromDays(7), cancellationToken);
 
     private static void EnsureAvailable(User user)
     {
@@ -138,7 +150,7 @@ public class AuthAppService : ApplicationService, IAuthService
         throw new ForbiddenException(message);
     }
 
-    private sealed record RefreshSession(Guid UserId, Guid? Stamp);
+    private sealed record RefreshSession(Guid UserId, Guid? Stamp, string Platform, Guid SessionId);
 
     public virtual async Task<OperationResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
@@ -162,18 +174,10 @@ public class AuthAppService : ApplicationService, IAuthService
         return OperationResult.SuccessResult("密码修改成功");
     }
 
-    public virtual async Task<OperationResult> LogoutAsync(Guid userId, CancellationToken cancellationToken = default)
+    public virtual async Task<OperationResult> LogoutAsync(Guid userId, string clientType, Guid sessionId, CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByIdAsync(userId, cancellationToken);
-        if (user == null)
-        {
-            return OperationResult.ErrorResult("用户不存在");
-        }
-
-        user.ChangeStatus(UserStatus.Offline);
-        await _userRepository.UpdateAsync(user, cancellationToken);
-        await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
-
+        await _userRepository.RevokeClientSessionAsync(userId, clientType, sessionId, cancellationToken);
+        await _realtimeNotifier.EndClientSessionAsync(userId, sessionId, "当前端已退出登录", cancellationToken);
         return OperationResult.SuccessResult("已退出登录");
     }
 }

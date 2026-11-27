@@ -224,7 +224,7 @@ export default {
             const first = (value || '').trim().charAt(0);
             if (/^[a-z]$/i.test(first)) return first.toUpperCase();
             if (!/[\u4e00-\u9fa5]/.test(first)) return '#';
-            const boundaries = [['A', '阿'], ['B', '芭'], ['C', '嚓'], ['D', '咑'], ['E', '妸'], ['F', '发'], ['G', '旮'], ['H', '铪'], ['J', '丌'], ['K', '咔'], ['L', '垃'], ['M', '嘸'], ['N', '拏'], ['O', '噢'], ['P', '妑'], ['Q', '七'], ['R', '呥'], ['S', '仨'], ['T', '他'], ['W', '屲'], ['X', '夕'], ['Y', '丫'], ['Z', '帀']];
+            const boundaries = [['A', '阿'], ['B', '芭'], ['C', '嚓'], ['D', '咑'], ['E', '妸'], ['F', '发'], ['G', '旮'], ['H', '铪'], ['J', '丌'], ['K', '咔'], ['L', '垃'], ['M', '妈'], ['N', '拏'], ['O', '噢'], ['P', '妑'], ['Q', '七'], ['R', '呥'], ['S', '仨'], ['T', '他'], ['W', '屲'], ['X', '夕'], ['Y', '丫'], ['Z', '帀']];
             for (let index = boundaries.length - 1; index >= 0; index -= 1) {
                 if (first.localeCompare(boundaries[index][1], 'zh-Hans-u-co-pinyin') >= 0) return boundaries[index][0];
             }

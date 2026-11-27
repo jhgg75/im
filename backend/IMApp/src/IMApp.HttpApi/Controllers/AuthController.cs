@@ -4,6 +4,7 @@ using IMApp.Application.DTOs.Responses;
 using IMApp.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using IMApp.Domain.Security;
 
 namespace IMApp.HttpApi.Controllers;
 
@@ -54,7 +55,8 @@ public class AuthController : ControllerBase
     [HttpPost("logout")]
     public async Task<ActionResult<ApiResponse<OperationResult>>> Logout(CancellationToken cancellationToken)
     {
-        var result = await _authService.LogoutAsync(GetCurrentUserId(), cancellationToken);
+        var result = await _authService.LogoutAsync(GetCurrentUserId(), User.FindFirstValue(ClientSessionClaims.Platform)!,
+            Guid.Parse(User.FindFirstValue(ClientSessionClaims.SessionId)!), cancellationToken);
         return Ok(ApiResponse<OperationResult>.SuccessResult(result, result.Message));
     }
 
