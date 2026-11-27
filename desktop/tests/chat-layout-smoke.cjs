@@ -37,12 +37,16 @@ const path = require('node:path');
     const profile = await fs.mkdtemp(path.resolve(__dirname, '../../.dbg/layout-smoke-'));
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
     const executable = process.env.IM_DESKTOP_TEST_EXECUTABLE;
+    const testServer = process.env.IM_DESKTOP_TEST_SERVER_URL;
+    if (executable && testServer) {
+        await fs.writeFile(path.join(profile, 'connection.json'), JSON.stringify({ serverUrl: testServer }));
+    }
     const application = await electron.launch({ executablePath: executable || require('electron'), args: [...(executable ? [] : [path.resolve(__dirname, '..')]), `--user-data-dir=${profile}`], env });
     try {
         const connection = await application.firstWindow();
         let page = connection;
         if (!executable) {
-            await connection.locator('#server').fill(process.env.IM_DESKTOP_TEST_SERVER_URL || 'http://localhost:3000');
+            await connection.locator('#server').fill(testServer || 'http://localhost:3000');
             const next = application.waitForEvent('window');
             await connection.getByRole('button', { name: '连接', exact: true }).click(); page = await next;
             await page.getByText('欢迎回来', { exact: true }).waitFor();
