@@ -1,4 +1,9 @@
 const NOTIFICATION_PERMISSION_KEY = 'messageNotificationEnabled';
+const MEDIA_PREVIEWS = { 2: '[图片]', 3: '[文件]', 4: '[语音]', 5: '[视频]' };
+
+export function formatMessagePreview(type, content) {
+    return MEDIA_PREVIEWS[Number(type)] || (typeof content === 'string' ? content.replace(/\s+/g, ' ').trim() : '');
+}
 
 export function notifyIncomingFriendRequest(payload) {
     if (payload?.isNewRequest !== true) return Promise.resolve();
@@ -38,11 +43,11 @@ export async function notifyIncomingMessage(payload, desktopSender = payload?.se
     // The server evaluates mute preferences for each recipient. All clients share this gate.
     if (payload?.shouldNotify !== true) return;
     const title = payload.senderName || '新消息';
-    const body = payload.content || '收到一条新消息';
+    const body = formatMessagePreview(payload.type, payload.content) || '收到一条新消息';
 
     // #ifdef H5
     // The desktop host owns taskbar/tray attention, including on the HTTP trial site.
-    if (typeof window !== 'undefined') window.imDesktop?.notifyIncomingMessage(desktopSender);
+    if (typeof window !== 'undefined') window.imDesktop?.notifyIncomingMessage(desktopSender, desktopSender ? body : '');
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         return;
     }

@@ -173,6 +173,7 @@ import signalr from '@/utils/signalr.js';
 import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
 import { getToken, showToast } from '@/utils/request.js';
 import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
+import { formatMessagePreview } from '@/utils/notifications.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
@@ -699,12 +700,7 @@ export default {
                 return item.type === 2 ? '群聊已创建' : '开始打个招呼吧';
             }
 
-            const typeMap = {
-                2: '[图片]',
-                4: '[语音]',
-                5: '[视频]'
-            };
-            const content = typeMap[Number(item.lastMessageType)] || String(item.lastMessageContent).replace(/\s+/g, ' ').trim();
+            const content = formatMessagePreview(item.lastMessageType, item.lastMessageContent);
             const unreadPrefix = item.isMuted && item.unreadCount > 0 ? `[${item.unreadCount}条] ` : '';
             if (item.lastMessageSenderName && item.type === 2) {
                 return `${unreadPrefix}${item.lastMessageSenderName}: ${content}`;

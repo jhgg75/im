@@ -18,8 +18,10 @@ let trayMenu;
 let quitting = false;
 let attentionTimer;
 let trayHovered = false;
+let dimTrayIcon;
 let unreadCount = 0;
 let unreadSender = '';
+let unreadPreview = '';
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
 const configPath = () => path.join(app.getPath('userData'), 'connection.json');
@@ -111,7 +113,12 @@ function restoreWindow(target = connectionWindow || window) {
 }
 
 function createTray() {
-    tray = new Tray(iconPath);
+    const image = nativeImage.createFromPath(iconPath);
+    const smallIcon = image.resize({ width: 24 });
+    const bitmap = Buffer.from(smallIcon.toBitmap());
+    for (let i = 0; i < bitmap.length; i++) bitmap[i] = Math.floor(bitmap[i] * 0.48);
+    dimTrayIcon = bitmap.length ? nativeImage.createFromBitmap(bitmap, smallIcon.getSize()) : image;
+    tray = new Tray(image);
     tray.setToolTip(productName);
     const menu = Menu.buildFromTemplate([
         { label: `打开 ${productName}`, click: () => restoreWindow() },
@@ -133,19 +140,27 @@ function createTray() {
     return menu;
 }
 
-function senderLabel(sender) {
-    return typeof sender === 'string' ? sender.slice(0, 80).replace(/[\r\n\t\0]+/g, ' ').trim().slice(0, 48) : '';
+function tooltipLine(value, maxLength) {
+    if (typeof value !== 'string') return '';
+    const line = value.slice(0, 512).replace(/[\s\0]+/g, ' ').trim();
+    return line.length <= maxLength ? line : line.slice(0, maxLength - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
+}
+
+function setUnreadMessage(sender, preview) {
+    unreadSender = tooltipLine(sender, 26);
+    unreadPreview = tooltipLine(preview, 49);
 }
 
 function updateTrayTooltip() {
     const count = unreadCount > 0 ? `${productName} · ${unreadCount} 条未读` : productName;
-    tray?.setToolTip(unreadSender ? `${count}\n最近发送者 ${unreadSender}` : count);
+    const sender = unreadSender ? `最近发送者 ${unreadSender}` : '';
+    tray?.setToolTip([count, sender, unreadPreview].filter(Boolean).join('\n'));
 }
 
-function setUnreadSummary(count, sender) {
+function setUnreadSummary(count, sender, preview) {
     if (!Number.isSafeInteger(count) || count < 0) return;
     unreadCount = count;
-    unreadSender = count ? senderLabel(sender) : '';
+    setUnreadMessage(count ? sender : '', count ? preview : '');
     updateTrayTooltip();
 }
 
@@ -156,10 +171,9 @@ function stopAttention() {
     if (tray && !tray.isDestroyed()) tray.setImage(iconPath);
 }
 
-function requestAttention(sender) {
+function requestAttention(sender, preview) {
     if (!window || window.isDestroyed() || (window.isVisible() && window.isFocused())) return;
-    const label = senderLabel(sender);
-    if (label) unreadSender = label;
+    if (sender || preview) setUnreadMessage(sender, preview);
     updateTrayTooltip();
     window.flashFrame(true);
     if (attentionTimer || !tray || tray.isDestroyed()) return;
@@ -168,7 +182,7 @@ function requestAttention(sender) {
         if (!tray || tray.isDestroyed()) { stopAttention(); return; }
         if (trayHovered) { visible = true; return; }
         visible = !visible;
-        tray.setImage(visible ? iconPath : nativeImage.createEmpty());
+        tray.setImage(visible ? iconPath : dimTrayIcon);
     }, 600);
 }
 
@@ -223,11 +237,11 @@ else {
     app.whenReady().then(async () => {
         Menu.setApplicationMenu(null);
         createTray();
-        ipcMain.on('chat:attention', (event, sender) => {
-            if (trustedChatSender(event)) requestAttention(sender);
+        ipcMain.on('chat:attention', (event, sender, preview) => {
+            if (trustedChatSender(event)) requestAttention(sender, preview);
         });
-        ipcMain.on('chat:unread', (event, count, sender) => {
-            if (trustedChatSender(event)) setUnreadSummary(count, sender);
+        ipcMain.on('chat:unread', (event, count, sender, preview) => {
+            if (trustedChatSender(event)) setUnreadSummary(count, sender, preview);
         });
         ipcMain.on('chat:appearance', (event, mode) => {
             if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {

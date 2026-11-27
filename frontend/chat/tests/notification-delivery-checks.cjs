@@ -28,14 +28,19 @@ async function run(platform) {
     await run('h5'); await run('app-plus');
     shared.initPreContext('h5');
     const code = shared.preJs(source).replace(/export /g, '');
-    let attention = 0;
+    const attention = [];
     const desktop = new Function('window', 'document', code + '; return {notifyIncomingMessage, notifyIncomingFriendRequest};')(
-        { imDesktop: { notifyIncomingMessage: () => attention++ } }, { visibilityState: 'visible' });
+        { imDesktop: { notifyIncomingMessage: (sender, preview) => attention.push({ sender, preview }) } }, { visibilityState: 'visible' });
     await desktop.notifyIncomingMessage({ shouldNotify: false });
     await desktop.notifyIncomingFriendRequest({ isNewRequest: false, pendingReceivedCount: 2 });
-    assert.equal(attention, 0, 'Muted messages and request status changes do not flash');
-    await desktop.notifyIncomingMessage({ shouldNotify: true });
+    assert.equal(attention.length, 0, 'Muted messages and request status changes do not flash');
+    await desktop.notifyIncomingMessage({ shouldNotify: true, senderName: '小陈', type: 1, content: '你好\n在吗' });
+    await desktop.notifyIncomingMessage({ shouldNotify: true, senderName: '小陈', type: 2, content: '/api/messages/media/private' });
     await desktop.notifyIncomingFriendRequest({ isNewRequest: true, pendingReceivedCount: 3 });
-    assert.equal(attention, 2, 'Messages and new inbound requests reach the desktop attention bridge');
+    assert.deepEqual(attention, [
+        { sender: '小陈', preview: '你好 在吗' },
+        { sender: '小陈', preview: '[图片]' },
+        { sender: '', preview: '' }
+    ], 'Tray previews include text or a media type, and friend requests preserve the last chat preview');
     console.log('PASS: H5 and native notification gates suppress silent messages and permit server-approved alerts');
 })().catch(error => { console.error(error); process.exitCode = 1; });

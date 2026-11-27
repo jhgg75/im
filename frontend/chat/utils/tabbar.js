@@ -1,4 +1,5 @@
 import { conversationBadgeCount } from './conversationUnread.js';
+import { formatMessagePreview } from './notifications.js';
 import { getTimeValue } from './time.js';
 
 export function syncConversationBadges(conversations) {
@@ -14,7 +15,8 @@ export function syncConversationBadges(conversations) {
             total += count;
             if (!latest || getTimeValue(item.lastMessageTime) > getTimeValue(latest.lastMessageTime)) latest = item;
         }
-        desktop.setUnreadSummary(total, latest?.lastMessageSenderName || '');
+        desktop.setUnreadSummary(total, latest?.lastMessageSenderName || '',
+            formatMessagePreview(latest?.lastMessageType, latest?.lastMessageContent));
     }
     // #endif
     return syncTabBarBadges({ unreadCount: conversationBadgeCount(items) });
