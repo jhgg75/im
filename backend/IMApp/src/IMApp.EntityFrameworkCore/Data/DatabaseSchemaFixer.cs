@@ -16,6 +16,11 @@ public static class DatabaseSchemaFixer
                 IF COL_LENGTH(N'Conversations', N'IsGroupMuted') IS NULL ALTER TABLE [Conversations] ADD [IsGroupMuted] bit NOT NULL DEFAULT 0;
                 IF COL_LENGTH(N'Conversations', N'Announcement') IS NULL ALTER TABLE [Conversations] ADD [Announcement] nvarchar(500) NULL;
                 IF COL_LENGTH(N'ConversationMembers', N'IsSpeechRestricted') IS NULL ALTER TABLE [ConversationMembers] ADD [IsSpeechRestricted] bit NOT NULL DEFAULT 0;
+                IF OBJECT_ID(N'MomentComments', N'U') IS NOT NULL AND COL_LENGTH(N'MomentComments', N'ReplyToCommentId') IS NULL
+                    ALTER TABLE [MomentComments] ADD [ReplyToCommentId] uniqueidentifier NULL;
+                IF OBJECT_ID(N'MomentComments', N'U') IS NOT NULL AND NOT EXISTS
+                    (SELECT 1 FROM sys.indexes WHERE name = N'IX_MomentComments_ReplyToCommentId' AND object_id = OBJECT_ID(N'MomentComments'))
+                    EXEC(N'CREATE INDEX [IX_MomentComments_ReplyToCommentId] ON [MomentComments] ([ReplyToCommentId]);');
                 """, cancellationToken);
         }
 
@@ -100,6 +105,9 @@ public static class DatabaseSchemaFixer
                 CONSTRAINT FK_MomentNotifications_MomentComments_CommentId FOREIGN KEY (CommentId) REFERENCES MomentComments (Id) ON DELETE SET NULL
             );
             """, cancellationToken);
+
+        await AddColumnIfMissingAsync(dbContext, "MomentComments", "ReplyToCommentId", "TEXT NULL", cancellationToken);
+        await CreateIndexIfMissingAsync(dbContext, "IX_MomentComments_ReplyToCommentId", "CREATE INDEX IX_MomentComments_ReplyToCommentId ON MomentComments (ReplyToCommentId);", cancellationToken);
 
         await CreateIndexIfMissingAsync(dbContext, "IX_Moments_UserId_IsDeleted_CreatedAt", "CREATE INDEX IX_Moments_UserId_IsDeleted_CreatedAt ON Moments (UserId, IsDeleted, CreatedAt);", cancellationToken);
         await CreateIndexIfMissingAsync(dbContext, "IX_Moments_IsDeleted_CreatedAt", "CREATE INDEX IX_Moments_IsDeleted_CreatedAt ON Moments (IsDeleted, CreatedAt);", cancellationToken);

@@ -9,6 +9,7 @@ namespace IMApp.Application.Services;
 /// </summary>
 public interface IUserService : IApplicationService
 {
+    Task<UserProfileCardResponse> GetProfileCardAsync(Guid currentUserId, Guid targetUserId, CancellationToken cancellationToken = default);
     Task<UserResponse?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<UserResponse?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default);
     Task<CurrentUserResponse> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken = default);

@@ -1,8 +1,20 @@
 <template>
-    <view class="discover-page safe-bottom" :class="appThemeClass">
+    <view class="discover-page safe-bottom" :class="[appThemeClass, { desktop }]">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->
+        <view v-if="desktopFeedReady" v-show="desktop" class="desktop-discovery">
+            <view class="desktop-discovery-sidebar">
+                <view class="desktop-discovery-title">发现</view>
+                <button class="desktop-discovery-item selected" aria-current="page" @tap="refreshDesktopFeed">
+                    <view class="desktop-moments-icon" aria-hidden="true"></view>
+                    <text>朋友圈</text>
+                    <text v-if="momentUnreadCount" class="desktop-moment-count">{{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}</text>
+                </button>
+            </view>
+            <MomentsFeed ref="feed" :desktop="desktop" :show-back="false" @unread-change="momentUnreadCount = $event" />
+        </view>
+        <template v-if="!desktop">
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
                 <text class="headline title">发现</text>
@@ -28,6 +40,7 @@
                 <text class="chevron" aria-hidden="true"></text>
             </button>
         </view>
+        </template>
     </view>
 </template>
 
@@ -38,20 +51,31 @@ import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 import { momentApi } from '@/utils/api.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
+import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
+import MomentsFeed from '@/components/moments/MomentsFeed.vue';
 
 export default {
-    // #ifdef H5
-    components: { DesktopRailProfile },
-    // #endif
+    components: {
+        MomentsFeed,
+        // #ifdef H5
+        DesktopRailProfile
+        // #endif
+    },
     data() {
         return {
             statusBarHeight: 0,
+            desktop: false,
+            desktopFeedReady: false,
             momentUnreadCount: 0
         };
     },
     onLoad() {
         const info = uni.getSystemInfoSync();
         this.statusBarHeight = info.statusBarHeight || 0;
+        this.updateWindowLayout(info.windowWidth);
+        // #ifdef H5
+        this.stopWebLayout = subscribeWebLayout(() => this.updateWindowLayout());
+        // #endif
         this.handleMomentsRefresh = (payload = {}) => {
             if (typeof payload.unreadNotificationCount === 'number') {
                 this.momentUnreadCount = payload.unreadNotificationCount;
@@ -66,14 +90,34 @@ export default {
     },
     onShow() {
         this.$nextTick(syncAppearanceChrome);
-        this.loadMomentStats();
+        if (this.desktop) {
+            this.$refs.feed?.bootstrap();
+        } else {
+            this.loadMomentStats();
+        }
+    },
+    onHide() {
+        this.$refs.feed?.closeNotifications();
+    },
+    onResize({ size }) {
+        this.updateWindowLayout(size.windowWidth);
     },
     onUnload() {
+        this.stopWebLayout?.();
         if (this.handleMomentsRefresh) {
             uni.$off('moments-notification-refresh', this.handleMomentsRefresh);
         }
     },
     methods: {
+        updateWindowLayout(width) {
+            // #ifdef H5
+            this.desktop = getWebLayout().desktop;
+            if (this.desktop) this.desktopFeedReady = true;
+            // #endif
+        },
+        refreshDesktopFeed() {
+            this.$refs.feed?.refreshTimeline(false);
+        },
         async loadMomentStats() {
             try {
                 const stats = await momentApi.getStats();
@@ -211,7 +255,7 @@ export default {
     min-width: 34rpx;
     padding: 3rpx 10rpx;
     border-radius: 18rpx;
-    background: var(--wx-danger);
+    background: var(--wx-badge);
     color: #fff;
     font-size: 21rpx;
     line-height: 1.3;
@@ -227,4 +271,49 @@ export default {
     transform: rotate(45deg);
     margin-right: 4rpx;
 }
+
+.desktop-discovery {
+    position: fixed;
+    inset: 0 0 0 var(--im-desktop-rail, 68px);
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    min-height: 0;
+    background: var(--wx-card);
+}
+
+.desktop-discovery-sidebar {
+    min-width: 0;
+    border-right: 1px solid var(--wx-line-soft);
+    background: var(--wx-nav);
+}
+
+.desktop-discovery-title {
+    display: flex;
+    align-items: center;
+    height: 48px;
+    padding: 0 17px;
+    color: var(--wx-text);
+    font-size: 14px;
+}
+
+.desktop-discovery-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+    padding: 0 18px;
+    border-radius: 0;
+    color: var(--wx-on-brand);
+    background: var(--wx-brand);
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: left;
+}
+
+.desktop-discovery-item:focus-visible { outline: 2px solid var(--wx-text); outline-offset: -3px; }
+.desktop-moments-icon { width: 18px; height: 18px; flex: 0 0 18px; background: currentColor; mask: url('/static/icons/aperture.svg') center / contain no-repeat; -webkit-mask: url('/static/icons/aperture.svg') center / contain no-repeat; }
+.desktop-moment-count { min-width: 17px; margin-left: auto; padding: 1px 4px; border-radius: 9px; color: #fff; background: var(--wx-badge); font-size: 10px; text-align: center; }
 </style>

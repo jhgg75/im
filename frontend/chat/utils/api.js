@@ -1,4 +1,4 @@
-import { request } from './request.js';
+import { getBaseUrl, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 
 export const authApi = {
@@ -16,6 +16,10 @@ export const authApi = {
 };
 
 export const userApi = {
+    getProfileCard(userId) {
+        return request.get(`/api/users/${encodeURIComponent(userId)}/profile-card`);
+    },
+
     getCurrent() {
         return request.get('/api/users/me');
     },
@@ -200,28 +204,53 @@ export const messageApi = {
     }
 };
 
+function normalizeMoment(moment) {
+    return {
+        ...moment,
+        images: (moment.images || [])
+            .filter((url) => typeof url === 'string' && url.startsWith('/api/moments/media/'))
+            .map((url) => getBaseUrl() + url)
+    };
+}
+
 export const momentApi = {
-    getTimeline(page = 1, pageSize = 20) {
-        return request.get('/api/moments', {
+    async getTimeline(page = 1, pageSize = 20, userId = null) {
+        const moments = await request.get('/api/moments', {
             page,
-            pageSize
+            pageSize,
+            ...(userId ? { userId } : {})
         });
+        return moments.map(normalizeMoment);
     },
 
-    create(payload) {
-        return request.post('/api/moments', payload);
+    async uploadImage(filePath) {
+        const uploaded = await request.upload('/api/moments/upload', filePath, 'file');
+        if (typeof uploaded?.reference !== 'string' || !uploaded.reference.startsWith('moment-image1.')) {
+            throw new Error('图片上传响应无效，请重新选择');
+        }
+        return uploaded;
     },
 
-    toggleLike(momentId) {
-        return request.post(`/api/moments/${momentId}/like`);
+    async create(payload) {
+        return normalizeMoment(await request.post('/api/moments', payload));
+    },
+
+    async toggleLike(momentId) {
+        return normalizeMoment(await request.post(`/api/moments/${momentId}/like`));
     },
 
     comment(momentId, payload) {
         return request.post(`/api/moments/${momentId}/comments`, payload);
     },
 
-    getNotifications() {
-        return request.get('/api/moments/notifications');
+    async getNotifications(page = 1, pageSize = 30) {
+        const notifications = await request.get('/api/moments/notifications', { page, pageSize });
+        return notifications.map(item => ({
+            ...item,
+            momentThumbnail: typeof item.momentThumbnail === 'string' && item.momentThumbnail.startsWith('/api/moments/media/')
+                ? getBaseUrl() + item.momentThumbnail
+                : null
+        }));
     },
 
     getStats() {

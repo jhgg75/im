@@ -55,8 +55,11 @@ public class ConversationAppService : ApplicationService, IConversationService
 
         await _summaryRepository.AddAsync(UserConversationSummary.Create(
             currentUserId, conversation.Id, targetUser.Nickname ?? targetUser.Username, targetUser.Avatar, ConversationType.Private), cancellationToken);
-        await _summaryRepository.AddAsync(UserConversationSummary.Create(
-            request.TargetUserId, conversation.Id, currentUser.Nickname ?? currentUser.Username, currentUser.Avatar, ConversationType.Private), cancellationToken);
+        if (request.TargetUserId != currentUserId)
+        {
+            await _summaryRepository.AddAsync(UserConversationSummary.Create(
+                request.TargetUserId, conversation.Id, currentUser.Nickname ?? currentUser.Username, currentUser.Avatar, ConversationType.Private), cancellationToken);
+        }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
         return MapConversation(conversation);
@@ -172,6 +175,12 @@ public class ConversationAppService : ApplicationService, IConversationService
             var otherUser = conversations.TryGetValue(x.ConversationId, out var conversation)
                 ? conversation.Members.FirstOrDefault(member => member.UserId != userId && !member.IsDeleted)?.User
                 : null;
+            if (otherUser == null && x.ConversationType == ConversationType.Private && conversation != null &&
+                conversation.Members.Count(member => !member.IsDeleted) == 1)
+            {
+                otherUser = conversation.Members.FirstOrDefault(member => member.UserId == userId && !member.IsDeleted)?.User;
+            }
+            var isSelfConversation = otherUser?.Id == userId && x.ConversationType == ConversationType.Private;
             var contactAlias = otherUser != null && privateContacts.TryGetValue(otherUser.Id, out var contact)
                 ? contact.Alias
                 : null;
@@ -179,7 +188,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             return new ConversationListItemResponse
             {
                 Id = x.ConversationId,
-                Title = contactAlias ?? otherUser?.Nickname ?? otherUser?.Username ?? x.ConversationTitle,
+                Title = isSelfConversation ? $"{otherUser!.Nickname ?? otherUser.Username}（我）" : contactAlias ?? otherUser?.Nickname ?? otherUser?.Username ?? x.ConversationTitle,
                 Avatar = x.ConversationType == ConversationType.Private ? otherUser?.Avatar : x.ConversationAvatar,
                 Type = (int)x.ConversationType,
                 LastMessageId = x.LastMessageId,
@@ -189,6 +198,8 @@ public class ConversationAppService : ApplicationService, IConversationService
                     ? sender.Nickname ?? sender.Username
                     : null,
                 LastMessageTime = x.LastMessageTime,
+                LastMessageSequence = x.LastMessageSequence,
+                LastReadSequence = x.LastReadSequence,
                 UnreadCount = x.UnreadCount,
                 HasUnreadMention = unreadMentionConversationIds.Contains(x.ConversationId),
                 IsMuted = x.IsMuted,

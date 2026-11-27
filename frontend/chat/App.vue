@@ -3,7 +3,7 @@ import signalr from './utils/signalr.js';
 import { getToken, invalidateChatSession } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage } from './utils/notifications.js';
-import { initializeAppearance } from './utils/theme.js';
+import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 
 export default {
     onLaunch() {
@@ -31,6 +31,7 @@ export default {
     },
 
     onUnload() {
+        disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('Closed', this.checkChatSession);
@@ -134,6 +135,11 @@ uni-page-body {
     background: var(--wx-line) !important;
 }
 
+.uni-tabbar__badge {
+    background-color: var(--wx-badge) !important;
+    color: #fff !important;
+}
+
 .uni-tabbar-bottom .uni-tabbar {
     background: var(--wx-nav) !important;
 }
@@ -143,7 +149,7 @@ uni-page-body {
         color: var(--wx-text-2) !important;
     }
 
-    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-blue.svg"]) {
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) {
         .uni-tabbar__label {
             color: var(--wx-brand) !important;
             font-weight: 600;
@@ -231,6 +237,7 @@ uni-page-body {
 
     .uni-app--showtabbar uni-page-wrapper {
         margin-left: var(--im-desktop-rail);
+        width: calc(100% - var(--im-desktop-rail));
         height: 100%;
     }
 
@@ -243,7 +250,7 @@ uni-page-body {
         bottom: 0;
         right: auto;
         width: var(--im-desktop-rail);
-        background: var(--wx-nav);
+        background: var(--wx-rail);
         border-right: 1px solid var(--wx-line);
         z-index: 2;
     }
@@ -253,21 +260,23 @@ uni-page-body {
         display: flex;
         flex-direction: column;
         justify-content: flex-start;
-        gap: 6px;
-        padding-top: 73px;
-        background: var(--wx-nav) !important;
+        gap: 4px;
+        padding-top: 67px;
+        background: var(--wx-rail) !important;
     }
 
     .uni-tabbar-bottom .uni-tabbar__item { flex: 0 0 auto; }
+    .uni-tabbar-bottom .uni-tabbar__item:last-child { display: none; }
     .uni-tabbar-bottom .uni-tabbar__bd {
         width: 52px;
-        height: 48px !important;
+        height: 44px !important;
         border-radius: 6px;
     }
 
     .uni-tabbar-bottom .uni-tabbar__bd:hover { background: var(--wx-pressed); }
-    .uni-tabbar-bottom .uni-tabbar__label { margin-top: 2px; }
+    .uni-tabbar-bottom .uni-tabbar__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .uni-tabbar-bottom .uni-tabbar__icon { margin-top: 0; }
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) .uni-tabbar__icon { background: transparent; box-shadow: none; }
 }
 /* #endif */
 </style>

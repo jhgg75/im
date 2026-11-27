@@ -23,8 +23,8 @@ public interface IMessageRepository : ISoftDeleteRepository<Message>
         Guid conversationId, Guid[] messageIds, CancellationToken cancellationToken = default);
     Task<MessageMediaSource?> GetMediaSourceAsync(
         Guid viewerId, Guid conversationId, Guid messageId, DateTime utcNow, CancellationToken cancellationToken = default);
-    Task<MessageReadPosition?> GetLatestUnreadAsync(Guid userId, Guid conversationId, long afterSequence,
-        IReadOnlySet<Guid>? messageIds, CancellationToken cancellationToken = default);
+    Task<MessageReadPosition?> GetLatestPresentedPositionAsync(Guid userId, Guid conversationId, long afterSequence,
+        IReadOnlySet<Guid> messageIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Message>> GetUnreadByUserAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<int> GetUnreadCountAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Message>> SearchInConversationAsync(Guid conversationId, string keyword, CancellationToken cancellationToken = default);

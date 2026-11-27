@@ -1,9 +1,101 @@
 <template>
-    <view class="page-shell" :class="appThemeClass" :style="{ '--contacts-status-bar': statusBarHeight + 'px' }">
+    <view class="page-shell" :class="[appThemeClass, { desktop }]" :style="{ '--contacts-status-bar': statusBarHeight + 'px' }">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->
-        <view class="top-bar">
+        <view v-if="desktop" class="desktop-directory">
+            <view class="directory-sidebar">
+                <view class="desktop-search">
+                    <view class="search-icon" aria-hidden="true"></view>
+                    <input v-model.trim="keyword" class="desktop-search-input" placeholder="搜索" aria-label="搜索联系人、群聊和好友申请" />
+                    <button v-if="keyword" class="clear-search" aria-label="清空搜索" @tap="keyword = ''">×</button>
+                </view>
+                <scroll-view class="desktop-directory-scroll" scroll-y>
+                    <view class="directory-group">
+                        <button class="directory-group-toggle" :aria-expanded="isSectionExpanded('friends')" @tap="toggleSection('friends')">
+                            <view class="group-chevron" :class="{ expanded: isSectionExpanded('friends') }" aria-hidden="true"></view>
+                            <text>新的朋友</text>
+                            <text v-if="pendingReceivedCount" class="desktop-pending-count">{{ pendingReceivedCount }}</text>
+                        </button>
+                        <view v-if="isSectionExpanded('friends')" class="directory-group-content">
+                            <button class="directory-tool" @tap="openAddFriendPage"><view class="directory-button-icon icon-user-plus" aria-hidden="true"></view><text>添加朋友</text></button>
+                            <view v-if="loadingRequests" class="directory-state">正在加载好友申请...</view>
+                            <button v-else-if="requestsError" class="directory-retry" @tap="loadFriendRequests">{{ requestsError }}，点击重试</button>
+                            <view v-else-if="!filteredRequests.length" class="directory-state">{{ keyword ? '没有匹配的好友申请' : '暂无好友申请' }}</view>
+                            <button v-for="item in filteredRequests" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'request' }" @tap="selectRequest(item)">
+                                <view class="directory-avatar"><image v-if="item.person.avatar" :src="item.person.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(item.person.nickname || item.person.username) }}</text></view>
+                                <view class="directory-item-main"><text class="directory-item-name">{{ item.person.nickname || item.person.username }}</text><text class="directory-item-meta">{{ item.received ? '收到的申请' : '我发出的申请' }} · {{ resolveRequestStatus(item.status) }}</text></view>
+                            </button>
+                        </view>
+                    </view>
+                    <view class="directory-group">
+                        <button class="directory-group-toggle" :aria-expanded="isSectionExpanded('groups')" @tap="toggleSection('groups')">
+                            <view class="group-chevron" :class="{ expanded: isSectionExpanded('groups') }" aria-hidden="true"></view>
+                            <text>群聊</text><text class="directory-count">{{ groups.length }}</text>
+                        </button>
+                        <view v-if="isSectionExpanded('groups')" class="directory-group-content">
+                            <button class="directory-tool" @tap="openCreateGroupPage"><view class="directory-button-icon icon-group-chat" aria-hidden="true"></view><text>发起群聊</text></button>
+                            <view v-if="loadingGroups" class="directory-state">正在加载群聊...</view>
+                            <button v-else-if="groupsError" class="directory-retry" @tap="loadGroups">{{ groupsError }}，点击重试</button>
+                            <view v-else-if="!filteredGroups.length" class="directory-state">{{ keyword ? '没有匹配的群聊' : '暂无群聊' }}</view>
+                            <button v-for="item in filteredGroups" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'group' }" @tap="selectGroup(item)">
+                                <view class="directory-avatar"><image v-if="item.avatar" :src="item.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(item.title || '群') }}</text></view>
+                                <view class="directory-item-main"><text class="directory-item-name">{{ item.title || '群聊' }}</text></view>
+                            </button>
+                        </view>
+                    </view>
+                    <view class="directory-group">
+                        <button class="directory-group-toggle" :aria-expanded="isSectionExpanded('contacts')" @tap="toggleSection('contacts')">
+                            <view class="group-chevron" :class="{ expanded: isSectionExpanded('contacts') }" aria-hidden="true"></view>
+                            <text>联系人</text><text class="directory-count">{{ visibleContacts.length }}</text>
+                        </button>
+                        <view v-if="isSectionExpanded('contacts')" class="directory-group-content">
+                            <view v-if="loadingContacts" class="directory-state">正在加载联系人...</view>
+                            <button v-else-if="contactsError" class="directory-retry" @tap="loadContacts">{{ contactsError }}，点击重试</button>
+                            <view v-else-if="!filteredContacts.length" class="directory-state">{{ keyword ? '没有匹配的联系人' : '暂无联系人' }}</view>
+                            <button v-for="item in filteredContacts" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'contact' }" @tap="selectContact(item)">
+                                <view class="directory-avatar"><image v-if="item.avatar" :src="item.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(displayContactName(item)) }}</text></view>
+                                <view class="directory-item-main"><text class="directory-item-name">{{ displayContactName(item) }}</text><text class="directory-item-meta">@{{ item.username }}</text></view>
+                            </button>
+                        </view>
+                    </view>
+                </scroll-view>
+            </view>
+            <scroll-view class="directory-detail" scroll-y>
+                <view v-if="!selectedDirectoryItem" class="directory-placeholder"><image src="/static/tabbar/contacts.svg" mode="aspectFit" /><text>选择联系人、群聊或好友申请</text></view>
+                <view v-else class="desktop-detail-content">
+                    <view class="detail-profile">
+                        <view class="directory-avatar detail-avatar"><image v-if="directoryPerson.avatar" :src="directoryPerson.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(directoryPerson.name) }}</text></view>
+                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text class="detail-account">{{ selectedDirectoryType === 'group' ? '群聊' : `账号：${directoryPerson.username || '-'}` }}</text></view>
+                    </view>
+                    <template v-if="selectedDirectoryType === 'request'">
+                        <view class="detail-info-row"><text class="detail-label">申请类型</text><text>{{ selectedDirectoryItem.received ? '收到的申请' : '我发出的申请' }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">验证消息</text><text>{{ selectedDirectoryItem.message || '请求添加为好友' }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">当前状态</text><text>{{ resolveRequestStatus(selectedDirectoryItem.status) }}</text></view>
+                        <view v-if="selectedDirectoryItem.received && selectedDirectoryItem.status === 0" class="detail-actions">
+                            <button class="detail-secondary" :disabled="!!requestLoadingId" @tap="handleFriendRequest(false)"><view class="directory-button-icon icon-close" aria-hidden="true"></view><text>拒绝</text></button>
+                            <button class="detail-primary" :disabled="!!requestLoadingId" @tap="handleFriendRequest(true)"><view class="directory-button-icon icon-check" aria-hidden="true"></view><text>{{ requestLoadingId ? '处理中...' : '接受申请' }}</text></button>
+                        </view>
+                    </template>
+                    <template v-else-if="selectedDirectoryType === 'group'">
+                        <view v-if="loadingGroupDetail" class="detail-loading">正在加载群信息...</view>
+                        <button v-else-if="groupDetailError" class="directory-retry" @tap="selectGroup(selectedDirectoryItem)">{{ groupDetailError }}，点击重试</button>
+                        <template v-else-if="groupDetail">
+                            <view class="detail-info-row"><text class="detail-label">群成员</text><text>{{ groupDetail.memberCount }} 人</text></view>
+                            <view class="detail-info-row"><text class="detail-label">群公告</text><text>{{ groupDetail.announcement || '暂无群公告' }}</text></view>
+                            <view class="detail-member-list"><view v-for="member in groupDetail.members" :key="member.userId" class="detail-member"><view class="directory-avatar"><image v-if="member.avatar" :src="member.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(member.nickname || member.username) }}</text></view><text>{{ member.nicknameInGroup || member.nickname || member.username }}</text></view></view>
+                        </template>
+                        <view class="detail-actions"><button class="detail-primary" @tap="openGroupChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>发消息</text></button></view>
+                    </template>
+                    <template v-else>
+                        <view class="detail-info-row"><text class="detail-label">昵称</text><text>{{ selectedDirectoryItem.nickname || selectedDirectoryItem.username }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">备注</text><button class="detail-alias" @tap="editSelectedAlias">{{ selectedDirectoryItem.alias || '设置备注' }}</button></view>
+                        <view class="detail-actions"><button class="detail-primary" :disabled="startingChat" @tap="startPrivateChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>{{ startingChat ? '正在打开...' : '发消息' }}</text></button></view>
+                    </template>
+                </view>
+            </scroll-view>
+        </view>
+        <view v-if="!desktop" class="top-bar">
             <view class="directory-width top-row">
                 <text class="headline title">通讯录</text>
                 <button class="manage-btn" @tap="openAddFriendPage">
@@ -19,7 +111,7 @@
             </view>
         </view>
 
-        <view class="content-frame directory-width" :class="{ 'has-index': contactIndexLetters.length > 1 }">
+        <view v-if="!desktop" class="content-frame directory-width" :class="{ 'has-index': contactIndexLetters.length > 1 }">
             <scroll-view class="content-scroll" scroll-y :scroll-into-view="contactScrollIntoView" scroll-with-animation>
                 <view class="directory-content">
                     <view class="action-list">
@@ -114,28 +206,56 @@
                 </button>
             </view>
         </view>
+        <!-- #ifdef H5 -->
+        <AddFriendDialog v-if="desktop && showAddFriendDialog" @close="showAddFriendDialog = false" @open-chat="openDialogConversation" />
+        <CreateGroupDialog v-if="desktop && showCreateGroupDialog" @close="showCreateGroupDialog = false" @open-chat="openDialogConversation" />
+        <!-- #endif -->
     </view>
 </template>
 
 <script>
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
+import AddFriendDialog from '@/components/AddFriendDialog.vue';
+import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 // #endif
 import { contactApi, conversationApi, friendRequestApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
+import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
     // #ifdef H5
-    components: { DesktopRailProfile },
+    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog },
     // #endif
     data() {
         return {
             statusBarHeight: 0,
+            desktop: false,
+            showAddFriendDialog: false,
+            showCreateGroupDialog: false,
+            keyword: '',
+            expandedSections: { friends: false, groups: false, contacts: false },
             currentUserId: '',
             contacts: [],
+            groups: [],
+            receivedRequests: [],
+            sentRequests: [],
+            loadingGroups: false,
+            loadingRequests: false,
+            contactsError: '',
+            groupsError: '',
+            requestsError: '',
+            selectedDirectoryItem: null,
+            selectedDirectoryType: '',
+            requestLoadingId: '',
+            startingChat: false,
+            groupDetail: null,
+            loadingGroupDetail: false,
+            groupDetailError: '',
+            groupDetailRequest: 0,
             pendingReceivedCount: 0,
             loadingContacts: false,
             showAliasSheet: false,
@@ -146,6 +266,28 @@ export default {
         };
     },
     computed: {
+        filteredContacts() {
+            return this.visibleContacts
+                .filter((item) => this.matchesKeyword(item.alias, item.nickname, item.username))
+                .sort((left, right) => this.getContactSortKey(left).localeCompare(this.getContactSortKey(right), 'zh-Hans-u-co-pinyin'));
+        },
+        filteredGroups() {
+            return this.groups.filter((item) => this.matchesKeyword(item.title));
+        },
+        filteredRequests() {
+            const requests = [
+                ...this.receivedRequests.map((item) => ({ ...item, received: true, person: { username: item.senderUsername, nickname: item.senderNickname, avatar: item.senderAvatar } })),
+                ...this.sentRequests.map((item) => ({ ...item, received: false, person: { username: item.receiverUsername, nickname: item.receiverNickname, avatar: item.receiverAvatar } }))
+            ];
+            return requests.filter((item) => this.matchesKeyword(item.person.nickname, item.person.username, item.message));
+        },
+        directoryPerson() {
+            const item = this.selectedDirectoryItem || {};
+            if (this.selectedDirectoryType === 'request') {
+                return { ...item.person, name: item.person?.nickname || item.person?.username || '好友申请' };
+            }
+            return { ...item, name: this.selectedDirectoryType === 'group' ? (item.title || '群聊') : this.displayContactName(item) };
+        },
         visibleContacts() {
             return this.contacts.filter((item) => {
                 const contactUserId = item.contactUserId || item.id;
@@ -201,28 +343,124 @@ export default {
     onLoad() {
         const info = uni.getSystemInfoSync();
         this.statusBarHeight = info.statusBarHeight || 0;
+        this.updateWindowLayout(info.windowWidth);
+        // #ifdef H5
+        this.stopWebLayout = subscribeWebLayout(() => this.updateWindowLayout());
+        // #endif
         this.currentUserId = getUserInfo()?.id || getUserInfo()?.userId || '';
         this.handleContactsRefresh = () => this.bootstrapPage();
+        this.handleDirectoryReconnect = () => this.bootstrapPage();
         uni.$on('contacts-refresh', this.handleContactsRefresh);
-        signalr.on('FriendRequestChanged', this.updatePendingFriendCount);
+        uni.$on('conversation-refresh', this.handleDirectoryReconnect);
+        signalr.on('FriendRequestChanged', this.handleFriendRequestsChanged);
+        signalr.on('Reconnected', this.handleDirectoryReconnect);
     },
     onShow() {
         this.$nextTick(syncAppearanceChrome);
         this.bootstrapPage();
     },
+    onResize({ size }) {
+        this.updateWindowLayout(size.windowWidth);
+    },
+    onHide() {
+        this.showCreateGroupDialog = false;
+    },
     onUnload() {
-        signalr.off('FriendRequestChanged', this.updatePendingFriendCount);
+        this.stopWebLayout?.();
+        signalr.off('FriendRequestChanged', this.handleFriendRequestsChanged);
+        signalr.off('Reconnected', this.handleDirectoryReconnect);
+        uni.$off('conversation-refresh', this.handleDirectoryReconnect);
         if (this.handleContactsRefresh) {
             uni.$off('contacts-refresh', this.handleContactsRefresh);
         }
     },
     methods: {
+        updateWindowLayout(width) {
+            // #ifdef H5
+            this.desktop = getWebLayout().desktop;
+            if (!this.desktop) this.showCreateGroupDialog = false;
+            // #endif
+        },
+        matchesKeyword(...values) {
+            const keyword = this.keyword.trim().toLowerCase();
+            return !keyword || values.some((value) => String(value || '').toLowerCase().includes(keyword));
+        },
+        isSectionExpanded(section) {
+            return !!this.keyword || this.expandedSections[section];
+        },
+        toggleSection(section) {
+            this.expandedSections[section] = !this.expandedSections[section];
+        },
+        selectContact(item) {
+            this.groupDetailRequest += 1;
+            this.selectedDirectoryType = 'contact';
+            this.selectedDirectoryItem = item;
+        },
+        selectRequest(item) {
+            this.groupDetailRequest += 1;
+            this.selectedDirectoryType = 'request';
+            this.selectedDirectoryItem = item;
+        },
+        async selectGroup(item) {
+            this.selectedDirectoryType = 'group';
+            this.selectedDirectoryItem = item;
+            this.groupDetail = null;
+            this.groupDetailError = '';
+            this.loadingGroupDetail = true;
+            const request = ++this.groupDetailRequest;
+            try {
+                const detail = await conversationApi.getDetail(item.id);
+                if (request === this.groupDetailRequest) {
+                    this.groupDetail = detail;
+                }
+            } catch (error) {
+                if (request === this.groupDetailRequest) {
+                    this.groupDetailError = error.message || '加载群信息失败';
+                }
+            } finally {
+                if (request === this.groupDetailRequest) {
+                    this.loadingGroupDetail = false;
+                }
+            }
+        },
+        openGroupChat(item) {
+            uni.navigateTo({ url: `/pages/chat/chat?id=${item.id}&title=${encodeURIComponent(item.title || '群聊')}` });
+        },
+        editSelectedAlias() {
+            this.selectedContact = this.selectedDirectoryItem;
+            this.contactAlias = this.selectedContact.alias || '';
+            this.showAliasSheet = true;
+        },
+        resolveRequestStatus(status) {
+            return ({ 0: '等待通过', 1: '已通过', 2: '已拒绝', 3: '已忽略' })[status] || '等待通过';
+        },
+        async handleFriendRequest(accept) {
+            const item = this.selectedDirectoryItem;
+            if (!item?.received || item.status !== 0 || this.requestLoadingId) {
+                return;
+            }
+            this.requestLoadingId = item.id;
+            try {
+                if (accept) {
+                    await friendRequestApi.accept({ requestId: item.id, remarkAlias: '' });
+                } else {
+                    await friendRequestApi.reject({ requestId: item.id });
+                }
+                item.status = accept ? 1 : 2;
+                await this.bootstrapPage();
+                showToast(accept ? '已添加为好友' : '已拒绝', accept ? 'success' : 'none');
+            } catch (error) {
+                showToast(error.message || '处理好友申请失败');
+            } finally {
+                this.requestLoadingId = '';
+            }
+        },
         async bootstrapPage() {
             await Promise.all([
                 this.loadContacts(),
-                this.loadFriendRequests()
+                this.loadFriendRequests(),
+                this.loadGroups()
             ]);
-            await this.syncBadges();
             this.consumeAction();
         },
 
@@ -243,10 +481,15 @@ export default {
 
         async loadContacts() {
             this.loadingContacts = true;
+            this.contactsError = '';
 
             try {
                 this.contacts = await contactApi.getMine();
+                if (this.selectedDirectoryType === 'contact') {
+                    this.selectedDirectoryItem = this.contacts.find((item) => item.id === this.selectedDirectoryItem?.id) || null;
+                }
             } catch (error) {
+                this.contactsError = error.message || '加载联系人失败';
                 console.error('加载联系人失败', error);
                 showToast(error.message || '加载联系人失败');
             } finally {
@@ -255,12 +498,38 @@ export default {
         },
 
         async loadFriendRequests() {
+            this.loadingRequests = true;
+            this.requestsError = '';
             try {
                 const data = await friendRequestApi.getMine();
+                this.receivedRequests = data?.receivedRequests || [];
+                this.sentRequests = data?.sentRequests || [];
                 this.updatePendingFriendCount({ pendingReceivedCount: data?.totalPendingReceived || 0 });
+                if (this.selectedDirectoryType === 'request') {
+                    this.selectedDirectoryItem = this.filteredRequests.find((item) => item.id === this.selectedDirectoryItem?.id) || null;
+                }
             } catch (error) {
+                this.requestsError = error.message || '加载好友申请失败';
                 console.error('加载好友请求失败', error);
                 showToast(error.message || '加载好友请求失败');
+            } finally {
+                this.loadingRequests = false;
+            }
+        },
+
+        async loadGroups() {
+            this.loadingGroups = true;
+            this.groupsError = '';
+            try {
+                const conversations = await conversationApi.getMine();
+                this.groups = (conversations || []).filter((item) => Number(item.type) === 2);
+                const unreadCount = (conversations || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0);
+                syncTabBarBadges({ unreadCount });
+            } catch (error) {
+                this.groupsError = error.message || '加载群聊失败';
+                console.error('加载通讯录群聊失败', error);
+            } finally {
+                this.loadingGroups = false;
             }
         },
 
@@ -268,15 +537,8 @@ export default {
             this.pendingReceivedCount = pendingReceivedCount;
             syncTabBarBadges({ pendingFriendCount: pendingReceivedCount });
         },
-
-        async syncBadges() {
-            try {
-                const conversations = await conversationApi.getMine();
-                const unreadCount = (conversations || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0);
-                syncTabBarBadges({ unreadCount });
-            } catch (error) {
-                console.error('同步通讯录徽标失败', error);
-            }
+        handleFriendRequestsChanged() {
+            this.bootstrapPage();
         },
 
         openNewFriendsPage() {
@@ -292,12 +554,31 @@ export default {
         },
 
         openAddFriendPage() {
+            if (this.desktop) {
+                this.showAddFriendDialog = true;
+                return;
+            }
             uni.navigateTo({
                 url: '/pages/friends/add/add'
             });
         },
 
+        openDialogConversation(conversation) {
+            this.showAddFriendDialog = false;
+            this.showCreateGroupDialog = false;
+            if (this.desktop) {
+                uni.setStorageSync('desktopOpenConversation', conversation);
+                uni.switchTab({ url: '/pages/index/index' });
+                return;
+            }
+            uni.navigateTo({ url: `/pages/chat/chat?id=${conversation.id}&title=${encodeURIComponent(conversation.title || '聊天')}` });
+        },
+
         openCreateGroupPage() {
+            if (this.desktop) {
+                this.showCreateGroupDialog = true;
+                return;
+            }
             uni.navigateTo({
                 url: '/pages/group/create/create'
             });
@@ -351,9 +632,12 @@ export default {
         },
 
         async startPrivateChat(item) {
+            if (this.startingChat) {
+                return;
+            }
             const targetUserId = item.contactUserId || item.id;
             const targetName = item.alias || item.nickname || item.username;
-
+            this.startingChat = true;
             try {
                 const conversation = await conversationApi.createPrivate(targetUserId);
                 uni.navigateTo({
@@ -362,6 +646,8 @@ export default {
             } catch (error) {
                 console.error('创建私聊失败', error);
                 showToast(error.message || '创建会话失败');
+            } finally {
+                this.startingChat = false;
             }
         },
 
@@ -606,7 +892,7 @@ export default {
     align-items: center;
     justify-content: center;
     border-radius: 999rpx;
-    background: var(--wx-danger);
+    background: var(--wx-badge);
     color: #fff;
     font-size: 18rpx;
 }
@@ -839,6 +1125,113 @@ export default {
 
 .sheet-submit[disabled] {
     opacity: 0.6;
+}
+
+.desktop {
+    position: fixed;
+    z-index: 3;
+    inset: 0 0 0 var(--im-desktop-rail, 68px);
+    height: auto;
+
+    .desktop-directory {
+        display: grid;
+        grid-template-columns: 280px minmax(0, 1fr);
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+    }
+
+    .directory-sidebar {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        background: var(--wx-nav);
+        border-right: 1px solid var(--wx-line-soft);
+    }
+
+    .desktop-search {
+        display: flex;
+        align-items: center;
+        flex: 0 0 32px;
+        gap: 9px;
+        margin: 16px 14px 18px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: var(--wx-card);
+        color: var(--wx-text-3);
+
+        &:focus-within { border-color: var(--wx-brand); }
+    }
+
+    .search-icon { width: 11px; height: 11px; flex: 0 0 11px; border-width: 1px; margin-right: 2px; }
+    .search-icon::after { right: -4px; bottom: -2px; width: 5px; height: 1px; }
+    .desktop-search-input { flex: 1; min-width: 0; height: 30px; color: var(--wx-text); font-size: 12px; }
+    .clear-search { width: 20px; flex: 0 0 20px; margin: 0 -5px 0 0; padding: 0; color: var(--wx-text-3); font-size: 18px; line-height: 26px; }
+    .desktop-directory-scroll { min-height: 0; flex: 1; }
+    .directory-group { padding-bottom: 2px; }
+    .directory-group-toggle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 38px;
+        margin: 0;
+        padding: 0 18px 0 21px;
+        border-radius: 0;
+        color: var(--wx-text);
+        font-size: 14px;
+        font-weight: 400;
+        line-height: 1.4;
+        text-align: left;
+    }
+    .group-chevron { width: 7px; height: 7px; flex: 0 0 7px; border-top: 1px solid var(--wx-text-2); border-right: 1px solid var(--wx-text-2); transform: rotate(45deg); }
+    .group-chevron.expanded { transform: rotate(135deg) translate(-2px, -2px); }
+    .directory-count { margin-left: auto; color: var(--wx-text-3); font-size: 12px; }
+    .desktop-pending-count { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; margin-left: auto; padding: 0 4px; border-radius: 10px; background: var(--wx-badge); color: #fff; font-size: 10px; }
+    .directory-tool { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; margin: 0; padding: 0 22px 0 37px; border-radius: 0; color: var(--wx-text-2); font-size: 12px; text-align: left; line-height: 1.4; }
+    .directory-button-icon { display: block; width: 16px; height: 16px; flex: 0 0 16px; background-color: currentColor; -webkit-mask: var(--directory-button-icon) center / contain no-repeat; mask: var(--directory-button-icon) center / contain no-repeat; }
+    .icon-user-plus { --directory-button-icon: url('/static/icons/user-plus.svg'); }
+    .icon-group-chat { --directory-button-icon: url('/static/icons/group-chat.svg'); }
+    .icon-chat { --directory-button-icon: url('/static/tabbar/chat.svg'); }
+    .icon-check { --directory-button-icon: url('/static/icons/check.svg'); }
+    .icon-close { --directory-button-icon: url('/static/icons/close.svg'); }
+    .directory-state, .directory-retry { padding: 13px 20px 15px 37px; color: var(--wx-text-3); font-size: 12px; line-height: 1.6; text-align: left; }
+    .directory-retry { width: 100%; margin: 0; color: var(--wx-link); }
+    .directory-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; margin: 0; padding: 9px 15px 9px 35px; border-radius: 0; line-height: 1.4; text-align: left; }
+    .directory-avatar { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 6px; background: var(--wx-accent-muted); color: var(--wx-brand-deep); font-size: 17px; }
+    .directory-avatar image { display: block; width: 100%; height: 100%; border-radius: inherit; }
+    .directory-item-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+    .directory-item-name, .directory-item-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .directory-item-name { color: var(--wx-text); font-size: 13px; }
+    .directory-item-meta { color: var(--wx-text-3); font-size: 11px; }
+    .directory-group-toggle:hover, .directory-tool:hover, .directory-item:hover { background: var(--wx-pressed); }
+    .directory-item.selected { background: var(--wx-accent-muted); }
+    button:focus-visible { outline: 2px solid var(--wx-brand); outline-offset: -2px; }
+    .directory-detail { min-width: 0; min-height: 0; height: 100%; background: var(--wx-card); }
+    .directory-placeholder { display: flex; height: 100%; min-height: 200px; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--wx-text-3); font-size: 13px; }
+    .directory-placeholder image { width: 58px; height: 58px; opacity: 0.22; }
+    .desktop-detail-content { width: min(100%, 520px); margin: 0 auto; padding: 82px 40px 48px; }
+    .detail-profile { display: flex; align-items: center; gap: 22px; margin-bottom: 30px; padding-bottom: 30px; border-bottom: 1px solid var(--wx-line-soft); }
+    .detail-avatar { width: 68px; height: 68px; flex-basis: 68px; border-radius: 10px; font-size: 28px; }
+    .detail-profile-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 10px; }
+    .detail-name { color: var(--wx-text); font-size: 20px; font-weight: 500; overflow-wrap: anywhere; }
+    .detail-account { color: var(--wx-text-3); font-size: 13px; overflow-wrap: anywhere; }
+    .detail-info-row { display: flex; align-items: baseline; gap: 18px; padding: 12px 0; color: var(--wx-text); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+    .detail-info-row > text:last-child { flex: 1; min-width: 0; white-space: pre-wrap; }
+    .detail-label { width: 64px; flex: 0 0 64px; color: var(--wx-text-3); }
+    .detail-alias { flex: 1; min-width: 0; margin: 0; padding: 0; color: var(--wx-link); font-size: 13px; line-height: 1.8; text-align: left; overflow-wrap: anywhere; }
+    .detail-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--wx-line-soft); }
+    .detail-primary, .detail-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 112px; min-height: 36px; margin: 0; padding: 0 24px; border-radius: 5px; color: var(--wx-on-brand); background: var(--wx-brand); font-size: 13px; font-weight: 500; line-height: 36px; }
+    .detail-secondary { background: var(--wx-input); color: var(--wx-text-2); }
+    .detail-primary[disabled], .detail-secondary[disabled] { opacity: 0.6; }
+    .detail-loading { padding: 20px 0; color: var(--wx-text-3); font-size: 13px; }
+    .detail-member-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 18px 12px; margin-top: 20px; }
+    .detail-member { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 8px; }
+    .detail-member > text { display: block; max-width: 100%; overflow: hidden; color: var(--wx-text-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .overlay { align-items: center; }
+    .sheet-card { max-width: 420px; }
 }
 
 @media (min-width: 860px) {

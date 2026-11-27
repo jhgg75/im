@@ -30,6 +30,14 @@ public class UsersController : ControllerBase
         return Ok(ApiResponse<CurrentUserResponse>.SuccessResult(result));
     }
 
+    [HttpGet("{userId:guid}/profile-card")]
+    [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+    public async Task<ActionResult<ApiResponse<UserProfileCardResponse>>> GetProfileCard(Guid userId, CancellationToken cancellationToken)
+    {
+        var result = await _userService.GetProfileCardAsync(GetCurrentUserId(), userId, cancellationToken);
+        return Ok(ApiResponse<UserProfileCardResponse>.SuccessResult(result));
+    }
+
     [HttpPut("me")]
     public async Task<ActionResult<ApiResponse<UserResponse>>> UpdateProfile([FromBody] UpdateProfileRequest request, CancellationToken cancellationToken)
     {

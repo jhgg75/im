@@ -4,19 +4,24 @@
         <DesktopRailProfile />
         <!-- #endif -->
         <view class="conversation-pane">
-            <view class="top-bar">
+            <view v-if="!desktop" class="top-bar">
                 <text class="headline page-title">聊天</text>
                 <button class="add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
                     <UiIcon name="plus" />
                 </button>
             </view>
 
-            <view class="search-entry">
+            <view class="conversation-search-row">
+              <view class="search-entry">
                 <UiIcon name="search" />
                 <input v-model="keyword" class="search-input" placeholder="搜索聊天" placeholder-class="search-placeholder" aria-label="搜索聊天" />
                 <button v-if="keyword" class="clear-search" aria-label="清空搜索" @click="keyword = ''">
                     <UiIcon name="close" />
                 </button>
+              </view>
+              <button v-if="desktop" class="add-btn desktop-add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
+                  <UiIcon name="plus" />
+              </button>
             </view>
 
             <scroll-view
@@ -117,6 +122,7 @@
                 :active="pageVisible"
                 embedded
                 @close="activeConversation = null"
+                @open-chat="openDialogConversation"
             />
             <view v-else class="chat-placeholder">
                 <image class="empty-chat-icon" src="/static/tabbar/chat.svg" mode="aspectFit" />
@@ -127,6 +133,10 @@
 
         <ContextMenu v-if="conversationMenu" :menu="conversationMenu" label="会话操作"
             @close="closeConversationMenu" @select="selectConversationAction" />
+        <!-- #ifdef H5 -->
+        <AddFriendDialog v-if="desktop && showAddFriendDialog" @close="showAddFriendDialog = false" @open-chat="openDialogConversation" />
+        <CreateGroupDialog v-if="desktop && showCreateGroupDialog" @close="showCreateGroupDialog = false" @open-chat="openDialogConversation" />
+        <!-- #endif -->
 
         <view v-if="showQuickMenu" class="quick-menu-mask" @click="closeQuickMenu">
             <view class="quick-menu" @click.stop>
@@ -149,12 +159,15 @@ import UiIcon from '@/components/UiIcon.vue';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
+import AddFriendDialog from '@/components/AddFriendDialog.vue';
+import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 // #endif
 import signalr from '@/utils/signalr.js';
 import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
 import { getToken, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
+import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
 import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
 
@@ -166,6 +179,8 @@ export default {
         UiIcon,
         // #ifdef H5
         ChatPanel,
+        AddFriendDialog,
+        CreateGroupDialog,
         DesktopRailProfile
         // #endif
     },
@@ -175,6 +190,7 @@ export default {
             desktop: false,
             pageVisible: false,
             activeConversation: null,
+            conversationOpenRevision: 0,
             keyword: '',
             reloadRequested: false,
             conversations: [],
@@ -190,6 +206,8 @@ export default {
             momentNotificationCount: null,
             activeSwipeId: '',
             showQuickMenu: false,
+            showAddFriendDialog: false,
+            showCreateGroupDialog: false,
             conversationMenu: null,
             pendingConversationPress: '',
             swipeActionWidth: 236,
@@ -217,7 +235,9 @@ export default {
         const info = uni.getSystemInfoSync();
         this.statusBarHeight = info.statusBarHeight || 0;
         this.updateWindowLayout(info.windowWidth);
-        this.screenWidth = info.windowWidth || 375;
+        // #ifdef H5
+        this.stopWebLayout = subscribeWebLayout(({ width }) => this.updateWindowLayout(width));
+        // #endif
     },
     onShow() {
         this.$nextTick(syncAppearanceChrome);
@@ -227,6 +247,15 @@ export default {
                 url: '/pages/login/login'
             });
             return;
+        }
+
+        if (this.desktop) {
+            const conversation = uni.getStorageSync('desktopOpenConversation');
+            if (conversation && typeof conversation === 'object' && conversation.id) {
+                uni.removeStorageSync('desktopOpenConversation');
+                this.conversationOpenRevision += 1;
+                this.activeConversation = conversation;
+            }
         }
 
         this.observeConversations();
@@ -243,6 +272,8 @@ export default {
     onHide() {
         this.pageVisible = false;
         this.closeQuickMenu();
+        this.showAddFriendDialog = false;
+        this.showCreateGroupDialog = false;
         this.closeConversationMenu();
         this.pendingConversationPress = '';
     },
@@ -251,15 +282,19 @@ export default {
         this.updateWindowLayout(size.windowWidth);
     },
     onUnload() {
+        this.stopWebLayout?.();
         this.stopObservingConversations();
     },
     methods: {
         updateWindowLayout(width) {
             this.screenWidth = width || 375;
             // #ifdef H5
-            const desktop = this.screenWidth >= 860;
+            const layout = getWebLayout();
+            this.screenWidth = layout.width;
+            const desktop = layout.desktop;
             if (this.desktop && !desktop) {
                 this.activeConversation = null;
+                this.showCreateGroupDialog = false;
             }
             this.desktop = desktop;
             // #endif
@@ -324,6 +359,7 @@ export default {
             }
 
             this.loading = true;
+            const openRevisionAtStart = this.conversationOpenRevision;
             try {
                 const data = await conversationApi.getMine();
                 if (observingPage !== this) {
@@ -337,7 +373,9 @@ export default {
                     return getTimeValue(right.lastMessageTime) - getTimeValue(left.lastMessageTime);
                 });
                 if (this.activeConversation) {
-                    this.activeConversation = this.conversations.find((item) => item.id === this.activeConversation.id) || null;
+                    const refreshed = this.conversations.find((item) => item.id === this.activeConversation.id);
+                    if (refreshed) this.activeConversation = refreshed;
+                    else if (openRevisionAtStart === this.conversationOpenRevision) this.activeConversation = null;
                 }
                 const unreadCount = this.conversations.reduce((sum, item) => sum + (item.unreadCount || 0), 0);
                 syncTabBarBadges({ unreadCount });
@@ -411,10 +449,27 @@ export default {
 
         handleQuickAction(action) {
             this.closeQuickMenu();
+            if (this.desktop && action === 'create-group') {
+                this.showCreateGroupDialog = true;
+                return;
+            }
+            if (this.desktop && action === 'add-friend') {
+                this.showAddFriendDialog = true;
+                return;
+            }
             uni.setStorageSync('contactsAction', action);
             uni.switchTab({
                 url: '/pages/contacts/contacts'
             });
+        },
+
+        openDialogConversation(conversation) {
+            if (!conversation?.id) return;
+            this.showAddFriendDialog = false;
+            this.showCreateGroupDialog = false;
+            this.conversationOpenRevision += 1;
+            this.activeConversation = conversation;
+            this.loadConversations();
         },
 
         handleConversationContext(event, item) {
@@ -901,8 +956,8 @@ export default {
     height: 34rpx;
     padding: 0 8rpx;
     border-radius: 30rpx;
-    background: var(--wx-danger);
-    color: var(--wx-card);
+    background: var(--wx-badge);
+    color: #fff;
     font-size: 20rpx;
     font-weight: 600;
     box-shadow: 0 0 0 3rpx var(--list-surface);
@@ -1015,6 +1070,7 @@ export default {
 }
 
 .desktop {
+    --conversation-width: 240px;
     position: fixed;
     z-index: 3;
     inset: 0 0 0 var(--im-desktop-rail, 68px);
@@ -1023,7 +1079,7 @@ export default {
     grid-template-columns: var(--conversation-width) minmax(0, 1fr);
 
     .conversation-pane {
-        --list-surface: var(--wx-card);
+        --list-surface: var(--wx-nav);
         border-right: 1px solid var(--wx-line);
     }
 
@@ -1032,27 +1088,35 @@ export default {
     .add-btn { width: 32px; height: 32px; border-radius: 8px; }
     .add-btn:hover, .quick-item:hover { background: var(--wx-pressed); }
 
-    .search-entry { height: 34px; margin: 0 16px 10px; padding: 0 10px; gap: 10px; border-radius: 8px; }
-    .search-input { font-size: 13px; }
+    .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 12px; padding: 0 14px 0 12px; }
+    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 27px; margin: 0; padding: 0 9px; gap: 7px; border-radius: 5px; background: var(--wx-card); }
+    .search-input { font-size: 12px; }
     .clear-search { width: 25px; margin-right: -8px; }
+    .desktop-add-btn { --ui-icon-size: 13px; width: 18px; height: 18px; border: 1px solid var(--wx-text-2); border-radius: 50%; }
 
     .conversation-row {
-        --row-gutter: 16px;
-        --row-avatar-size: 42px;
-        --row-gap: 12px;
-        min-height: 69px;
+        --row-gutter: 12px;
+        --row-avatar-size: 36px;
+        --row-gap: 10px;
+        min-height: 65px;
         padding: 10px var(--row-gutter);
         cursor: pointer;
 
         &:hover { background: var(--wx-pressed); }
-        &.selected { background: var(--wx-accent-muted); box-shadow: inset 3px 0 var(--wx-brand); }
+        &.selected { background: var(--wx-brand); box-shadow: none; }
+        &.selected .name { color: var(--wx-on-brand); }
+        &.selected .preview,
+        &.selected .time,
+        &.selected .status-tip,
+        &.selected .mention-alert { color: rgba(255, 255, 255, 0.78); }
     }
 
-    .avatar { border-radius: 8px; font-size: 16px; }
+    .swipe-row.with-divider .conversation-row::after { display: none; }
+    .avatar { border-radius: 5px; font-size: 16px; }
     .badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
     .badge-muted { width: 8px; min-width: 8px; height: 8px; padding: 0; }
     .row-top { margin-bottom: 4px; }
-    .name { font-size: 14px; }
+    .name { font-size: 14px; font-weight: 400; }
     .preview, .mention-alert { font-size: 12px; }
     .time, .status-tip { font-size: 11px; }
 

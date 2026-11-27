@@ -47,13 +47,16 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
             Type = ConversationType.Private,
             CreatorId = creatorId,
             MaxMembers = 2,
-            ActiveMemberCount = 2,
+            ActiveMemberCount = creatorId == targetUserId ? 1 : 2,
             CreatedAt = DateTime.UtcNow
         };
         
         // 添加创建者为成员
         conversation.Members.Add(ConversationMember.Create(conversation.Id, creatorId, MemberRole.Member));
-        conversation.Members.Add(ConversationMember.Create(conversation.Id, targetUserId, MemberRole.Member));
+        if (targetUserId != creatorId)
+        {
+            conversation.Members.Add(ConversationMember.Create(conversation.Id, targetUserId, MemberRole.Member));
+        }
         
         conversation.AddDomainEvent(new Events.ConversationCreatedEvent(conversation.Id, conversation.Type, creatorId));
         

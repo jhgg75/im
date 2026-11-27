@@ -1,5 +1,7 @@
 <template>
-    <view class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
+    <view>
+    <AddFriendDialog v-if="desktop" :initial-target="desktopTarget" @close="goBack" @open-chat="openDialogConversation" />
+    <view v-else class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
         <view class="top-bar">
             <button class="back-btn" aria-label="返回" @tap="goBack"></button>
             <text class="headline title">添加朋友</text>
@@ -71,16 +73,22 @@
             </view>
         </view>
     </view>
+    </view>
 </template>
 
 <script>
 import { conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
+import AddFriendDialog from '@/components/AddFriendDialog.vue';
+import { subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
+    components: { AddFriendDialog },
     data() {
         return {
             statusBarHeight: 0,
+            desktop: false,
+            desktopTarget: null,
             keyword: '',
             searchResults: [],
             sentRequests: [],
@@ -100,17 +108,32 @@ export default {
     },
     onLoad(options = {}) {
         this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
+        // #ifdef H5
+        this.stopWebLayout = subscribeWebLayout(({ desktop }) => { this.desktop = desktop; });
+        if (this.desktop) {
+            const raw = uni.getStorageSync('friendAddTargetPayload');
+            if (raw) {
+                try { this.desktopTarget = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { this.desktopTarget = null; }
+                uni.removeStorageSync('friendAddTargetPayload');
+            }
+            return;
+        }
+        // #endif
         this.consumeDetailTarget(options.targetUserId);
     },
     onShow() {
         this.loadFriendRequests();
     },
     onUnload() {
+        this.stopWebLayout?.();
         if (this.searchTimer) {
             clearTimeout(this.searchTimer);
         }
     },
     methods: {
+        openDialogConversation(conversation) {
+            uni.navigateTo({ url: `/pages/chat/chat?id=${conversation.id}&title=${encodeURIComponent(conversation.title || '聊天')}` });
+        },
         async loadFriendRequests() {
             try {
                 const data = await friendRequestApi.getMine();
@@ -239,7 +262,7 @@ export default {
             return (name || '?').slice(0, 1).toUpperCase();
         },
         goBack() {
-            uni.navigateBack();
+            uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/contacts/contacts' }) });
         }
     }
 };

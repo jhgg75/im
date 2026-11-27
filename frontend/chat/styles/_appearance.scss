@@ -14,6 +14,7 @@ page,
     --wx-brand-deep: #1944b1;
     --wx-on-brand: #fff;
     --wx-danger: #c6373c;
+    --wx-badge: #f43530;
     --wx-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.05);
     --wx-pressed: #e3ebf7;
     --wx-input: #e9eff8;
@@ -21,6 +22,7 @@ page,
     --wx-overlay: rgba(0, 0, 0, 0.34);
     --wx-accent-muted: #e4edff;
     --wx-nav: #f7f9fd;
+    --wx-rail: var(--wx-nav);
     --wx-bubble-in: #fff;
     --wx-bubble-out: #d5e4ff;
     --wx-bubble-out-text: #162d58;
@@ -46,6 +48,7 @@ html[data-im-theme='dark'] {
     --wx-brand-deep: #a6c3ff;
     --wx-on-brand: #13254a;
     --wx-danger: #ff7679;
+    --wx-badge: #f43530;
     --wx-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.18);
     --wx-pressed: #2a3851;
     --wx-input: #223047;
@@ -53,9 +56,50 @@ html[data-im-theme='dark'] {
     --wx-overlay: rgba(0, 0, 0, 0.62);
     --wx-accent-muted: #233858;
     --wx-nav: #151e2d;
+    --wx-rail: var(--wx-nav);
     --wx-bubble-in: #1f2a3d;
     --wx-bubble-out: #254a86;
     --wx-bubble-out-text: #edf4ff;
     --wx-chat-bg: #171819;
     --wx-dim-button: #2a3b57;
 }
+
+/* #ifdef H5 */
+@media (min-width: 860px) {
+    :root,
+    page,
+    .im-theme-light {
+        --wx-bg: #fafafa;
+        --wx-card: #fafafa;
+        --wx-card-muted: #e8e8ea;
+        --wx-nav: #eeeef0;
+        --wx-rail: #e0e0e0;
+        --wx-chat-bg: #fafafa;
+        --wx-line: #e5e5e7;
+        --wx-line-soft: #ededee;
+        --wx-text: #111;
+        --wx-text-2: #555;
+        --wx-text-3: #93939b;
+        --wx-brand: #15ac70;
+        --wx-brand-deep: #098c59;
+        --wx-on-brand: #fff;
+        --wx-pressed: #e2e2e5;
+        --wx-input: #eeeef0;
+        --wx-link: #576b95;
+        --wx-accent-muted: #dcebe4;
+        --wx-bubble-in: #eeeef0;
+        --wx-bubble-out: #9df29f;
+        --wx-bubble-out-text: #111;
+        --wx-dim-button: #ebebed;
+    }
+
+    .im-theme-dark,
+    html[data-im-theme='dark'] {
+        --wx-rail: #151e2d;
+        --wx-brand: #64d7a0;
+        --wx-brand-deep: #8ce6ba;
+        --wx-accent-muted: #243b34;
+        --wx-bubble-out: #285c43;
+    }
+}
+/* #endif */

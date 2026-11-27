@@ -1,5 +1,6 @@
 <template>
     <view class="page-shell safe-bottom" :class="appThemeClass">
+        <template v-if="!desktop">
         <!-- #ifdef H5 -->
         <DesktopRailProfile />
         <!-- #endif -->
@@ -41,6 +42,7 @@
 
             <button class="logout-btn" @click="logout">退出登录</button>
         </view>
+        </template>
     </view>
 </template>
 
@@ -50,8 +52,9 @@ import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 // #endif
 import signalr from '@/utils/signalr.js';
 import { authApi, userApi } from '@/utils/api.js';
-import { clearAuth, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
+import { clearAuth, getToken, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
+import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
     // #ifdef H5
@@ -60,6 +63,9 @@ export default {
     data() {
         return {
             statusBarHeight: 0,
+            desktop: false,
+            desktopRedirecting: false,
+            stopWebLayout: null,
             profile: {},
             avatarUploading: false
         };
@@ -67,12 +73,45 @@ export default {
     onLoad() {
         this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
         this.profile = getUserInfo() || {};
+        // #ifdef H5
+        this.stopWebLayout = subscribeWebLayout(({ desktop }) => {
+            this.desktop = desktop;
+            this.$nextTick(() => this.guardDesktopProfile());
+        });
+        // #endif
     },
     onShow() {
+        if (this.guardDesktopProfile()) return;
         this.$nextTick(syncAppearanceChrome);
         this.bootstrap();
     },
+    onUnload() {
+        this.stopWebLayout?.();
+        this.stopWebLayout = null;
+    },
     methods: {
+        guardDesktopProfile() {
+            // #ifdef H5
+            if (!getWebLayout().desktop) return false;
+            const browserRoute = (window.location.hash.startsWith('#/')
+                ? window.location.hash.slice(1)
+                : window.location.pathname).split('?')[0].replace(/^\/+|\/+$/g, '');
+            // Device emulation and cached tabs can temporarily disagree with __isActive.
+            // The actual browser route is authoritative for Web-only navigation guards.
+            if (browserRoute !== 'pages/profile/profile' && !browserRoute.endsWith('/pages/profile/profile')) return true;
+            if (this.desktopRedirecting) return true;
+            this.desktopRedirecting = true;
+            const complete = () => { this.desktopRedirecting = false; };
+            if (!getToken()) {
+                uni.reLaunch({ url: '/pages/login/login', complete });
+            } else {
+                uni.switchTab({ url: '/pages/index/index', complete });
+            }
+            return true;
+            // #endif
+            return false;
+        },
+
         async bootstrap() {
             try {
                 const current = await userApi.getCurrent();

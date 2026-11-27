@@ -1,4 +1,5 @@
 import { readonly, ref } from 'vue';
+import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
@@ -6,12 +7,22 @@ const palettes = {
     dark: { background: '#151e2d', text: '#9baec9', active: '#82aaff', border: 'white' }
 };
 const themeMode = ref('light');
+let stopAppearanceLayout;
 
 export const appearanceMode = readonly(themeMode);
 
 export function initializeAppearance() {
     themeMode.value = uni.getStorageSync(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    // #ifdef H5
+    stopAppearanceLayout?.();
+    stopAppearanceLayout = subscribeWebLayout(syncAppearanceChrome);
+    // #endif
     syncAppearanceChrome();
+}
+
+export function disposeAppearance() {
+    stopAppearanceLayout?.();
+    stopAppearanceLayout = undefined;
 }
 
 export function setAppearanceMode(mode) {
@@ -24,10 +35,23 @@ export function setAppearanceMode(mode) {
 }
 
 export function syncAppearanceChrome() {
-    const palette = palettes[themeMode.value];
+    let palette = palettes[themeMode.value];
 
     // #ifdef H5
     if (typeof document !== 'undefined') {
+        const desktop = getWebLayout().desktop;
+        if (desktop) {
+            palette = themeMode.value === 'dark'
+                ? { ...palette, background: '#151e2d', active: '#64d7a0' }
+                : { background: '#e0e0e0', text: '#777777', active: '#15ac70', border: 'black' };
+        }
+        ['chat', 'contacts', 'discover', 'profile'].forEach((name, index) => {
+            uni.setTabBarItem?.({
+                index,
+                selectedIconPath: `/static/tabbar/${name}-selected-${desktop ? 'green' : 'blue'}.svg`,
+                fail: () => {}
+            });
+        });
         document.documentElement.dataset.imTheme = themeMode.value;
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.background);
     }

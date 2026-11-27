@@ -31,6 +31,15 @@ public class MomentNotification : Entity<Guid>
         return Create(ownerUserId, actorUserId, momentId, commentId, 2);
     }
 
+    public static MomentNotification CreateReply(Guid ownerUserId, Guid actorUserId, Guid momentId, Guid commentId)
+    {
+        if (ownerUserId == actorUserId)
+        {
+            throw new InvalidOperationException("不为自己创建回复提醒");
+        }
+        return Create(ownerUserId, actorUserId, momentId, commentId, 3);
+    }
+
     public void MarkRead()
     {
         if (IsRead)

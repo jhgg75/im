@@ -20,9 +20,9 @@ public class MomentsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<List<MomentResponse>>>> GetTimeline([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<ApiResponse<List<MomentResponse>>>> GetTimeline([FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] Guid? userId = null, CancellationToken cancellationToken = default)
     {
-        var result = await _momentService.GetTimelineAsync(GetCurrentUserId(), page, pageSize, cancellationToken);
+        var result = await _momentService.GetTimelineAsync(GetCurrentUserId(), page, pageSize, userId, cancellationToken);
         return Ok(ApiResponse<List<MomentResponse>>.SuccessResult(result));
     }
 
@@ -48,9 +48,9 @@ public class MomentsController : ControllerBase
     }
 
     [HttpGet("notifications")]
-    public async Task<ActionResult<ApiResponse<List<MomentNotificationResponse>>>> GetNotifications(CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<List<MomentNotificationResponse>>>> GetNotifications([FromQuery] int page = 1, [FromQuery] int pageSize = 30, CancellationToken cancellationToken = default)
     {
-        var result = await _momentService.GetNotificationsAsync(GetCurrentUserId(), cancellationToken);
+        var result = await _momentService.GetNotificationsAsync(GetCurrentUserId(), page, pageSize, cancellationToken);
         return Ok(ApiResponse<List<MomentNotificationResponse>>.SuccessResult(result));
     }
 

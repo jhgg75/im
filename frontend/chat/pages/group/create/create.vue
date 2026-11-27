@@ -1,5 +1,9 @@
 <template>
     <view class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
+        <!-- #ifdef H5 -->
+        <CreateGroupDialog v-if="desktop" @close="goBack" @open-chat="openDesktopConversation" />
+        <!-- #endif -->
+        <template v-if="!desktop">
         <view class="top-bar">
             <button class="cancel-btn" @tap="goBack">取消</button>
             <text class="headline title">发起群聊</text>
@@ -57,17 +61,27 @@
                 {{ letter }}
             </button>
         </view>
+        </template>
     </view>
 </template>
 
 <script>
 import { contactApi, conversationApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
+// #ifdef H5
+import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
+import { subscribeWebLayout } from '@/utils/webLayout.js';
+// #endif
 
 export default {
+    // #ifdef H5
+    components: { CreateGroupDialog },
+    // #endif
     data() {
         return {
             statusBarHeight: 0,
+            desktop: false,
+            stopWebLayout: null,
             currentUserId: '',
             loading: false,
             creating: false,
@@ -138,10 +152,20 @@ export default {
     onLoad() {
         this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
         this.currentUserId = getUserInfo()?.id || getUserInfo()?.userId || '';
-        this.loadContacts();
+        // #ifdef H5
+        this.stopWebLayout = subscribeWebLayout(({ desktop }) => {
+            this.desktop = desktop;
+            if (!desktop && !this.contacts.length && !this.loading) this.loadContacts();
+        });
+        // #endif
+        if (!this.desktop) this.loadContacts();
+    },
+    onUnload() {
+        this.stopWebLayout?.();
     },
     methods: {
         async loadContacts() {
+            if (this.loading) return;
             this.loading = true;
             try {
                 this.contacts = await contactApi.getMine();
@@ -236,7 +260,11 @@ export default {
             return (name || '?').slice(0, 1).toUpperCase();
         },
         goBack() {
-            uni.navigateBack();
+            uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/index/index' }) });
+        },
+        openDesktopConversation(conversation) {
+            uni.setStorageSync('desktopOpenConversation', conversation);
+            uni.switchTab({ url: '/pages/index/index' });
         }
     }
 };

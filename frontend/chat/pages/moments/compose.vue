@@ -14,6 +14,7 @@
             <view class="editor-card">
                 <textarea
                     v-model.trim="draft"
+                    :disabled="publishing"
                     class="moment-input"
                     maxlength="500"
                     auto-height
@@ -26,9 +27,9 @@
                 <view class="image-grid">
                     <view v-for="(image, index) in selectedImages" :key="`${image}-${index}`" class="image-cell">
                         <image class="preview-image" :src="image" mode="aspectFill" />
-                        <button class="remove-image" :aria-label="`移除第 ${index + 1} 张图片`" @click="removeImage(index)">×</button>
+                        <button class="remove-image" :disabled="publishing" :aria-label="`移除第 ${index + 1} 张图片`" @click="removeImage(index)">×</button>
                     </view>
-                    <button v-if="selectedImages.length < 9" class="add-cell" aria-label="添加图片" @click="chooseImages('album')">
+                    <button v-if="selectedImages.length < 9" class="add-cell" :disabled="publishing" aria-label="添加图片" @click="chooseImages('album')">
                         <text class="plus-mark" aria-hidden="true">＋</text>
                         <text class="add-label">添加图片</text>
                     </button>
@@ -39,7 +40,7 @@
 </template>
 
 <script>
-import { messageApi, momentApi } from '@/utils/api.js';
+import { momentApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 
 export default {
@@ -65,6 +66,7 @@ export default {
     },
     methods: {
         chooseImages(source = 'album') {
+            if (this.publishing) return;
             uni.chooseImage({
                 count: Math.max(1, 9 - this.selectedImages.length),
                 sizeType: ['compressed'],
@@ -77,6 +79,7 @@ export default {
         },
 
         removeImage(index) {
+            if (this.publishing) return;
             this.selectedImages.splice(index, 1);
         },
 
@@ -93,13 +96,8 @@ export default {
             try {
                 const images = [];
                 for (const filePath of this.selectedImages) {
-                    try {
-                        const uploaded = await messageApi.uploadMedia(filePath);
-                        images.push(uploaded?.fileUrl || filePath);
-                    } catch (error) {
-                        console.error('朋友圈图片上传失败，使用本地预览路径', error);
-                        images.push(filePath);
-                    }
+                    const uploaded = await momentApi.uploadImage(filePath);
+                    images.push(uploaded.reference);
                 }
 
                 await momentApi.create({
@@ -121,6 +119,7 @@ export default {
         },
 
         goBack() {
+            if (this.publishing) return;
             uni.navigateBack();
         }
     }

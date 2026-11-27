@@ -3,6 +3,7 @@ using Volo.Abp.Uow;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Entities;
+using IMApp.Domain.Exceptions;
 using IMApp.Domain.Repositories;
 using IMApp.Domain.ValueObjects;
 
@@ -14,17 +15,62 @@ public class UserAppService : ApplicationService, IUserService
     private readonly IUserConversationSummaryRepository _summaryRepository;
     private readonly IFriendRequestRepository _friendRequestRepository;
     private readonly IContactRepository _contactRepository;
+    private readonly IConversationRepository _conversationRepository;
 
     public UserAppService(
         IUserRepository userRepository,
         IUserConversationSummaryRepository summaryRepository,
         IFriendRequestRepository friendRequestRepository,
-        IContactRepository contactRepository)
+        IContactRepository contactRepository,
+        IConversationRepository conversationRepository)
     {
         _userRepository = userRepository;
         _summaryRepository = summaryRepository;
         _friendRequestRepository = friendRequestRepository;
         _contactRepository = contactRepository;
+        _conversationRepository = conversationRepository;
+    }
+
+    public virtual async Task<UserProfileCardResponse> GetProfileCardAsync(Guid currentUserId, Guid targetUserId, CancellationToken cancellationToken = default)
+    {
+        var isSelf = currentUserId == targetUserId;
+        Contact? contact = null;
+        var isFriend = false;
+        var commonGroupCount = 0;
+
+        if (!isSelf)
+        {
+            contact = await _contactRepository.GetByUserAndContactIdAsync(currentUserId, targetUserId, cancellationToken);
+            var reverseContact = await _contactRepository.GetByUserAndContactIdAsync(targetUserId, currentUserId, cancellationToken);
+            if (contact?.IsBlocked == true || reverseContact?.IsBlocked == true)
+            {
+                throw new ForbiddenException("无法查看该用户的资料");
+            }
+
+            isFriend = contact != null && reverseContact != null;
+            commonGroupCount = await _conversationRepository.CountCommonGroupsAsync(currentUserId, targetUserId, cancellationToken);
+            if (!isFriend && commonGroupCount == 0)
+            {
+                throw new ForbiddenException("只能查看好友或共同群成员的资料");
+            }
+        }
+
+        var user = await _userRepository.GetByIdAsync(targetUserId, cancellationToken)
+            ?? throw new InvalidOperationException("用户不存在");
+        return new UserProfileCardResponse
+        {
+            Id = user.Id,
+            Username = user.Username,
+            Nickname = user.Nickname,
+            Avatar = user.Avatar,
+            IsSelf = isSelf,
+            IsFriend = isFriend,
+            ContactId = isFriend ? contact?.Id : null,
+            Alias = isFriend ? contact?.Alias : null,
+            ExtraInfo = isFriend ? contact?.ExtraInfo : null,
+            FriendSince = isFriend ? contact?.CreatedAt : null,
+            CommonGroupCount = commonGroupCount
+        };
     }
 
     public virtual async Task<UserResponse?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)

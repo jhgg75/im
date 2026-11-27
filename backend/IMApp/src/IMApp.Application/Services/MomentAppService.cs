@@ -6,6 +6,7 @@ using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Entities;
 using IMApp.Domain.Repositories;
+using IMApp.Domain.Exceptions;
 
 namespace IMApp.Application.Services;
 
@@ -14,18 +15,26 @@ public class MomentAppService : ApplicationService, IMomentService
     private readonly IMomentRepository _momentRepository;
     private readonly IContactRepository _contactRepository;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IMomentImageProtection _imageProtection;
 
     public MomentAppService(
         IMomentRepository momentRepository,
         IContactRepository contactRepository,
-        IRealtimeNotifier realtimeNotifier)
+        IRealtimeNotifier realtimeNotifier,
+        IMomentImageProtection imageProtection)
     {
         _momentRepository = momentRepository;
         _contactRepository = contactRepository;
         _realtimeNotifier = realtimeNotifier;
+        _imageProtection = imageProtection;
     }
 
-    public virtual async Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public virtual Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        return GetTimelineAsync(currentUserId, page, pageSize, null, cancellationToken);
+    }
+
+    public virtual async Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, Guid? userId, CancellationToken cancellationToken = default)
     {
         var contacts = await _contactRepository.GetByUserIdAsync(currentUserId, cancellationToken);
         var visibleUserIds = contacts
@@ -33,17 +42,13 @@ public class MomentAppService : ApplicationService, IMomentService
             .Select(x => x.ContactUserId)
             .ToList();
 
-        var moments = await _momentRepository.GetTimelineAsync(currentUserId, visibleUserIds, page, pageSize, cancellationToken);
+        var moments = await _momentRepository.GetTimelineAsync(currentUserId, visibleUserIds, page, pageSize, userId, cancellationToken);
         return moments.Select(x => MapMoment(x, currentUserId)).ToList();
     }
 
     public virtual async Task<MomentResponse> CreateAsync(Guid currentUserId, CreateMomentRequest request, CancellationToken cancellationToken = default)
     {
-        var images = request.Images
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(x => x.Trim())
-            .Take(9)
-            .ToList();
+        var images = await _imageProtection.ValidateForCreateAsync(currentUserId, request.Images, cancellationToken);
 
         var moment = Moment.Create(currentUserId, request.Content, images.Count > 0 ? JsonSerializer.Serialize(images) : null);
         await _momentRepository.AddAsync(moment, cancellationToken);
@@ -57,6 +62,7 @@ public class MomentAppService : ApplicationService, IMomentService
 
     public virtual async Task<MomentResponse> ToggleLikeAsync(Guid currentUserId, Guid momentId, CancellationToken cancellationToken = default)
     {
+        await EnsureVisibleAsync(currentUserId, momentId, cancellationToken);
         var moment = await _momentRepository.GetDetailAsync(momentId, cancellationToken)
             ?? throw new InvalidOperationException("朋友圈动态不存在");
 
@@ -90,22 +96,42 @@ public class MomentAppService : ApplicationService, IMomentService
 
     public virtual async Task<MomentCommentResponse> CommentAsync(Guid currentUserId, Guid momentId, CreateMomentCommentRequest request, CancellationToken cancellationToken = default)
     {
+        await EnsureVisibleAsync(currentUserId, momentId, cancellationToken);
         var moment = await _momentRepository.GetDetailAsync(momentId, cancellationToken)
             ?? throw new InvalidOperationException("朋友圈动态不存在");
 
-        var comment = MomentComment.Create(momentId, currentUserId, request.Content);
+        MomentComment? replyToComment = null;
+        if (request.ReplyToCommentId is { } replyToCommentId)
+        {
+            replyToComment = moment.Comments.FirstOrDefault(comment => comment.Id == replyToCommentId)
+                ?? throw new ValidationException("要回复的评论不存在或不属于当前动态");
+        }
+        var comment = MomentComment.Create(momentId, currentUserId, request.Content, replyToComment);
         await _momentRepository.AddCommentAsync(comment, cancellationToken);
 
+        var recipients = new Dictionary<Guid, bool>();
+        if (replyToComment is not null && replyToComment.UserId != currentUserId &&
+            await _momentRepository.GetImageSourceAsync(replyToComment.UserId, momentId, DateTime.UtcNow, cancellationToken) is not null)
+        {
+            recipients.Add(replyToComment.UserId, true);
+        }
         if (moment.UserId != currentUserId)
         {
-            await _momentRepository.AddNotificationAsync(MomentNotification.CreateComment(moment.UserId, currentUserId, momentId, comment.Id), cancellationToken);
+            recipients.TryAdd(moment.UserId, false);
+        }
+        foreach (var recipient in recipients)
+        {
+            var notification = recipient.Value
+                ? MomentNotification.CreateReply(recipient.Key, currentUserId, momentId, comment.Id)
+                : MomentNotification.CreateComment(recipient.Key, currentUserId, momentId, comment.Id);
+            await _momentRepository.AddNotificationAsync(notification, cancellationToken);
         }
 
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
 
-        if (moment.UserId != currentUserId)
+        foreach (var recipientId in recipients.Keys)
         {
-            await NotifyMomentOwnerAsync(moment.UserId, cancellationToken);
+            await NotifyMomentOwnerAsync(recipientId, cancellationToken);
         }
 
         var updated = await _momentRepository.GetDetailAsync(momentId, cancellationToken)
@@ -115,8 +141,13 @@ public class MomentAppService : ApplicationService, IMomentService
 
     public virtual async Task<List<MomentNotificationResponse>> GetNotificationsAsync(Guid currentUserId, CancellationToken cancellationToken = default)
     {
-        var notifications = await _momentRepository.GetNotificationsAsync(currentUserId, 30, cancellationToken);
-        return notifications.Select(MapNotification).ToList();
+        return await GetNotificationsAsync(currentUserId, 1, 30, cancellationToken);
+    }
+
+    public virtual async Task<List<MomentNotificationResponse>> GetNotificationsAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var notifications = await _momentRepository.GetNotificationPageAsync(currentUserId, page, pageSize, cancellationToken);
+        return notifications.Select(notification => MapNotification(notification, currentUserId)).ToList();
     }
 
     public virtual async Task<MomentStatsResponse> GetStatsAsync(Guid currentUserId, CancellationToken cancellationToken = default)
@@ -144,7 +175,15 @@ public class MomentAppService : ApplicationService, IMomentService
         }, cancellationToken);
     }
 
-    private static MomentResponse MapMoment(Moment moment, Guid currentUserId)
+    private async Task EnsureVisibleAsync(Guid currentUserId, Guid momentId, CancellationToken cancellationToken)
+    {
+        if (await _momentRepository.GetImageSourceAsync(currentUserId, momentId, DateTime.UtcNow, cancellationToken) is null)
+        {
+            throw new ForbiddenException("该朋友圈动态不可访问");
+        }
+    }
+
+    private MomentResponse MapMoment(Moment moment, Guid currentUserId)
     {
         return new MomentResponse
         {
@@ -154,7 +193,7 @@ public class MomentAppService : ApplicationService, IMomentService
             Nickname = moment.User.Nickname,
             Avatar = moment.User.Avatar,
             Content = moment.Content,
-            Images = ParseImages(moment.ImagesJson),
+            Images = _imageProtection.CreateImageUrls(currentUserId, moment.Id, moment.UserId, ParseImages(moment.ImagesJson)),
             LikeCount = moment.Likes.Count,
             CommentCount = moment.Comments.Count,
             IsLikedByMe = moment.Likes.Any(x => x.UserId == currentUserId),
@@ -177,6 +216,10 @@ public class MomentAppService : ApplicationService, IMomentService
                     Nickname = x.User.Nickname,
                     Avatar = x.User.Avatar,
                     Content = x.Content,
+                    ReplyToCommentId = x.ReplyToCommentId,
+                    ReplyToUserId = x.ReplyToComment?.UserId,
+                    ReplyToUsername = x.ReplyToComment?.User.Username,
+                    ReplyToNickname = x.ReplyToComment?.User.Nickname,
                     CreatedAt = x.CreatedAt
                 })
                 .ToList(),
@@ -184,7 +227,7 @@ public class MomentAppService : ApplicationService, IMomentService
         };
     }
 
-    private static MomentNotificationResponse MapNotification(MomentNotification notification)
+    private MomentNotificationResponse MapNotification(MomentNotification notification, Guid currentUserId)
     {
         return new MomentNotificationResponse
         {
@@ -195,9 +238,18 @@ public class MomentAppService : ApplicationService, IMomentService
             ActorAvatar = notification.ActorUser.Avatar,
             MomentId = notification.MomentId,
             Type = notification.Type,
-            TypeText = notification.Type == 1 ? "赞了你" : "评论了你",
+            TypeText = notification.Type switch { 1 => "赞了你", 3 => "回复了你", _ => "评论了你" },
             MomentPreview = BuildPreview(notification.Moment.Content),
             CommentContent = notification.Comment?.Content,
+            CommentId = notification.CommentId,
+            ReplyToCommentId = notification.Comment?.ReplyToCommentId,
+            ReplyToUserId = notification.Comment?.ReplyToComment?.UserId,
+            ReplyToUsername = notification.Comment?.ReplyToComment?.User.Username,
+            ReplyToNickname = notification.Comment?.ReplyToComment?.User.Nickname,
+            ReplyToContent = notification.Comment?.ReplyToComment is { } replyToComment
+                ? BuildCommentPreview(replyToComment.Content) : null,
+            MomentThumbnail = _imageProtection.CreateImageUrls(currentUserId, notification.MomentId,
+                notification.Moment.UserId, ParseImages(notification.Moment.ImagesJson)).FirstOrDefault(),
             IsRead = notification.IsRead,
             CreatedAt = notification.CreatedAt
         };
@@ -214,7 +266,7 @@ public class MomentAppService : ApplicationService, IMomentService
         {
             return JsonSerializer.Deserialize<List<string>>(imagesJson) ?? new List<string>();
         }
-        catch
+        catch (JsonException)
         {
             return new List<string>();
         }
@@ -224,5 +276,10 @@ public class MomentAppService : ApplicationService, IMomentService
     {
         var value = string.IsNullOrWhiteSpace(content) ? "图片动态" : content.Trim();
         return value.Length <= 40 ? value : $"{value[..40]}...";
+    }
+
+    private static string BuildCommentPreview(string content)
+    {
+        return content.Length <= 80 ? content : content[..80] + "...";
     }
 }

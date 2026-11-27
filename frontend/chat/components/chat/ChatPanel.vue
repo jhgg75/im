@@ -1,14 +1,14 @@
 <template>
-    <view class="chat-shell" :class="[appThemeClass, { embedded }]">
+    <view class="chat-shell" :class="[appThemeClass, { embedded, 'desktop-chat': isDesktopLayout, 'details-open': showMoreSheet && isDesktopLayout }]">
         <view class="chat-top" :style="{ paddingTop: (embedded ? 0 : statusBarHeight) + 'px' }">
             <button v-if="!embedded" class="nav-btn back-btn" aria-label="返回会话" @tap="goBack">
                 <UiIcon name="chevron-left" />
             </button>
             <view class="chat-top-center">
-                <text class="headline chat-title ellipsis">{{ chatTitle }}</text>
-                <text v-if="Number(conversation.type) === 2" class="chat-sub">{{ `${conversation.memberCount || 0} 位成员` }}</text>
+                <text class="headline chat-title ellipsis">{{ chatTitle }}<text v-if="isDesktopLayout && isGroupConversation"> ({{ conversation.memberCount || 0 }})</text></text>
+                <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ `${conversation.memberCount || 0} 位成员` }}</text>
             </view>
-            <button class="nav-btn more-btn" aria-label="聊天详情" @click="openMoreSheet">
+            <button class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
                 <UiIcon name="more" />
             </button>
         </view>
@@ -58,7 +58,7 @@
                         <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ formatDateTime(item.createdAt) }}</text>
                         <view :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id }">
                             <view v-if="item.senderId !== currentUserId" class="avatar"
-                                @tap="openMessageSenderDetail(item)"
+                                @tap="openMessageSenderDetail(item, $event)"
                                 @contextmenu="handleMessageContextMenu($event, item, 'avatar')"
                                 @longpress="handleMessageLongPress(item, 'avatar')"
                                 @touchend="finishMessageLongPress($event, item, 'avatar')"
@@ -69,7 +69,7 @@
                             </view>
 
                             <view class="message-main" :class="{ mine: item.senderId === currentUserId }">
-                                <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2" class="sender">{{ item.senderName || '未知用户' }}</text>
+                                <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2 && (!isDesktopLayout || showGroupNicknames)" class="sender">{{ item.senderName || '未知用户' }}</text>
                                 <view
                                     class="bubble"
                                     :class="{ mine: item.senderId === currentUserId, recalled: !!item.recalledAt, media: isMediaMessage(item),
@@ -130,7 +130,7 @@
                                 </button>
                             </view>
 
-                            <view v-if="item.senderId === currentUserId" class="avatar mine-avatar" @tap="openMessageSenderDetail(item)">
+                            <view v-if="item.senderId === currentUserId" class="avatar mine-avatar" @tap="openMessageSenderDetail(item, $event)">
                                 <image v-if="item.senderAvatar" class="message-avatar-image" :src="item.senderAvatar" mode="aspectFill" />
                                 <text v-else>{{ getAvatarText(item.senderName) }}</text>
                             </view>
@@ -141,7 +141,7 @@
                         <text class="empty-text">发一条消息，开始今天的对话吧</text>
                     </view>
 
-                    <view class="bottom-spacer" :style="{ height: embedded ? '16px' : `${composerHeight + 14}px` }"></view>
+                    <view class="bottom-spacer" :style="{ height: isDesktopLayout ? '16px' : `${composerHeight + 14}px` }"></view>
                     <view :id="bottomAnchorId"></view>
                 </view>
             </view>
@@ -154,11 +154,17 @@
 
         <ContextMenu v-if="messageMenu" :menu="messageMenu" :label="messageMenu.kind === 'avatar' ? '群成员操作' : '消息操作'"
             @close="closeMessageMenu" @select="selectMessageAction" />
+        <!-- #ifdef H5 -->
+        <UserProfilePopover v-if="profilePopover && isDesktopLayout" :user-id="profilePopover.userId" :user="profilePopover.user" :anchor="profilePopover.anchor" :group-id="profilePopover.groupId" @close="profilePopover = null" @open-chat="handleProfileOpenChat" @open-moments="handleProfileOpenMoments" />
+        <!-- #endif -->
 
         <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" @click="jumpToLatest">
             <text class="new-message-arrow">↓</text>
             <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}</text>
         </view>
+        <button v-if="isDesktopLayout && aboveUnreadCount > 0" class="unread-above-pill" :class="{ 'with-details': showMoreSheet }" :disabled="unreadLocating || historyLoading" @tap="jumpToFirstUnread">
+            <text class="unread-above-arrow">↑</text><text class="unread-above-count">{{ aboveUnreadCount > 99 ? '99+' : aboveUnreadCount }}</text><text>{{ unreadLocating ? '定位中...' : '条新消息' }}</text>
+        </button>
 
         <view v-if="mentionResultVisible" class="mention-result-overlay" @tap="closeMentionResults">
             <view class="mention-result-sheet" @tap.stop>
@@ -185,7 +191,10 @@
             </view>
         </view>
 
-        <view v-if="showMoreSheet" class="detail-overlay" :class="{ 'group-detail-overlay': isGroupConversation }" @tap="closeMoreSheet">
+        <!-- #ifdef H5 -->
+        <transition name="chat-details" @after-enter="settleDetailLayout" @after-leave="settleDetailLayout">
+        <!-- #endif -->
+        <view v-if="showMoreSheet" class="detail-overlay" :class="{ 'group-detail-overlay': isGroupConversation, 'desktop-detail-overlay': isDesktopLayout }" @tap="closeMoreSheet">
             <view class="detail-sheet" role="dialog" :aria-label="isGroupConversation ? '群聊详情' : '聊天详情'" @tap.stop>
                 <view class="detail-sheet-head">
                     <text class="headline detail-title">{{ isGroupConversation ? '群聊详情' : '聊天详情' }}</text>
@@ -196,7 +205,11 @@
 
                 <scroll-view v-if="isGroupConversation" class="group-sheet-body" scroll-y>
                     <view class="member-panel wx-card">
-                        <view class="member-panel-head">
+                        <view v-if="isDesktopLayout" class="detail-member-search">
+                            <UiIcon name="search" />
+                            <input v-model.trim="detailMemberKeyword" placeholder="搜索群成员" aria-label="搜索群成员" />
+                        </view>
+                        <view v-else class="member-panel-head">
                             <text class="section-label">群成员（{{ conversation.memberCount || 0 }}）</text>
                             <button class="detail-text-action" @tap="openAddMemberSheet">添加成员</button>
                         </view>
@@ -204,8 +217,10 @@
                             <view
                                 v-for="member in visibleDetailMembers"
                                 :key="member.id"
+                                :id="`detail-member-${member.userId}`"
                                 class="member-tile"
-                                @tap="openMemberAction(member)"
+                                @tap="openMemberAction(member, $event)"
+                                @contextmenu.prevent="openDesktopMemberMenu(member)"
                             >
                                 <view class="member-avatar">
                                     <image v-if="member.avatar" class="member-avatar-image" :src="member.avatar" mode="aspectFill" />
@@ -215,10 +230,15 @@
                                 <text v-if="member.userId === conversation.creatorId" class="member-role">群主</text>
                                 <text v-else-if="member.isSpeechRestricted" class="member-role member-restricted">已禁言</text>
                             </view>
+                            <button class="member-tile add-member-tile" aria-label="添加群成员" @tap="openAddMemberSheet">
+                                <view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view>
+                                <text class="member-name">添加</text>
+                            </button>
                         </view>
-                        <view v-if="hasMoreDetailMembers" class="more-members-row" @tap="expandDetailMembers">
-                            <text>更多群成员⌄</text>
-                        </view>
+                        <text v-if="!visibleDetailMembers.length" class="detail-members-empty">没有匹配的群成员</text>
+                        <button v-if="hasMoreDetailMembers || detailMemberExpanded" class="more-members-row" @tap="expandDetailMembers">
+                            <text>{{ detailMemberExpanded ? '收起' : '查看更多' }}⌄</text>
+                        </button>
                     </view>
 
                     <view class="detail-list wx-card">
@@ -232,6 +252,8 @@
                             <text class="detail-line-value ellipsis">{{ conversation.announcement || '未设置' }}</text>
                             <text class="detail-chevron">›</text>
                         </view>
+                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">备注</text><text class="detail-line-value">未设置</text></view>
+                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">我在本群的昵称</text><text class="detail-line-value">{{ currentGroupMember.nicknameInGroup || currentGroupMember.nickname || currentGroupMember.username || '-' }}</text></view>
                         <view v-if="isGroupOwner || conversation.isGroupMuted" class="detail-line">
                             <text class="detail-line-label">全群禁言</text>
                             <button
@@ -249,6 +271,19 @@
                             <text class="detail-line-label">查找聊天内容</text>
                             <text class="detail-chevron">›</text>
                         </view>
+                        <view class="detail-line preference-line">
+                            <text class="detail-line-label">消息免打扰</text>
+                            <button class="speech-switch" role="switch" aria-label="消息免打扰" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button>
+                        </view>
+                        <view v-if="isDesktopLayout" class="detail-line preference-line">
+                            <text class="detail-line-label">显示群成员昵称<text class="detail-local-label">本机</text></text>
+                            <button class="speech-switch" role="switch" aria-label="显示群成员昵称（仅本机）" :aria-checked="showGroupNicknames" @tap="toggleGroupNicknameDisplay"><view class="speech-switch-thumb"></view></button>
+                        </view>
+                        <view class="detail-line preference-line">
+                            <text class="detail-line-label">置顶聊天</text>
+                            <button class="speech-switch" role="switch" aria-label="置顶聊天" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button>
+                        </view>
+                        <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
                     </view>
 
                     <button class="detail-danger-btn" @click="handleGroupPrimaryAction">
@@ -257,8 +292,8 @@
                 </scroll-view>
 
                 <view v-else class="private-sheet-body">
-                    <view class="private-profile wx-card" @tap="openMemberDetail(privateChatUser)">
-                        <view class="private-avatar">
+                    <view class="private-profile wx-card">
+                        <view class="private-person" @tap="openMemberDetail(privateChatUser)"><view class="private-avatar">
                             <image v-if="privateChatUser.avatar" class="private-avatar-image" :src="privateChatUser.avatar" mode="aspectFill" />
                             <text v-else>{{ getAvatarText(privateDisplayName) }}</text>
                         </view>
@@ -266,16 +301,25 @@
                             <text class="headline private-name">{{ privateDisplayName }}</text>
                             <text class="private-sub">@{{ privateChatUser.username || '-' }}</text>
                         </view>
+                        </view>
+                        <button v-if="isDesktopLayout" class="member-tile private-add-member" aria-label="邀请好友发起群聊" @tap="openAddMemberSheet"><view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view><text class="member-name">添加</text></button>
                     </view>
 
-                    <view class="wx-card private-form-card">
+                    <view class="detail-list wx-card private-preferences">
+                        <view class="detail-line search-detail-line" @tap="openChatSearch"><text class="detail-line-label">查找聊天内容</text><text class="detail-chevron">›</text></view>
+                        <view class="detail-line preference-line"><text class="detail-line-label">消息免打扰</text><button class="speech-switch" role="switch" aria-label="消息免打扰" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button></view>
+                        <view class="detail-line preference-line"><text class="detail-line-label">置顶聊天</text><button class="speech-switch" role="switch" aria-label="置顶聊天" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button></view>
+                        <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
+                    </view>
+
+                    <view v-if="!isSelfConversation" class="wx-card private-form-card">
                         <view class="field-line">
                             <text class="field-label">好友备注</text>
                             <input v-model.trim="privateAlias" class="field-input" maxlength="24" placeholder="设置备注名称" />
                         </view>
                     </view>
 
-                    <button class="detail-primary-btn" :disabled="!currentContact" @click="savePrivateAlias">
+                    <button v-if="!isSelfConversation" class="detail-primary-btn" :disabled="!currentContact" @click="savePrivateAlias">
                         {{ currentContact ? '保存备注' : '当前不是好友' }}
                     </button>
 
@@ -285,6 +329,9 @@
                 </view>
             </view>
         </view>
+        <!-- #ifdef H5 -->
+        </transition>
+        <!-- #endif -->
 
         <view v-if="speechRestriction" class="composer composer-restricted" :style="composerStyle">
             <text role="status">{{ speechRestriction }}</text>
@@ -328,8 +375,9 @@
                 <!-- #endif -->
             </view>
 
-            <view v-if="showEmojiPanel" class="emoji-panel">
-                <view v-if="favoriteImages.length" class="favorite-strip">
+            <view v-if="showEmojiPanel" class="emoji-panel" :style="isDesktopLayout ? emojiPopoverStyle : {}">
+                <scroll-view class="emoji-panel-scroll" scroll-y>
+                <view v-if="emojiTab === 'favorites'" class="favorite-strip">
                     <view
                         v-for="item in favoriteImages"
                         :key="item.reference"
@@ -339,7 +387,12 @@
                     >
                         <image v-if="item.content" class="favorite-image" :src="item.content" mode="aspectFill" />
                     </view>
+                    <text v-if="!favoriteImages.length" class="emoji-empty">还没有收藏表情，可在图片消息上选择“添加到表情”</text>
                 </view>
+                <template v-else>
+                <text v-if="recentEmojis.length" class="emoji-section-label">最近使用</text>
+                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)">{{ emoji }}</button></view>
+                <text class="emoji-section-label">所有表情</text>
                 <view class="emoji-grid">
                     <view
                         v-for="emoji in emojiList"
@@ -349,6 +402,12 @@
                     >
                         <text>{{ emoji }}</text>
                     </view>
+                </view>
+                </template>
+                </scroll-view>
+                <view class="emoji-panel-tabs">
+                    <button :class="{ active: emojiTab === 'emoji' }" aria-label="所有表情" @tap="emojiTab = 'emoji'"><UiIcon name="smile" /></button>
+                    <button :class="{ active: emojiTab === 'favorites' }" aria-label="收藏表情" @tap="showFavoriteEmojiTab"><UiIcon name="heart" /></button>
                 </view>
             </view>
 
@@ -393,6 +452,7 @@
                         <button class="tool-btn emoji-btn" aria-label="表情" :aria-pressed="showEmojiPanel" @tap="toggleEmojiPanel">
                             <UiIcon name="smile" />
                         </button>
+                        <button class="tool-btn favorites-btn" aria-label="收藏" :disabled="sending" @tap="openFavoritesModal"><UiIcon name="favorites" /></button>
                         <button class="tool-btn attach-btn" aria-label="添加附件" :disabled="sending" @tap="openAttachmentSheet">
                             <UiIcon name="paperclip" />
                         </button>
@@ -429,10 +489,34 @@
             </view>
         </view>
 
+        <view v-if="showFavoritesModal" class="favorites-overlay" @tap="closeFavoritesModal">
+            <view class="favorites-dialog" role="dialog" aria-label="发送收藏" @tap.stop>
+                <view class="favorites-sidebar">
+                    <view class="favorites-search"><UiIcon name="search" /><input v-model.trim="favoriteKeyword" placeholder="搜索收藏" aria-label="搜索收藏" /></view>
+                    <button v-for="category in favoriteCategories" :key="category.id" class="favorite-category" :class="{ selected: favoriteFilter === category.id }" @tap="favoriteFilter = category.id"><UiIcon :name="category.icon" /><text>{{ category.label }}</text></button>
+                </view>
+                <view class="favorites-main">
+                    <view class="favorites-heading"><text>发送收藏给“{{ chatTitle }}”</text><button aria-label="关闭收藏" @tap="closeFavoritesModal"><UiIcon name="close" /></button></view>
+                    <scroll-view class="favorites-list" scroll-y>
+                        <text v-if="favoritesLoading" class="favorites-empty">正在读取收藏...</text>
+                        <text v-else-if="!filteredFavorites.length" class="favorites-empty">{{ favoriteKeyword ? '没有匹配的收藏' : '暂无收藏，在消息上右键选择“收藏”即可添加' }}</text>
+                        <button v-for="item in filteredFavorites" :key="item.id" class="favorite-row" :aria-pressed="selectedFavoriteId === item.id" :disabled="!item.available" @tap="selectedFavoriteId = item.id">
+                            <view class="favorite-radio" :class="{ selected: selectedFavoriteId === item.id }"></view>
+                            <view class="favorite-card">
+                                <view class="favorite-card-content"><image v-if="item.type === 2 && item.content" class="favorite-preview-image" :src="item.content" mode="aspectFit" /><text v-else class="favorite-preview-text">{{ item.available ? (item.type === 5 ? '[视频]' : item.content) : '原消息已撤回或无法访问' }}</text></view>
+                                <view class="favorite-card-meta"><text>{{ item.sourceName || (item.type === 2 ? '收藏的图片' : '聊天记录') }}</text><text>{{ formatDateTime(item.savedAt) }}</text></view>
+                            </view>
+                        </button>
+                    </scroll-view>
+                    <view class="favorites-footer"><button class="favorite-send" :disabled="sending || !selectedFavorite" @tap="sendSelectedFavorite">{{ sending ? '发送中...' : '发送' }}</button><button class="favorite-cancel" :disabled="sending" @tap="closeFavoritesModal">取消</button></view>
+                </view>
+            </view>
+        </view>
+
         <view v-if="showAddMemberSheet" class="add-member-overlay" @tap="closeAddMemberSheet">
             <view class="add-member-sheet" @tap.stop>
                 <view class="detail-sheet-head">
-                    <text class="headline detail-title">添加群成员</text>
+                    <text class="headline detail-title">{{ isGroupConversation ? '添加群成员' : '邀请好友发起群聊' }}</text>
                     <text class="detail-close" @tap="closeAddMemberSheet">关闭</text>
                 </view>
                 <view class="add-member-search">
@@ -463,7 +547,7 @@
                     </view>
                     <view v-if="!addMemberCandidates.length" class="history-tip">没有可添加的好友</view>
                 </scroll-view>
-                <button class="detail-primary-btn" :disabled="!selectedAddMemberIds.length || addingMembers" @tap="submitAddMembers">
+                <button class="detail-primary-btn" :disabled="selectedAddMemberIds.length < addMemberMinimum || addingMembers" @tap="submitAddMembers">
                     {{ addingMembers ? '添加中...' : `完成（${selectedAddMemberIds.length}）` }}
                 </button>
             </view>
@@ -474,6 +558,10 @@
 <script>
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
+// #ifdef H5
+import UserProfilePopover from '@/components/UserProfilePopover.vue';
+// #endif
+import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
@@ -481,14 +569,20 @@ import { getTimeValue, parseAppDate } from '@/utils/time.js';
 import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
 
 export default {
-    components: { ContextMenu, UiIcon },
+    components: {
+        ContextMenu,
+        UiIcon,
+        // #ifdef H5
+        UserProfilePopover
+        // #endif
+    },
     props: {
         conversationId: { type: String, required: true },
         routeTitle: { type: String, default: '' },
         embedded: { type: Boolean, default: false },
         active: { type: Boolean, default: true }
     },
-    emits: ['close'],
+    emits: ['close', 'open-chat'],
     data() {
         return {
             statusBarHeight: 0,
@@ -515,6 +609,16 @@ export default {
             keyboardHeight: 0,
             isNearBottom: true,
             newMessageCount: 0,
+            aboveUnreadCount: 0,
+            initialUnreadPending: false,
+            unreadBoundaryLoading: true,
+            unreadBoundaryReady: false,
+            initialLastReadSequence: 0,
+            initialLastMessageSequence: 0,
+            unreadHistoryStartSequence: null,
+            unreadHistoryHasMore: true,
+            unreadLocating: false,
+            initialUnreadConsuming: false,
             layoutTimer: null,
             markReadTimer: null,
             followScrollTimer: null,
@@ -543,15 +647,44 @@ export default {
             selectedMentions: [],
             mentionResultVisible: false,
             mentionResultLoading: false,
+            messageSearchRequest: 0,
             mentionResultTitle: '',
             mentionResults: [],
             showEmojiPanel: false,
+            desktop: false,
+            windowResizeHandler: null,
+            popoverPointerHandler: null,
+            popoverKeyHandler: null,
+            profilePopover: null,
+            showGroupNicknames: true,
+            emojiTab: 'emoji',
+            emojiPopoverStyle: {},
+            recentEmojis: [],
             favoriteImages: [],
+            favoriteMessages: [],
+            showFavoritesModal: false,
+            favoritesLoading: false,
+            favoritesRequest: 0,
+            favoriteKeyword: '',
+            favoriteFilter: 'all',
+            selectedFavoriteId: '',
+            favoriteCategories: [
+                { id: 'all', label: '全部收藏', icon: 'favorites' },
+                { id: 'recent', label: '最近使用', icon: 'clock' },
+                { id: 'media', label: '图片与视频', icon: 'image' },
+                { id: 'text', label: '文字', icon: 'quote' }
+            ],
+            conversationPreferences: { isMuted: false, isPinned: false },
+            preferencesLoading: false,
+            preferencePending: false,
+            preferencesError: '',
+            preferencesRequest: 0,
             showAddMemberSheet: false,
             addMemberKeyword: '',
             selectedAddMemberIds: [],
             addingMembers: false,
             detailMemberExpanded: false,
+            detailMemberKeyword: '',
             isRecording: false,
             recordingSeconds: 0,
             recordTimer: null,
@@ -563,11 +696,44 @@ export default {
             emojiList: [
                 '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎',
                 '😢', '😭', '😡', '👍', '👎', '👏', '🙏', '💪',
-                '🎉', '❤️', '🔥', '🌹', '☕', '🍻', '✅', '💯'
+                '🎉', '❤️', '🔥', '🌹', '☕', '🍻', '✅', '💯',
+                '🙂', '🥹', '🤩', '😳', '🥳', '🤔', '😅', '🤗',
+                '🤫', '😴', '😤', '🥺', '😰', '😮', '😱', '🤯',
+                '😇', '🙃', '😉', '😋', '😜', '🤪', '🤭', '🫡',
+                '🥰', '😌', '😔', '🥱', '😓', '🤨', '🧐', '🤓',
+                '🫣', '🫠', '🙄', '😶', '😬', '🤐', '😵', '😷',
+                '🤒', '🤕', '🤢', '🤮', '🤧', '🥶', '🥵', '😈',
+                '👻', '💀', '🤖', '🎃', '🙈', '🙉', '🙊', '🤝',
+                '👌', '✌️', '🤟', '👋', '🫶', '💐', '🎂', '🎁',
+                '🍀', '🌈', '🌞', '🌙', '⭐', '✨', '💡', '🚀'
             ]
         };
     },
     computed: {
+        isDesktopLayout() {
+            return this.desktop;
+        },
+        allFavorites() {
+            const messages = this.favoriteMessages.map(item => ({ ...item, id: item.messageId }));
+            const ids = new Set(messages.map(item => item.messageId));
+            return [...messages, ...this.favoriteImages.filter(item => !ids.has(item.messageId)).map(item => ({
+                ...item, id: item.messageId || item.reference, type: 2,
+                sourceName: '收藏的图片', available: !!item.content, savedAt: item.savedAt || ''
+            }))].sort((left, right) => Date.parse(right.savedAt || 0) - Date.parse(left.savedAt || 0));
+        },
+        filteredFavorites() {
+            const keyword = this.favoriteKeyword.trim().toLowerCase();
+            const items = this.allFavorites.filter(item => {
+                if (this.favoriteFilter === 'recent' && !item.lastUsedAt) return false;
+                if (this.favoriteFilter === 'media' && ![2, 5].includes(item.type)) return false;
+                if (this.favoriteFilter === 'text' && item.type !== 1) return false;
+                return !keyword || [item.type === 1 ? item.content : '', item.sourceName].some(value => String(value || '').toLowerCase().includes(keyword));
+            });
+            return this.favoriteFilter === 'recent' ? items.sort((left, right) => Date.parse(right.lastUsedAt) - Date.parse(left.lastUsedAt)) : items;
+        },
+        selectedFavorite() {
+            return this.allFavorites.find(item => item.id === this.selectedFavoriteId && item.available) || null;
+        },
         chatTitle() {
             if (!this.isGroupConversation && this.privateChatUser.userId) {
                 return this.privateDisplayName;
@@ -583,6 +749,10 @@ export default {
             return this.isGroupConversation && this.conversation.creatorId === this.currentUserId;
         },
 
+        currentGroupMember() {
+            return (this.conversation.members || []).find(member => member.userId === this.currentUserId) || {};
+        },
+
         speechRestriction() {
             return this.conversation.speechRestriction || '';
         },
@@ -592,7 +762,17 @@ export default {
                 return {};
             }
 
-            return (this.conversation.members || []).find((item) => item.userId !== this.currentUserId) || {};
+            const members = this.conversation.members || [];
+            return members.find(item => item.userId !== this.currentUserId)
+                || (members.length === 1 && members[0].userId === this.currentUserId ? members[0] : {});
+        },
+
+        isSelfConversation() {
+            return !this.isGroupConversation && this.privateChatUser.userId === this.currentUserId;
+        },
+
+        addMemberMinimum() {
+            return this.isGroupConversation || this.isSelfConversation ? 1 : 2;
         },
 
         privateDisplayName() {
@@ -604,12 +784,13 @@ export default {
         },
 
         visibleDetailMembers() {
-            const members = this.conversation.members || [];
-            return this.detailMemberExpanded ? members : members.slice(0, 20);
+            const keyword = this.detailMemberKeyword.toLowerCase();
+            const members = (this.conversation.members || []).filter(member => !keyword || [this.memberDisplayName(member), member.username].some(value => String(value || '').toLowerCase().includes(keyword)));
+            return this.detailMemberExpanded || keyword ? members : members.slice(0, this.isDesktopLayout ? 15 : 20);
         },
 
         hasMoreDetailMembers() {
-            return !this.detailMemberExpanded && (this.conversation.members || []).length > 20;
+            return !this.detailMemberKeyword && !this.detailMemberExpanded && (this.conversation.members || []).length > (this.isDesktopLayout ? 15 : 20);
         },
 
         addMemberCandidates() {
@@ -707,6 +888,7 @@ export default {
                 if (this.isRecording) this.cancelVoiceRecording();
                 this.showMentionPanel = false;
                 this.showEmojiPanel = false;
+                this.closeFavoritesModal();
                 this.inputFocused = false;
                 this.keyboardHeight = 0;
             }
@@ -717,30 +899,57 @@ export default {
                 this.queueMarkAllRead();
             }
             if (!visible) {
+                this.profilePopover = null;
                 this.closeMessageMenu();
+                this.closeMoreSheet();
+                this.closeFavoritesModal();
+                this.showEmojiPanel = false;
                 this.pendingContextPress = '';
                 if (this.isRecording) this.cancelVoiceRecording();
             }
         }
     },
     mounted() {
-        this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0;
+        const info = uni.getSystemInfoSync();
+        this.statusBarHeight = info.statusBarHeight || 0;
+        // #ifdef H5
+        this.windowResizeHandler = subscribeWebLayout(({ desktop }) => {
+            if (this.desktop && !desktop) {
+                this.profilePopover = null;
+                this.closeMoreSheet();
+            }
+            this.desktop = desktop;
+            this.showEmojiPanel = false;
+            this.scheduleLayoutMeasure();
+        });
+        // #endif
         const user = getUserInfo();
         this.currentUserId = user?.id || user?.userId || '';
+        // #ifdef H5
+        this.showGroupNicknames = uni.getStorageSync(`group-nickname-display:${this.currentUserId}:${this.conversationId}`) !== false;
+        // #endif
 
         signalr.on('ReceiveMessage', this.handleRealtimeMessage);
         signalr.on('MessageRecalled', this.handleMessageRecalled);
         signalr.on('ConversationChanged', this.handleConversationChanged);
         signalr.on('Reconnected', this.handleRealtimeReconnected);
         this.loadFavoriteImages();
+        this.loadFavoriteMessages();
+        this.loadRecentEmojis();
         this.initVoiceRecorder();
         this.bindPasteImage();
+        this.bindPopoverDismiss();
         this.bindKeyboardEvents();
 
         this.initPage();
     },
     beforeUnmount() {
         this.disposed = true;
+        this.favoritesRequest += 1;
+        this.preferencesRequest += 1;
+        // #ifdef H5
+        this.windowResizeHandler?.();
+        // #endif
         if (this.isRecording) {
             this.cancelVoiceRecording();
         }
@@ -769,6 +978,12 @@ export default {
         }
 
         this.unbindPasteImage();
+        // #ifdef H5
+        if (this.popoverPointerHandler) {
+            document.removeEventListener('pointerdown', this.popoverPointerHandler, true);
+        }
+        if (this.popoverKeyHandler) document.removeEventListener('keydown', this.popoverKeyHandler);
+        // #endif
 
         if (typeof uni.offKeyboardHeightChange === 'function' && this.keyboardHandler) {
             uni.offKeyboardHeightChange(this.keyboardHandler);
@@ -778,7 +993,8 @@ export default {
         async initPage() {
             await Promise.all([
                 this.loadConversationDetail(),
-                this.loadHistory()
+                this.loadHistory(),
+                this.loadInitialUnreadBoundary()
             ]);
 
             if (this.disposed) {
@@ -787,6 +1003,120 @@ export default {
             this.scrollWithAnimation = false;
             this.ensureBottomVisible(true);
             this.queueMarkAllRead();
+        },
+
+        async loadInitialUnreadBoundary() {
+            // #ifndef H5
+            this.unreadBoundaryLoading = false;
+            this.unreadBoundaryReady = true;
+            return;
+            // #endif
+            try {
+                const boundary = await this.readUnreadBoundary();
+                if (!this.disposed) this.applyUnreadBoundary(boundary);
+            } catch (error) {
+                console.error('读取会话未读位置失败', error);
+            } finally {
+                this.unreadBoundaryLoading = false;
+            }
+        },
+
+        async readUnreadBoundary() {
+            const items = await conversationApi.getMine();
+            const boundary = items.find(item => item.id === this.conversationId);
+            if (!boundary || !Number.isSafeInteger(boundary.lastReadSequence) || !Number.isSafeInteger(boundary.lastMessageSequence) ||
+                boundary.lastReadSequence < 0 || boundary.lastMessageSequence < 0 || !Number.isSafeInteger(boundary.unreadCount) || boundary.unreadCount < 0) {
+                throw new Error('未读位置暂不可用，请稍后重试');
+            }
+            return boundary;
+        },
+
+        applyUnreadBoundary(boundary, displayedThrough = null) {
+            this.initialLastReadSequence = boundary.lastReadSequence;
+            this.initialLastMessageSequence = boundary.lastMessageSequence;
+            this.unreadBoundaryReady = true;
+            const remainingBelow = displayedThrough !== null && boundary.lastReadSequence >= displayedThrough;
+            this.initialUnreadPending = boundary.unreadCount > 0 && !remainingBelow;
+            this.aboveUnreadCount = this.initialUnreadPending ? boundary.unreadCount : 0;
+            if (remainingBelow && boundary.unreadCount > 0) this.newMessageCount = Math.max(this.newMessageCount, boundary.unreadCount);
+        },
+
+        mergeUnreadHistory(page, contiguous = false) {
+            const incoming = page.messages || [];
+            const known = new Set(this.messages.map(item => item.id));
+            this.messages = [...incoming.filter(item => !known.has(item.id)), ...this.messages].sort((left, right) => left.sequence - right.sequence);
+            if (contiguous && incoming.length) {
+                this.unreadHistoryStartSequence = Math.min(...incoming.map(item => item.sequence));
+                this.unreadHistoryHasMore = !!page.hasMore;
+                this.beforeSequence = this.unreadHistoryStartSequence;
+                this.hasMore = !!page.hasMore;
+            }
+        },
+
+        async jumpToFirstUnread() {
+            if (this.unreadLocating || this.historyLoading || !this.initialUnreadPending) return;
+            this.unreadLocating = true;
+            this.historyLoading = true;
+            this.historyRestoring = true;
+            this.pendingScrollToBottom = false;
+            clearTimeout(this.followScrollTimer);
+            clearTimeout(this.markReadTimer);
+            try {
+                // A cached conversation can retain a count after another window has
+                // advanced its read position. Revalidate before locating or consuming it.
+                const boundary = await this.readUnreadBoundary();
+                if (this.disposed) return;
+                this.applyUnreadBoundary(boundary);
+                if (!boundary.unreadCount) {
+                    uni.$emit('conversation-refresh');
+                    return;
+                }
+                const latest = this.messages[this.messages.length - 1]?.sequence || 0;
+                if (latest < boundary.lastMessageSequence || this.unreadHistoryStartSequence === null) {
+                    const tail = await messageApi.getHistory(this.conversationId, null, 100);
+                    if (this.disposed) return;
+                    this.mergeUnreadHistory(tail, true);
+                }
+                while (this.unreadHistoryHasMore && this.unreadHistoryStartSequence > this.initialLastReadSequence + 1) {
+                    const before = this.unreadHistoryStartSequence;
+                    const page = await messageApi.getHistory(this.conversationId, before, 100);
+                    if (this.disposed) return;
+                    const previous = page.messages || [];
+                    if (!previous.length || previous.every(item => item.sequence >= before)) break;
+                    this.mergeUnreadHistory(page, true);
+                }
+                // Read progress is a conversation sequence watermark. Own and recalled
+                // rows still occupy that sequence and must remain valid anchors.
+                const first = this.messages.find(item => item.sequence > this.initialLastReadSequence && item.sequence <= this.initialLastMessageSequence);
+                if (!first) throw new Error('未读消息暂不可定位，已保留未读状态，请刷新后重试');
+                await this.$nextTick();
+                this.scrollToMessage(first.id);
+                await this.$nextTick();
+                await this.markAllRead({ consumeInitial: true });
+            } catch (error) {
+                showToast(error.message || '定位未读消息失败');
+            } finally {
+                this.unreadLocating = false;
+                this.historyLoading = false;
+                this.finishHistoryPreserve(180);
+            }
+        },
+
+        reconcileInitialUnreadVisibility() {
+            // #ifdef H5
+            if (!this.initialUnreadPending || this.unreadBoundaryLoading || this.unreadLocating || this.initialUnreadConsuming || !this.messages.length) return;
+            if (this.unreadHistoryStartSequence === null || this.unreadHistoryStartSequence > this.initialLastReadSequence + 1) return;
+            const first = this.messages.find(item => item.sequence > this.initialLastReadSequence && item.sequence <= this.initialLastMessageSequence);
+            const container = this.getH5ScrollContainer();
+            const target = first && container?.querySelector(`#message-${first.id}`);
+            if (!target) return;
+            const viewport = container.getBoundingClientRect();
+            const rect = target.getBoundingClientRect();
+            if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
+                this.initialUnreadConsuming = true;
+                this.markAllRead({ consumeInitial: true }).finally(() => { this.initialUnreadConsuming = false; });
+            }
+            // #endif
         },
 
         bindKeyboardEvents() {
@@ -802,17 +1132,170 @@ export default {
             uni.onKeyboardHeightChange(this.keyboardHandler);
         },
 
+        bindPopoverDismiss() {
+            // #ifdef H5
+            // Uni-app normalizes template event targets into plain objects. Listen to
+            // the native event so the opener and popover can be identified reliably.
+            this.popoverPointerHandler = (event) => {
+                const target = event.target;
+                if (!target?.closest) return;
+                if (this.showEmojiPanel && target?.closest && !target.closest('.emoji-panel, .emoji-btn')) {
+                    this.showEmojiPanel = false;
+                }
+                if (this.isDesktopLayout && this.showMoreSheet && !target.closest('.desktop-detail-overlay, .more-btn, .add-member-overlay, .uni-modal, [role="dialog"]')) {
+                    this.closeMoreSheet();
+                }
+            };
+            document.addEventListener('pointerdown', this.popoverPointerHandler, true);
+            this.popoverKeyHandler = (event) => {
+                if (event.key !== 'Escape') return;
+                this.profilePopover = null;
+                this.showEmojiPanel = false;
+                this.closeMoreSheet();
+            };
+            document.addEventListener('keydown', this.popoverKeyHandler);
+            // #endif
+        },
+
+        loadRecentEmojis() {
+            try {
+                const saved = uni.getStorageSync('recentEmojis:' + this.currentUserId);
+                const values = typeof saved === 'string' ? JSON.parse(saved) : saved;
+                this.recentEmojis = Array.isArray(values) ? values.filter(value => this.emojiList.includes(value)).slice(0, 10) : [];
+            } catch {
+                this.recentEmojis = [];
+            }
+        },
+
+        loadFavoriteMessages() {
+            try {
+                const saved = uni.getStorageSync('favoriteMessages:' + this.currentUserId);
+                const values = typeof saved === 'string' ? JSON.parse(saved) : saved;
+                this.favoriteMessages = Array.isArray(values) ? values.filter(item => item?.messageId && item.conversationId && Number.isSafeInteger(item.sequence) && [1, 2, 5].includes(item.type)).slice(0, 48) : [];
+            } catch {
+                this.favoriteMessages = [];
+            }
+        },
+
+        saveFavoriteMessages() {
+            // Persist source references only; decrypted text and temporary media URLs stay in memory.
+            const saved = this.favoriteMessages.slice(0, 48).map(({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt }) => ({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt }));
+            uni.setStorageSync('favoriteMessages:' + this.currentUserId, JSON.stringify(saved));
+        },
+
+        addFavoriteMessage(item) {
+            if (!item || item.recalledAt || ![1, 2, 5].includes(Number(item.type))) return;
+            if (this.favoriteMessages.some(favorite => favorite.messageId === item.id)) {
+                showToast('已收藏过这条消息');
+                return;
+            }
+            this.favoriteMessages = [{
+                messageId: item.id, conversationId: item.conversationId, sequence: Number(item.sequence),
+                type: Number(item.type), sourceName: item.senderName, savedAt: new Date().toISOString(),
+                content: item.content, reference: item.mediaReference, mediaExpiresAt: item.mediaExpiresAt, available: true
+            }, ...this.favoriteMessages].slice(0, 48);
+            this.saveFavoriteMessages();
+            showToast('已收藏', 'success');
+        },
+
+        async readFavoriteSource(item) {
+            const page = await messageApi.getHistory(item.conversationId, Number(item.sequence) + 1, 1);
+            const source = page.messages.find(message => message.id === item.messageId);
+            if (!source || source.recalledAt) throw new Error('原消息已撤回或无法访问');
+            return source;
+        },
+
+        async openFavoritesModal() {
+            this.showEmojiPanel = false;
+            this.showMentionPanel = false;
+            this.favoriteKeyword = '';
+            this.favoriteFilter = 'all';
+            this.selectedFavoriteId = '';
+            this.showFavoritesModal = true;
+            this.favoritesLoading = true;
+            const request = ++this.favoritesRequest;
+            const hydrated = [];
+            for (const item of this.favoriteMessages) {
+                try {
+                    const source = await this.readFavoriteSource(item);
+                    hydrated.push({ ...item, content: source.content, reference: source.mediaReference, mediaExpiresAt: source.mediaExpiresAt, available: true });
+                } catch {
+                    hydrated.push({ ...item, content: '', available: false });
+                }
+                if (this.disposed || request !== this.favoritesRequest) return;
+            }
+            await Promise.all(this.favoriteImages.map(async item => {
+                const available = await this.ensureMediaLink(item);
+                if (!available) item.content = '';
+            }));
+            if (this.disposed || request !== this.favoritesRequest) return;
+            this.favoriteMessages = hydrated;
+            this.favoritesLoading = false;
+        },
+
+        closeFavoritesModal() {
+            if (this.sending) return;
+            this.showFavoritesModal = false;
+            this.selectedFavoriteId = '';
+            this.favoritesRequest += 1;
+        },
+
+        async sendSelectedFavorite() {
+            const item = this.selectedFavorite;
+            if (!item || this.sending || this.speechRestriction) return;
+            const conversationId = this.conversationId;
+            this.sending = true;
+            try {
+                const source = item.conversationId ? await this.readFavoriteSource(item) : null;
+                const type = Number(source?.type || item.type);
+                const reference = source?.mediaReference || item.reference;
+                if (type !== 1 && !reference) throw new Error('收藏附件不可用');
+                const result = await messageApi.send({
+                    conversationId, messageType: type,
+                    content: type === 1 ? source.content : reference
+                });
+                if (this.disposed || conversationId !== this.conversationId) return;
+                this.upsertMessage(result);
+                const saved = this.favoriteMessages.find(favorite => favorite.messageId === item.messageId);
+                if (saved) {
+                    saved.lastUsedAt = new Date().toISOString();
+                    this.saveFavoriteMessages();
+                } else {
+                    const image = this.favoriteImages.find(favorite => favorite.messageId === item.messageId);
+                    if (image) {
+                        image.lastUsedAt = new Date().toISOString();
+                        this.saveFavoriteImages();
+                    }
+                }
+                this.showFavoritesModal = false;
+                this.newMessageCount = 0;
+                this.ensureBottomVisible(true);
+                this.queueMarkAllRead();
+                uni.$emit('conversation-refresh');
+            } catch (error) {
+                showToast(error.message || '发送收藏失败');
+            } finally {
+                this.sending = false;
+            }
+        },
+
+        showFavoriteEmojiTab() {
+            this.emojiTab = 'favorites';
+            this.favoriteImages.forEach(item => this.ensureMediaLink(item));
+        },
+
         loadFavoriteImages() {
             const raw = uni.getStorageSync('favoriteImages:' + this.currentUserId);
             try {
-                this.favoriteImages = typeof raw === 'string' ? JSON.parse(raw) : (raw || []);
+                const saved = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                this.favoriteImages = Array.isArray(saved) ? saved.filter(item => typeof item?.reference === 'string').slice(0, 48) : [];
             } catch (error) {
                 this.favoriteImages = [];
             }
         },
 
         saveFavoriteImages() {
-            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId }) => ({ reference, messageId }));
+            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, savedAt, lastUsedAt }) => ({ reference, messageId, savedAt, lastUsedAt }));
             uni.setStorageSync('favoriteImages:' + this.currentUserId, JSON.stringify(saved));
         },
 
@@ -828,7 +1311,8 @@ export default {
                         reference: item.mediaReference,
                         messageId: item.id,
                         content: item.content,
-                        mediaExpiresAt: item.mediaExpiresAt
+                        mediaExpiresAt: item.mediaExpiresAt,
+                        savedAt: new Date().toISOString()
                     },
                     ...this.favoriteImages
                 ].slice(0, 48);
@@ -863,6 +1347,8 @@ export default {
                 }, 2, {
                     favorite: true
                 });
+                item.lastUsedAt = new Date().toISOString();
+                this.saveFavoriteImages();
             } catch (error) {
                 console.error('发送表情失败', error);
                 showToast(error.message || '发送失败');
@@ -975,6 +1461,10 @@ export default {
 
                 const deduped = incoming.filter((incomingItem) => !this.messages.some((existing) => existing.id === incomingItem.id));
                 const incomingMinSequence = incoming.reduce((min, item) => Math.min(min, Number(item.sequence) || min), Number.MAX_SAFE_INTEGER);
+                if (this.unreadHistoryStartSequence === null || previousBeforeSequence === this.unreadHistoryStartSequence) {
+                    this.unreadHistoryStartSequence = incomingMinSequence;
+                    this.unreadHistoryHasMore = !!result?.hasMore;
+                }
                 if (!deduped.length && previousBeforeSequence && incomingMinSequence >= previousBeforeSequence) {
                     this.hasMore = false;
                     return;
@@ -1097,17 +1587,36 @@ export default {
             }
         },
 
-        async markAllRead() {
+        async markAllRead({ consumeInitial = false } = {}) {
+            if (this.unreadBoundaryLoading || !this.unreadBoundaryReady || (this.initialUnreadPending && !consumeInitial)) return false;
+            let messageIds = [];
+            const latestDisplayed = this.messages[this.messages.length - 1];
+            // #ifdef H5
+            if (!latestDisplayed) return false;
+            messageIds = [latestDisplayed.id];
+            // #endif
             try {
-                await messageApi.markRead(this.conversationId, []);
+                await messageApi.markRead(this.conversationId, messageIds);
+                if (this.disposed) return false;
+                if (consumeInitial) {
+                    const boundary = await this.readUnreadBoundary();
+                    if (this.disposed) return false;
+                    this.applyUnreadBoundary(boundary, latestDisplayed.sequence);
+                    if (this.initialUnreadPending) throw new Error('已读位置尚未更新，请重试');
+                } else {
+                    this.initialLastReadSequence = Math.max(this.initialLastReadSequence, latestDisplayed?.sequence || 0);
+                }
                 uni.$emit('conversation-refresh');
+                return true;
             } catch (error) {
                 console.error('标记已读失败', error);
+                if (consumeInitial) showToast(error.message || '标记已读失败，请重试');
+                return false;
             }
         },
 
         queueMarkAllRead() {
-            if (!this.active || this.disposed) {
+            if (!this.active || this.disposed || this.unreadBoundaryLoading || !this.unreadBoundaryReady || this.initialUnreadPending) {
                 return;
             }
 
@@ -1165,6 +1674,7 @@ export default {
             } else {
                 if (Number(item.type) === 1) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
                 actions.push({ id: 'quote', label: '引用', icon: 'quote', disabled: !!this.speechRestriction });
+                if ([1, 2, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
                 if (Number(item.type) === 2) actions.push({ id: 'favorite', label: '添加到表情', icon: 'smile' });
                 if (member) actions.push({ id: 'mention', label: '@成员', icon: 'at-sign', disabled: !!this.speechRestriction });
                 if (item.senderId === this.currentUserId && !this.isRecallExpired(item)) {
@@ -1204,6 +1714,9 @@ export default {
                     break;
                 case 'favorite':
                     this.addFavoriteImage(item);
+                    break;
+                case 'collect':
+                    this.addFavoriteMessage(item);
                     break;
                 case 'mention': {
                     const member = this.groupMembers.find(candidate => candidate.userId === item.senderId);
@@ -1425,6 +1938,7 @@ export default {
             const distanceToBottom = scrollHeight - scrollTop - this.viewportHeight;
             const nearBottom = distanceToBottom <= Math.max(this.composerHeight + 40, 180);
             this.isNearBottom = nearBottom;
+            this.reconcileInitialUnreadVisibility();
 
             if (nearBottom && this.newMessageCount > 0) {
                 this.newMessageCount = 0;
@@ -2034,6 +2548,7 @@ export default {
                 }
                 const targetTop = Math.max(container.scrollHeight - container.clientHeight, 0);
                 container.scrollTop = targetTop;
+                this.reconcileInitialUnreadVisibility();
 
                 if (typeof container.scrollTo === 'function') {
                     container.scrollTo({
@@ -2122,6 +2637,11 @@ export default {
             this.showEmojiPanel = false;
             this.showMentionPanel = false;
             this.inputFocused = false;
+            this.detailMemberKeyword = '';
+            this.detailMemberExpanded = false;
+            const conversationId = this.conversationId;
+            this.showMoreSheet = true;
+            this.loadConversationPreferences();
 
             if (!this.isGroupConversation) {
                 try {
@@ -2132,11 +2652,59 @@ export default {
                 }
             }
 
-            this.showMoreSheet = true;
+            if (this.disposed || conversationId !== this.conversationId) return;
         },
 
         closeMoreSheet() {
             this.showMoreSheet = false;
+            this.preferencesRequest += 1;
+            this.scheduleLayoutMeasure();
+        },
+
+        settleDetailLayout() {
+            if (this.isDesktopLayout) this.scheduleLayoutMeasure(this.isNearBottom && !this.initialUnreadPending);
+        },
+
+        toggleGroupNicknameDisplay() {
+            this.showGroupNicknames = !this.showGroupNicknames;
+            uni.setStorageSync(`group-nickname-display:${this.currentUserId}:${this.conversationId}`, this.showGroupNicknames);
+        },
+
+        async loadConversationPreferences() {
+            const request = ++this.preferencesRequest;
+            this.preferencesLoading = true;
+            this.preferencesError = '';
+            const conversationId = this.conversationId;
+            try {
+                const conversations = await conversationApi.getMine();
+                if (this.disposed || request !== this.preferencesRequest || conversationId !== this.conversationId) return;
+                const item = conversations.find(conversation => conversation.id === conversationId);
+                if (!item) throw new Error('无法读取会话设置');
+                this.conversationPreferences = { isMuted: !!item.isMuted, isPinned: !!item.isPinned };
+            } catch (error) {
+                if (request === this.preferencesRequest) this.preferencesError = error.message || '加载会话设置失败';
+            } finally {
+                if (request === this.preferencesRequest) this.preferencesLoading = false;
+            }
+        },
+
+        async toggleConversationPreference(kind) {
+            if (this.preferencePending || this.preferencesLoading || this.preferencesError) return;
+            const field = kind === 'mute' ? 'isMuted' : 'isPinned';
+            const value = !this.conversationPreferences[field];
+            const conversationId = this.conversationId;
+            this.preferencePending = true;
+            try {
+                if (kind === 'mute') await conversationApi.setMute(conversationId, value);
+                else await conversationApi.setPin(conversationId, value);
+                if (this.disposed || conversationId !== this.conversationId) return;
+                this.conversationPreferences[field] = value;
+                uni.$emit('conversation-refresh');
+            } catch (error) {
+                showToast(error.message || '保存会话设置失败');
+            } finally {
+                this.preferencePending = false;
+            }
         },
 
         async preparePrivateContext() {
@@ -2144,8 +2712,11 @@ export default {
                 return;
             }
 
+            const conversationId = this.conversationId;
             if (!this.contactsCache.length) {
-                this.contactsCache = await contactApi.getMine();
+                const contacts = await contactApi.getMine();
+                if (this.disposed || conversationId !== this.conversationId) return;
+                this.contactsCache = contacts;
             }
 
             const contact = this.contactsCache.find((item) => item.contactUserId === this.privateChatUser.userId);
@@ -2232,20 +2803,22 @@ export default {
         },
 
         expandDetailMembers() {
-            this.detailMemberExpanded = true;
+            this.detailMemberExpanded = !this.detailMemberExpanded;
         },
 
         async openAddMemberSheet() {
-            if (!this.isGroupConversation) {
+            const conversationId = this.conversationId;
+            if (!this.isGroupConversation && !this.privateChatUser.userId) {
+                showToast('正在加载会话资料，请稍后重试');
                 return;
             }
-
             try {
                 if (!this.contactsCache.length) {
                     this.contactsCache = await contactApi.getMine();
                 }
 
-                this.selectedAddMemberIds = [];
+                if (this.disposed || conversationId !== this.conversationId) return;
+                this.selectedAddMemberIds = this.isGroupConversation || this.isSelfConversation ? [] : [this.privateChatUser.userId].filter(id => typeof id === 'string' && id && id !== this.currentUserId);
                 this.addMemberKeyword = '';
                 this.showAddMemberSheet = true;
             } catch (error) {
@@ -2261,6 +2834,7 @@ export default {
         },
 
         toggleAddMember(contact) {
+            if (this.addingMembers) return;
             const userId = contact.contactUserId || contact.id;
             if (!userId) {
                 return;
@@ -2275,14 +2849,23 @@ export default {
         },
 
         async submitAddMembers() {
-            if (!this.selectedAddMemberIds.length || this.addingMembers) {
+            const selectedIds = [...new Set(this.selectedAddMemberIds.filter(id => typeof id === 'string' && id && id !== this.currentUserId))];
+            if (selectedIds.length < this.addMemberMinimum || this.addingMembers) {
                 return;
             }
 
             this.addingMembers = true;
 
             try {
-                for (const userId of this.selectedAddMemberIds) {
+                if (!this.isGroupConversation) {
+                    const created = await conversationApi.createGroup({ title: `${this.privateDisplayName}的群聊`, initialMembers: selectedIds });
+                    this.closeAddMemberSheet();
+                    this.closeMoreSheet();
+                    uni.$emit('conversation-refresh');
+                    uni.navigateTo({ url: `/pages/chat/chat?id=${created.id}&title=${encodeURIComponent(created.title || '群聊')}` });
+                    return;
+                }
+                for (const userId of selectedIds) {
                     await conversationApi.addMember(this.conversationId, userId);
                 }
 
@@ -2298,7 +2881,19 @@ export default {
             }
         },
 
-        openMemberAction(member) {
+        openMemberAction(member, event) {
+            if (this.isDesktopLayout) {
+                this.openMemberDetail(member, event);
+                return;
+            }
+            this.openMemberManagement(member);
+        },
+
+        openDesktopMemberMenu(member) {
+            if (this.isDesktopLayout) this.openMemberManagement(member);
+        },
+
+        openMemberManagement(member) {
             if (!this.isGroupOwner || member.userId === this.currentUserId) {
                 this.openMemberDetail(member);
                 return;
@@ -2385,6 +2980,11 @@ export default {
 
         openMessageSenderDetail(item) {
             if (this.messageMenu) return;
+            if (this.isDesktopLayout) {
+                const member = (this.conversation.members || []).find(user => user.userId === item.senderId);
+                this.openAvatarProfile({ userId: item.senderId, username: member?.username || '', nickname: member?.nickname || item.senderName, avatar: item.senderAvatar || member?.avatar }, `#message-${item.id} .avatar`);
+                return;
+            }
             this.openUserDetailPayload({
                 id: item.senderId,
                 userId: item.senderId,
@@ -2395,7 +2995,43 @@ export default {
         },
 
         openMemberDetail(member) {
+            if (this.isDesktopLayout) {
+                this.openAvatarProfile(member, this.isGroupConversation ? `#detail-member-${member.userId} .member-avatar` : '.private-avatar');
+                return;
+            }
             this.openUserDetailPayload(member);
+        },
+
+        openAvatarProfile(user, selector) {
+            // #ifdef H5
+            const avatar = this.$el.querySelector(selector);
+            const rect = avatar?.getBoundingClientRect();
+            if (!rect || !rect.width || !rect.height) return;
+            this.profilePopover = {
+                userId: user.userId || user.id,
+                user,
+                groupId: this.isGroupConversation ? this.conversationId : '',
+                anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+            };
+            // #endif
+        },
+
+        handleProfileOpenChat(payload) {
+            this.profilePopover = null;
+            this.closeMoreSheet();
+            const conversation = payload;
+            if (!conversation?.id) return;
+            if (this.embedded) {
+                this.$emit('open-chat', payload);
+            } else {
+                uni.redirectTo({ url: `/pages/chat/chat?id=${conversation.id}&title=${encodeURIComponent(payload.title || conversation.title || '聊天')}` });
+            }
+        },
+
+        handleProfileOpenMoments(userId) {
+            this.profilePopover = null;
+            this.closeMoreSheet();
+            if (typeof userId === 'string' && userId) uni.navigateTo({ url: `/pages/moments/moments?userId=${encodeURIComponent(userId)}` });
         },
 
         openUserDetailPayload(payload) {
@@ -2564,23 +3200,30 @@ export default {
         },
 
         async searchChatMessages(keyword) {
+            const conversationId = this.conversationId;
+            const request = ++this.messageSearchRequest;
             this.mentionResultVisible = true;
             this.mentionResultLoading = true;
             this.mentionResultTitle = `${keyword} 的相关消息`;
             this.mentionResults = [];
 
             try {
-                this.mentionResults = await messageApi.search(this.conversationId, keyword);
+                const results = await messageApi.search(conversationId, keyword);
+                if (this.disposed || conversationId !== this.conversationId || request !== this.messageSearchRequest) return;
+                this.mentionResults = results;
             } catch (error) {
+                if (this.disposed || request !== this.messageSearchRequest) return;
                 console.error('查找聊天消息失败', error);
                 showToast(error.message || '查找失败');
             } finally {
-                this.mentionResultLoading = false;
+                if (request === this.messageSearchRequest) this.mentionResultLoading = false;
             }
         },
 
         closeMentionResults() {
+            this.messageSearchRequest += 1;
             this.mentionResultVisible = false;
+            this.mentionResultLoading = false;
             this.mentionResults = [];
         },
 
@@ -2599,14 +3242,26 @@ export default {
         toggleEmojiPanel() {
             this.showEmojiPanel = !this.showEmojiPanel;
             if (this.showEmojiPanel) {
+                this.emojiTab = 'emoji';
                 this.showMentionPanel = false;
                 this.inputFocused = false;
                 this.favoriteImages.slice(0, 12).forEach(item => this.ensureMediaLink(item));
+                // #ifdef H5
+                if (this.isDesktopLayout) {
+                    const anchor = this.$el.querySelector('.emoji-btn')?.getBoundingClientRect();
+                    if (anchor) this.emojiPopoverStyle = {
+                        left: `${Math.max(12, Math.min(window.innerWidth - 478, anchor.left - 210))}px`,
+                        bottom: `${Math.max(12, window.innerHeight - anchor.top + 8)}px`
+                    };
+                }
+                // #endif
             }
         },
 
         insertEmoji(emoji) {
             this.draft += emoji;
+            this.recentEmojis = [emoji, ...this.recentEmojis.filter(value => value !== emoji)].slice(0, 10);
+            uni.setStorageSync('recentEmojis:' + this.currentUserId, JSON.stringify(this.recentEmojis));
             this.syncMentionPanel();
             this.scheduleLayoutMeasure(this.isNearBottom);
         },

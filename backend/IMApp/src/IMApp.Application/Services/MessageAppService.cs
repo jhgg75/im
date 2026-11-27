@@ -148,12 +148,12 @@ public class MessageAppService : ApplicationService, IMessageService
         var lastReadMessageId = member.LastReadMessageId;
         if (request.MessageIds is { Count: > 0 } ids)
         {
-            var latestUnread = await _messageRepository.GetLatestUnreadAsync(
+            var latestPresented = await _messageRepository.GetLatestPresentedPositionAsync(
                 currentUserId, request.ConversationId, member.LastReadSequence, ids.ToHashSet(), cancellationToken);
-            if (latestUnread != null)
+            if (latestPresented != null)
             {
-                lastReadSequence = latestUnread.Sequence;
-                lastReadMessageId = latestUnread.Id;
+                lastReadSequence = latestPresented.Sequence;
+                lastReadMessageId = latestPresented.Id;
             }
         }
         else if (await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken) is { } conversation)
@@ -323,6 +323,10 @@ public class MessageAppService : ApplicationService, IMessageService
         }
 
         var peer = conversation.Members.FirstOrDefault(x => x.UserId != userId && !x.IsDeleted)?.User;
+        if (peer == null && conversation.Members.Count(member => !member.IsDeleted) == 1)
+        {
+            peer = conversation.Members.FirstOrDefault(member => member.UserId == userId && !member.IsDeleted)?.User;
+        }
         return peer?.Nickname ?? peer?.Username ?? conversation.Title;
     }
 }

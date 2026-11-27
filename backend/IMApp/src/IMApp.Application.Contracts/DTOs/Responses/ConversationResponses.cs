@@ -50,6 +50,8 @@ public class ConversationListItemResponse
     public int? LastMessageType { get; set; }
     public string? LastMessageSenderName { get; set; }
     public DateTime? LastMessageTime { get; set; }
+    public long LastMessageSequence { get; set; }
+    public long LastReadSequence { get; set; }
     
     // 未读数和其他状态
     public int UnreadCount { get; set; }

@@ -77,6 +77,9 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddSingleton<IMessageMediaStore>(provider => provider.GetRequiredService<MessageMediaStore>());
         services.AddSingleton<IChatWireProtection, ChatWireProtection>();
         services.AddScoped<IProtectedMessageMedia, ProtectedMessageMedia>();
+        services.AddScoped<ProtectedMomentMedia>();
+        services.AddScoped<IMomentMedia>(provider => provider.GetRequiredService<ProtectedMomentMedia>());
+        services.AddScoped<IMomentImageProtection>(provider => provider.GetRequiredService<ProtectedMomentMedia>());
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
         services.AddCors(options =>
         {
@@ -203,7 +206,8 @@ public class IMAppHttpApiHostModule : AbpModule
         app.UseCors("Default");
         app.UseWhen(request => !request.Request.Path.StartsWithSegments("/uploads/messages"),
             branch => branch.UseStaticFiles());
-        app.UseWhen(request => !request.Request.Path.StartsWithSegments("/api/messages/media"),
+        app.UseWhen(request => !request.Request.Path.StartsWithSegments("/api/messages/media") &&
+            !request.Request.Path.StartsWithSegments("/api/moments/media"),
             branch => branch.UseSerilogRequestLogging());
         app.UseAuthentication();
         app.UseAuthorization();

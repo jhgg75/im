@@ -247,6 +247,11 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Content).HasMaxLength(500).IsRequired();
             entity.HasIndex(x => new { x.MomentId, x.CreatedAt });
+            entity.HasIndex(x => x.ReplyToCommentId);
+            entity.HasOne(x => x.ReplyToComment)
+                .WithMany()
+                .HasForeignKey(x => x.ReplyToCommentId)
+                .OnDelete(DeleteBehavior.NoAction);
             entity.HasIndex(x => new { x.UserId, x.CreatedAt });
 
             entity.HasOne(x => x.Moment)

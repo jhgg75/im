@@ -32,6 +32,10 @@ public class MomentCommentResponse
     public string? Nickname { get; set; }
     public string? Avatar { get; set; }
     public string Content { get; set; } = string.Empty;
+    public Guid? ReplyToCommentId { get; set; }
+    public Guid? ReplyToUserId { get; set; }
+    public string? ReplyToUsername { get; set; }
+    public string? ReplyToNickname { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 
@@ -47,6 +51,13 @@ public class MomentNotificationResponse
     public string TypeText { get; set; } = string.Empty;
     public string MomentPreview { get; set; } = string.Empty;
     public string? CommentContent { get; set; }
+    public Guid? CommentId { get; set; }
+    public Guid? ReplyToCommentId { get; set; }
+    public Guid? ReplyToUserId { get; set; }
+    public string? ReplyToUsername { get; set; }
+    public string? ReplyToNickname { get; set; }
+    public string? ReplyToContent { get; set; }
+    public string? MomentThumbnail { get; set; }
     public bool IsRead { get; set; }
     public DateTime CreatedAt { get; set; }
 }

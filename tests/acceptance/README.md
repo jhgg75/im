@@ -1,0 +1,56 @@
+# IM API 验收
+
+使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。
+
+从仓库根目录运行下面的命令。报告始终写入当前仓库的 `TestResults/acceptance/`，目录会自动创建，并由现有 `.gitignore` 排除。成功退出码为 `0`，检查失败退出码为 `1`。脚本不打印密码、访问令牌或加密会话密钥。
+
+## 头像资料卡与自聊：24 项
+
+```powershell
+node tests/acceptance/profile-card-selfchat-acceptance.mjs
+```
+
+此脚本会创建 3 个带唯一账号名的“资料卡验收”用户，上传内置的有效 1×1 PNG 头像，建立好友、备注、共同群和自聊数据。测试覆盖本人/好友/共同群成员/陌生人的资料边界、隐私字段和备注隔离、共同群退出、双向拉黑，以及自聊重复创建、实时资料、消息权限和隐藏后的恢复。
+
+脚本只操作本次新建的用户及其关系；临时拉黑会在检查后解除。QA 账号、群聊、自聊和消息会保留供查看，不会清理其他业务数据。因此应使用允许创建验收数据的开发或测试环境。新建账号名和 ID 记录在 `TestResults/acceptance/profile-card-selfchat-acceptance.json`，控制台只输出结果摘要。
+
+默认在运行时生成测试密码，既不写入报告也不输出。需要随后自行登录这些 QA 账号时，可以在运行前通过环境变量 `IM_TEST_PROFILE_PASSWORD` 提供自己保存的测试密码。测试不依赖本机凭据文件、DPAPI、现有账号或磁盘图片。
+
+## 朋友圈作者过滤与通知分页：15 项
+
+此脚本使用三个现有测试账号，仅进行登录、动态查询和通知查询，不发表内容、不处理申请、不标记通知已读。运行前需要满足：
+
+- 作者账号与好友账号为双向未拉黑好友，且两人各有至少一条可见动态。
+- 陌生人账号与上述两人均没有可见朋友圈的好友关系。
+- 作者账号有至少 6 条当前可见的互动通知，以覆盖每页 5 条的第二页。
+- 三个账号互不相同，验收期间避免新增或删除通知，保证分页顺序可比较。
+
+所有账号名和密码均从环境变量读取，没有默认测试账号：
+
+| 环境变量 | 含义 |
+| --- | --- |
+| `IM_TEST_OWNER_USERNAME` / `IM_TEST_OWNER_PASSWORD` | 作者及被检查通知的账号 |
+| `IM_TEST_FRIEND_USERNAME` / `IM_TEST_FRIEND_PASSWORD` | 与作者互为好友、也有动态的账号 |
+| `IM_TEST_STRANGER_USERNAME` / `IM_TEST_STRANGER_PASSWORD` | 无权查看上述两人动态的账号 |
+
+PowerShell 7 示例，密码使用隐藏输入：
+
+```powershell
+$env:IM_TEST_OWNER_USERNAME = Read-Host '作者账号'
+$env:IM_TEST_OWNER_PASSWORD = Read-Host '作者密码' -MaskInput
+$env:IM_TEST_FRIEND_USERNAME = Read-Host '好友账号'
+$env:IM_TEST_FRIEND_PASSWORD = Read-Host '好友密码' -MaskInput
+$env:IM_TEST_STRANGER_USERNAME = Read-Host '陌生人账号'
+$env:IM_TEST_STRANGER_PASSWORD = Read-Host '陌生人密码' -MaskInput
+node tests/acceptance/moment-pagination-author-acceptance.mjs
+Remove-Item Env:IM_TEST_OWNER_PASSWORD, Env:IM_TEST_FRIEND_PASSWORD, Env:IM_TEST_STRANGER_PASSWORD
+```
+
+检查覆盖作者筛选的正反向好友权限、陌生人不可扩权、原通知列表兼容、分页边界、去重与稳定排序、超大页码以及通知所有者不能被查询参数覆盖。报告为 `TestResults/acceptance/moment-pagination-author-acceptance.json`，不保存现有账号名、密码或通知正文。
+
+只检查 JavaScript 语法，不调用接口：
+
+```powershell
+node --check tests/acceptance/profile-card-selfchat-acceptance.mjs
+node --check tests/acceptance/moment-pagination-author-acceptance.mjs
+```

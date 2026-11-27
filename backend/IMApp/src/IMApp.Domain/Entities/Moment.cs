@@ -23,6 +23,10 @@ public class Moment : Entity<Guid>, IAuditableEntity, ISoftDeletable
 
     public static Moment Create(Guid userId, string content, string? imagesJson = null)
     {
+        if (content?.Length > 500)
+        {
+            throw new InvalidOperationException("朋友圈内容最多 500 个字符");
+        }
         if (string.IsNullOrWhiteSpace(content) && string.IsNullOrWhiteSpace(imagesJson))
         {
             throw new InvalidOperationException("朋友圈内容不能为空");
