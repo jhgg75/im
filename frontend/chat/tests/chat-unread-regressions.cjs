@@ -122,7 +122,29 @@ async function run() {
   test.instance.closeMoreSheet = () => {};
   await test.instance.submitAddMembers();
   assert.deepEqual(test.events.find(event => event[0] === 'create-group')[1].initialMembers, ['friend']);
-  console.log('PASS: 10 unread/self-chat regression scenarios (own/recall/stale/missing/failure/new-arrival/paging/ID boundary)');
+  test = fixture({ all: [1,2,3,4,5].map(n=>message(n)), read:1 });
+  test.instance.newMessageCount=2;
+  test.instance.handleConversationRead({conversationId:'conversation',lastReadSequence:5});
+  assert.equal(test.instance.initialUnreadPending,false);
+  assert.equal(test.instance.aboveUnreadCount,0); assert.equal(test.instance.newMessageCount,0);
+  assert.equal(test.events.length,0,'remote read never acknowledges unread messages or creates an RPC loop');
+  assert.equal(test.positions.length,0,'remote read never scrolls the other client');
+
+  test = fixture({ all: [1,2,3,4,5,6,7].map(n=>message(n)), read:1,last:5,above:4 });
+  test.instance.newMessageCount=2;
+  test.instance.handleConversationRead({conversationId:'conversation',lastReadSequence:5});
+  assert.equal(test.instance.aboveUnreadCount,0); assert.equal(test.instance.newMessageCount,2,'newer arrivals remain unread');
+  test.instance.handleConversationRead({conversationId:'conversation',lastReadSequence:3});
+  assert.equal(test.instance.initialLastReadSequence,5,'out-of-order events never roll back read progress');
+  test.instance.applyUnreadBoundary({lastReadSequence:1,lastMessageSequence:5,unreadCount:4});
+  assert.equal(test.instance.initialLastReadSequence,5); assert.equal(test.instance.aboveUnreadCount,0,'stale in-flight boundary responses cannot revive consumed unread');
+
+  test = fixture({ all: [1,2,3,4,5].map(n=>message(n)), read:1 });
+  test.instance.handleConversationRead({conversationId:'another',lastReadSequence:5});
+  assert.equal(test.instance.aboveUnreadCount,4,'another conversation is untouched');
+  test.instance.handleConversationRead({conversationId:'conversation',lastReadSequence:3});
+  assert.equal(test.instance.aboveUnreadCount,2,'partly read history retains its unread indicator');
+  console.log('PASS: 10 existing unread/self-chat scenarios and cross-device read progress, ordering, stale-response and new-arrival regressions');
 }
 
 module.exports = run;

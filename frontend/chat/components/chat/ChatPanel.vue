@@ -933,6 +933,7 @@ export default {
         signalr.on('ReceiveMessage', this.handleRealtimeMessage);
         signalr.on('MessageRecalled', this.handleMessageRecalled);
         signalr.on('ConversationChanged', this.handleConversationChanged);
+        signalr.on('ConversationRead', this.handleConversationRead);
         signalr.on('Reconnected', this.handleRealtimeReconnected);
         this.loadFavoriteImages();
         this.loadFavoriteMessages();
@@ -957,6 +958,7 @@ export default {
         signalr.off('ReceiveMessage', this.handleRealtimeMessage);
         signalr.off('MessageRecalled', this.handleMessageRecalled);
         signalr.off('ConversationChanged', this.handleConversationChanged);
+        signalr.off('ConversationRead', this.handleConversationRead);
         signalr.off('Reconnected', this.handleRealtimeReconnected);
 
         if (this.layoutTimer) {
@@ -1033,13 +1035,14 @@ export default {
         },
 
         applyUnreadBoundary(boundary, displayedThrough = null) {
-            this.initialLastReadSequence = boundary.lastReadSequence;
+            this.initialLastReadSequence = Math.max(this.initialLastReadSequence, boundary.lastReadSequence);
             this.initialLastMessageSequence = boundary.lastMessageSequence;
             this.unreadBoundaryReady = true;
-            const remainingBelow = displayedThrough !== null && boundary.lastReadSequence >= displayedThrough;
-            this.initialUnreadPending = boundary.unreadCount > 0 && !remainingBelow;
-            this.aboveUnreadCount = this.initialUnreadPending ? boundary.unreadCount : 0;
-            if (remainingBelow && boundary.unreadCount > 0) this.newMessageCount = Math.max(this.newMessageCount, boundary.unreadCount);
+            const unreadCount = Math.min(boundary.unreadCount, Math.max(0, boundary.lastMessageSequence - this.initialLastReadSequence));
+            const remainingBelow = displayedThrough !== null && this.initialLastReadSequence >= displayedThrough;
+            this.initialUnreadPending = unreadCount > 0 && !remainingBelow;
+            this.aboveUnreadCount = this.initialUnreadPending ? unreadCount : 0;
+            if (remainingBelow && unreadCount > 0) this.newMessageCount = Math.max(this.newMessageCount, unreadCount);
         },
 
         mergeUnreadHistory(page, contiguous = false) {
@@ -1592,10 +1595,8 @@ export default {
             if (this.unreadBoundaryLoading || !this.unreadBoundaryReady || (this.initialUnreadPending && !consumeInitial)) return false;
             let messageIds = [];
             const latestDisplayed = this.messages[this.messages.length - 1];
-            // #ifdef H5
             if (!latestDisplayed) return false;
             messageIds = [latestDisplayed.id];
-            // #endif
             try {
                 await messageApi.markRead(this.conversationId, messageIds);
                 if (this.disposed) return false;
@@ -1814,6 +1815,18 @@ export default {
             } else {
                 this.newMessageCount += 1;
             }
+        },
+
+        handleConversationRead(payload) {
+            if (payload?.conversationId !== this.conversationId || this.disposed ||
+                !Number.isSafeInteger(payload.lastReadSequence) || payload.lastReadSequence < this.initialLastReadSequence) return;
+            this.initialLastReadSequence = payload.lastReadSequence;
+            if (this.initialUnreadPending) {
+                this.aboveUnreadCount = Math.min(this.aboveUnreadCount, Math.max(0, this.initialLastMessageSequence - payload.lastReadSequence));
+                this.initialUnreadPending = this.aboveUnreadCount > 0;
+            }
+            const remaining = this.messages.filter(message => message.sequence > payload.lastReadSequence && message.senderId !== this.currentUserId).length;
+            this.newMessageCount = Math.min(this.newMessageCount, remaining);
         },
 
         handleConversationChanged(payload) {

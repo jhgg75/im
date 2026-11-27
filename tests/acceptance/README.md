@@ -2,6 +2,16 @@
 
 使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。
 
+## 跨端已读同步：14 项
+
+```powershell
+node tests/acceptance/conversation-read-sync-acceptance.mjs
+```
+
+使用聊天端已有的 SignalR 依赖，运行前需在 `frontend/chat` 完成 `npm ci`。脚本创建三个带 `read_sync_` 前缀的独立账号和一个验收群，不替换现有用户登录；PC 和移动端以同账号两类真实会话进行检查。覆盖双向已读推送、HTTP / Hub 调用、事务提交、并发及旧水位、未读新消息、权限隔离、重复通知、免打扰和断线重连。
+
+默认测试密码随机生成，不输出或保存；可通过 `IM_TEST_READ_SYNC_PASSWORD` 预先指定自行保存的密码用于后续界面验收。测试数据保留，末尾会在验收群留 1 条未读消息。报告为 `TestResults/acceptance/conversation-read-sync-acceptance.json`，不包含令牌、密码或密钥。
+
 ## PC / 移动端会话：15 项
 
 ```powershell

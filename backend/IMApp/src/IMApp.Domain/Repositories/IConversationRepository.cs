@@ -8,6 +8,7 @@ namespace IMApp.Domain.Repositories;
 /// </summary>
 public interface IConversationRepository : ISoftDeleteRepository<Conversation>
 {
+    Task<ConversationReadPosition> AdvanceReadProgressAsync(Guid conversationId, Guid userId, long lastReadSequence, Guid? lastReadMessageId, CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<Guid, List<ConversationAvatarMember>>> GetGroupAvatarMembersAsync(IEnumerable<Guid> conversationIds, CancellationToken cancellationToken = default);
     Task<int> CountCommonGroupsAsync(Guid userId, Guid otherUserId, CancellationToken cancellationToken = default);
     Task<Conversation?> GetWithMembersAsync(Guid conversationId, CancellationToken cancellationToken = default);

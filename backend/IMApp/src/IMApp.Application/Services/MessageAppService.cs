@@ -166,12 +166,22 @@ public class MessageAppService : ApplicationService, IMessageService
             lastReadMessageId = conversation.LastMessageId;
         }
 
-        member.UpdateReadProgress(lastReadSequence, lastReadMessageId);
-
         var summary = await _summaryRepository.GetByUserAndConversationAsync(currentUserId, request.ConversationId, cancellationToken);
-        summary?.UpdateReadProgress(lastReadSequence, lastReadMessageId);
-
+        var position = await _conversationRepository.AdvanceReadProgressAsync(
+            request.ConversationId, currentUserId, lastReadSequence, lastReadMessageId, cancellationToken);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+        if (position.LastReadSequence != member.LastReadSequence ||
+            (summary != null && (position.LastReadSequence != summary.LastReadSequence || position.UnreadCount != summary.UnreadCount)))
+        {
+            // The notifier publishes after commit and targets every session of this user only.
+            await _realtimeNotifier.SendToUserAsync(currentUserId.ToString(), "ConversationRead", new ConversationReadResponse
+            {
+                ConversationId = request.ConversationId,
+                LastReadSequence = position.LastReadSequence,
+                LastMessageSequence = position.LastMessageSequence,
+                UnreadCount = position.UnreadCount
+            }, cancellationToken);
+        }
         return OperationResult.SuccessResult("已标记为已读");
     }
 

@@ -81,7 +81,7 @@ public sealed class ChatConnections
     }
 }
 
-public sealed class ChatSessionHubFilter(ChatSessionGuard guard, ChatConnections connections) : IHubFilter
+public sealed class ChatSessionHubFilter(ChatSessionGuard guard, ChatConnections connections, IUnitOfWorkManager units) : IHubFilter
 {
     public async Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
     {
@@ -118,6 +118,11 @@ public sealed class ChatSessionHubFilter(ChatSessionGuard guard, ChatConnections
             context.Context.Abort();
             throw new HubException("当前会话已失效");
         }
-        return await next(context);
+        // Hub invocations need their own commit boundary, just like HTTP actions.
+        // Publish queued read/message events only after their database updates commit.
+        using var unit = units.Begin(requiresNew: true, isTransactional: true);
+        var result = await next(context);
+        await unit.CompleteAsync(context.Context.ConnectionAborted);
+        return result;
     }
 }

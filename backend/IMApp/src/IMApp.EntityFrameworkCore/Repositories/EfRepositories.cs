@@ -385,6 +385,39 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
             .FirstOrDefaultAsync(x => x.ConversationId == conversationId && x.UserId == userId, cancellationToken);
     }
 
+    public async Task<ConversationReadPosition> AdvanceReadProgressAsync(Guid conversationId, Guid userId,
+        long lastReadSequence, Guid? lastReadMessageId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        var now = DateTime.UtcNow;
+        // Conditional updates preserve the domain's monotonic read progress across concurrent devices.
+        await db.ConversationMembers.Where(x => x.ConversationId == conversationId && x.UserId == userId &&
+                !x.IsDeleted && x.LastReadSequence <= lastReadSequence)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.LastReadSequence, lastReadSequence)
+                .SetProperty(x => x.LastReadMessageId, lastReadMessageId)
+                .SetProperty(x => x.LastReadTime, now)
+                .SetProperty(x => x.UpdatedAt, now), cancellationToken);
+        await db.UserConversationSummaries.Where(x => x.ConversationId == conversationId && x.UserId == userId &&
+                !x.IsDeleted && x.LastReadSequence <= lastReadSequence)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.LastReadSequence, lastReadSequence)
+                .SetProperty(x => x.LastReadMessageId, lastReadMessageId)
+                .SetProperty(x => x.LastReadTime, now)
+                .SetProperty(x => x.UpdatedAt, now)
+                .SetProperty(x => x.UnreadCount, x => x.LastMessageSequence <= lastReadSequence ? 0 :
+                    x.LastMessageSequence - lastReadSequence > int.MaxValue ? int.MaxValue : (int)(x.LastMessageSequence - lastReadSequence)), cancellationToken);
+        var state = await (from member in db.ConversationMembers.AsNoTracking()
+                           where member.ConversationId == conversationId && member.UserId == userId && !member.IsDeleted
+                           join summary in db.UserConversationSummaries.AsNoTracking().Where(x => x.UserId == userId && !x.IsDeleted)
+                               on member.ConversationId equals summary.ConversationId into summaries
+                           from summary in summaries.DefaultIfEmpty()
+                           select new ConversationReadPosition(member.LastReadSequence, member.LastReadMessageId,
+                               member.Conversation.LastMessageSequence, summary == null ? 0 : summary.UnreadCount))
+            .SingleAsync(cancellationToken);
+        return state;
+    }
+
     public async Task UpsertMemberAsync(
         Guid conversationId,
         Guid userId,
