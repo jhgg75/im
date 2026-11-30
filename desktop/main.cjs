@@ -229,7 +229,12 @@ async function connect(value) {
         }
         activeOrigin = origin;
         createChatWindow();
-        await window.loadURL(`${origin}/`);
+        // Older deployments allowed the entry document to remain fresh in Chromium's disk cache.
+        // Fetch a fresh entry on each connection; hashed assets and login storage remain reusable.
+        const entryUrl = new URL('/', origin);
+        entryUrl.searchParams.set('desktop', app.getVersion());
+        entryUrl.searchParams.set('launch', String(Date.now()));
+        await window.loadURL(entryUrl.href);
         fs.mkdirSync(path.dirname(configPath()), { recursive: true });
         fs.writeFileSync(configPath(), JSON.stringify({ serverUrl: origin }));
         window.show();

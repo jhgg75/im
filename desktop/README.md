@@ -27,3 +27,5 @@ PC输入区第三个文件夹按钮为“发送文件”，直接打开系统选
 同样的环境变量可用于 `node tests/lifecycle-smoke.cjs`、`node tests/forms-smoke.cjs`、`node tests/chat-layout-smoke.cjs`，分别检查托盘生命周期、窗口与注册提示、历史定位与尺寸保存，以及真实消息和好友申请提醒。最后一项会创建独立验收账号和群聊。`tests/installer-paths.cjs` 使用 `IM_NSIS_COMPILER` 指定的 makensis 编译并验证目录函数。
 
 默认未配置代码签名证书，安装包为未签名的测试构建；对外正式分发时在构建环境配置签名证书。当前不提供自动更新，线上页面随服务端部署更新，Electron 宿主升级需要重新安装。
+
+1.0.10 起每次连接为入口页附加桌面版本和启动标识，避开旧部署遗留的入口缓存；哈希资源、登录存储和 Cookie 继续复用。服务器根入口、index.html 和管理台入口采用 no-cache，运行配置采用 no-store。旧缓存升级回归：设置 `IM_DESKTOP_TEST_LEGACY_EXECUTABLE` 为旧安装版 EXE、`IM_DESKTOP_TEST_EXECUTABLE` 为新 EXE 后执行 `node tests/entry-cache-smoke.cjs`。脚本使用独立临时配置，先复现旧版重启仍加载旧入口，再验证同一配置升级及同版本再次启动均读取新入口，并保留模拟登录存储和持久 Cookie。
