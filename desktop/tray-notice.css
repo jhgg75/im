@@ -1,0 +1,25 @@
+:root { color-scheme: light; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; color: #171717; --surface: #ededed; --line: #d1d1d1; --hover: #e2e2e2; --link: #576b95; }
+:root.dark { color-scheme: dark; color: #efefef; --surface: #2b2d30; --line: #414549; --hover: #363a3d; --link: #a0b5da; }
+* { box-sizing: border-box; }
+body { margin: 0; background: transparent; user-select: none; }
+.notice { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); overflow: clip; }
+button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.conversation { width: 100%; height: 56px; padding: 0 14px; display: flex; align-items: center; gap: 12px; text-align: left; }
+.conversation:hover, .conversation:focus-visible { background: var(--hover); outline: none; }
+.avatar-wrap { position: relative; width: 34px; height: 34px; flex: none; }
+.avatar { display: flex; justify-content: center; align-items: center; width: 100%; height: 100%; border-radius: 4px; background: #dce7e0; color: #38634a; overflow: hidden; font-size: 15px; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.group { flex-direction: column; gap: 1px; padding: 1px; background: #d9d9d9; }
+.group-row { display: flex; justify-content: center; width: 100%; gap: 1px; }
+.group-cell { width: var(--cell-size); aspect-ratio: 1; background: #f5f5f5; display: grid; place-items: center; color: #4b6154; font-size: 8px; overflow: hidden; }
+.group-cell img { width: 100%; height: 100%; object-fit: cover; }
+.friends { background: #eea243; color: #fff; }
+.friends svg { width: 24px; height: 24px; }
+.badge { position: absolute; top: -5px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 10px; display: grid; place-items: center; background: #f43530; color: white; font: 11px/1 Arial,sans-serif; }
+.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+footer { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); height: 40px; display: flex; justify-content: flex-end; align-items: center; padding: 0 15px; gap: 16px; }
+footer button { color: var(--link); font-size: 12px; padding: 7px 0; }
+footer button:hover { text-decoration: underline; }
+footer button:focus-visible { outline: 1px solid var(--link); outline-offset: 2px; }
+#more { margin-right: auto; }
+[hidden] { display: none !important; }

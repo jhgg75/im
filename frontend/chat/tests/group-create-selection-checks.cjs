@@ -73,7 +73,7 @@ function instance(api = {}, contactsApi = {getMine:async()=>people}) {
   let listReads=0;
   const values=[{},{},{},{},{},{},{getMine:()=>++listReads===1?listPending.promise:Promise.resolve([{id:'new',title:'New'}])},()=>0,()=>{},error=>{throw new Error(error);},indexState];
   const badgeCount = new Function(fs.readFileSync(path.resolve(__dirname, '../utils/conversationUnread.js'),'utf8').replace(/export /g,'')+';return conversationBadgeCount;')();
-  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount','DesktopResizeHandle',indexSource)(...values,{},badgeCount,{});
+  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount','DesktopResizeHandle','syncConversationBadges',indexSource)(...values,{},badgeCount,{},()=>{});
   indexState.loadConversations=indexOptions.methods.loadConversations.bind(indexState);
   indexState.openDialogConversation=indexOptions.methods.openDialogConversation.bind(indexState);
   const staleList=indexState.loadConversations(); indexState.openDialogConversation({id:'new',title:'New'});

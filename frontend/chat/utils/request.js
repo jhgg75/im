@@ -106,6 +106,7 @@ export function clearAuth() {
     uni.removeStorageSync(USER_INFO_KEY);
     // #ifdef H5
     if (typeof window !== 'undefined') window.imDesktop?.setUnreadSummary?.(0, '');
+    if (typeof window !== 'undefined') window.imDesktop?.setPendingFriends?.(0);
     // #endif
     uni.$emit('my-profile-changed');
 }

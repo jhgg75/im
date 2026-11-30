@@ -37,6 +37,9 @@ const path = require('node:path');
     const profile = await fs.mkdtemp(path.resolve(__dirname, '../../.dbg/layout-smoke-'));
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
     const executable = process.env.IM_DESKTOP_TEST_EXECUTABLE;
+    if (executable && process.env.IM_DESKTOP_TEST_SERVER_URL) {
+        await fs.writeFile(path.join(profile, 'connection.json'), JSON.stringify({ serverUrl: process.env.IM_DESKTOP_TEST_SERVER_URL }));
+    }
     const application = await electron.launch({ executablePath: executable || require('electron'), args: [...(executable ? [] : [path.resolve(__dirname, '..')]), `--user-data-dir=${profile}`], env });
     try {
         const connection = await application.firstWindow();
@@ -45,6 +48,8 @@ const path = require('node:path');
             await connection.locator('#server').fill(process.env.IM_DESKTOP_TEST_SERVER_URL || 'http://localhost:3000');
             const next = application.waitForEvent('window');
             await connection.getByRole('button', { name: '连接', exact: true }).click(); page = await next;
+        }
+        if (!executable || process.env.IM_DESKTOP_TEST_SERVER_URL) {
             await page.getByText('欢迎回来', { exact: true }).waitFor();
             await page.addInitScript(baseUrl => { window.__IMAPP_CONFIG__ = { baseUrl }; }, base);
             await page.reload({ waitUntil: 'domcontentloaded' });
@@ -79,51 +84,105 @@ const path = require('node:path');
         await page.locator('.conversation-row').filter({ hasText: titles[0] }).click();
         await page.getByRole('separator', { name: '调整聊天输入区高度' }).waitFor();
         assert.equal(Number(await page.getByRole('separator', { name: '调整聊天输入区高度' }).getAttribute('aria-valuenow')), height);
-        const trayTitle = await application.evaluate(({ app }) => {
-            const appRequire = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
-            const host = appRequire(app.getAppPath());
-            const tray = host.getTray();
-            const setToolTip = tray.setToolTip.bind(tray);
-            tray.setToolTip = (text) => {
-                tray.observedToolTip = text;
-                setToolTip(text);
+        // DevTools mouse events do not move the Windows cursor. Keep the native hover probe inside
+        // the popup during interactions, then explicitly move it outside to verify dismissal.
+        await application.evaluate(({ app, screen }) => {
+            const host = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath());
+            const original = screen.getCursorScreenPoint.bind(screen);
+            screen.getCursorScreenPoint = () => {
+                if (app.testNoticeCursorOutside) return { x: -100000, y: -100000 };
+                const popup = host.getNoticeWindow();
+                if (!popup?.isVisible()) return original();
+                const bounds = popup.getBounds();
+                return { x: bounds.x + 20, y: bounds.y + 20 };
             };
-            return appRequire('./package.json').productName || 'IM';
         });
-        const readTooltip = () => application.evaluate(({ app }) =>
-            process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().observedToolTip);
-        async function waitForTooltip(expected) {
-            const deadline = Date.now() + 5000;
-            let actual;
-            do {
-                actual = await readTooltip();
-                if (actual === expected) return;
-                await new Promise(resolve => setTimeout(resolve, 100));
-            } while (Date.now() < deadline);
-            assert.equal(actual, expected);
+        const attention = () => application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).isRequestingAttention());
+        async function waitAttention(value) {
+            for (let i = 0; i < 60; i++) { if (await attention() === value) return; await page.waitForTimeout(50); }
+            assert.equal(await attention(), value);
         }
-        if (!executable) await page.evaluate(async () => {
+        async function hoverTray() {
+            await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().emit('mouse-enter'));
+            for (let i = 0; i < 60; i++) {
+                const popup = application.windows().find(w => w.url().endsWith('/tray-notice.html'));
+                const visible = await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getNoticeWindow()?.isVisible());
+                if (popup && visible && await popup.locator('.conversation').count()) return popup;
+                await page.waitForTimeout(50);
+            }
+            console.error('Popup diagnostic', application.windows().map(w => w.url()),
+                await page.locator('.conversation-row').allTextContents(),
+                await application.evaluate(({ app }) => {
+                    const popup = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getNoticeWindow();
+                    return popup ? { url: popup.webContents.getURL(), visible: popup.isVisible() } : 'not created';
+                }));
+            throw Error('Unread popup did not appear');
+        }
+        if (!executable || process.env.IM_DESKTOP_TEST_SERVER_URL) await page.evaluate(async () => {
             const { default: signalr } = await import('/utils/signalr.js');
             await signalr.start();
         });
         const window = await application.browserWindow(page); await window.evaluate(w => w.hide());
         await send(sender, groups[0].id, '后台新消息闪烁验收');
-        await waitForTooltip(`${trayTitle} · 1 条未读\n最近发送者 布局验收同伴\n后台新消息闪烁验收`);
-        assert.equal(await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).isRequestingAttention()), true);
-        await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().emit('mouse-enter'));
+        await waitAttention(true);
+        let notice = await hoverTray();
+        await notice.locator('.conversation').filter({ hasText: titles[0] }).waitFor();
+        assert.equal(await notice.locator('.conversation').count(), 1);
+        assert.equal(await window.evaluate(w => w.isVisible()), false, 'Hover does not focus or show the chat');
+        assert.equal(await notice.evaluate(() => typeof window.require), 'undefined');
+        assert.equal(await notice.evaluate(() => typeof window.imDesktop), 'undefined');
+        assert.equal(await notice.locator('#more').isVisible(), false);
+        await notice.screenshot({ path: path.resolve(__dirname, '../../output/desktop/tray-notice-single.png') });
         await send(sender, groups[0].id, '第二条托盘预览消息');
-        await waitForTooltip(`${trayTitle} · 2 条未读\n最近发送者 布局验收同伴\n第二条托盘预览消息`);
-        await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().emit('mouse-leave'));
-        await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().emit('click'));
-        await waitForTooltip(trayTitle);
-        assert.equal(await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).isRequestingAttention()), false);
+        await notice.locator('.badge').filter({ hasText: /^2$/ }).waitFor();
+        assert.equal(await notice.locator('.conversation').count(), 1, 'Messages from one conversation share one row');
+        await notice.locator('#dismiss').click(); await waitAttention(false);
+        notice = await hoverTray();
+        assert.equal(await notice.locator('.badge').textContent(), '2', 'Dismiss preserves unread messages');
+
+        for (let i = 0; i < 11; i++) {
+            const group = await api(reader, '/api/conversations/group', { title: `托盘会话 ${i + 1}`, initialMembers: [sender.userId] });
+            await send(sender, group.id, '未读会话展示验收');
+        }
+        await page.waitForTimeout(650);
+        notice = await hoverTray();
+        assert.equal(await notice.locator('.conversation').count(), 10);
+        assert.equal(await notice.locator('#more').isVisible(), true);
+        assert.equal(await notice.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+        await notice.screenshot({ path: path.resolve(__dirname, '../../output/desktop/tray-notice-ten.png') });
+        await application.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
+        await notice.locator('html.dark').waitFor();
+        await notice.screenshot({ path: path.resolve(__dirname, '../../output/desktop/tray-notice-dark.png') });
+        await application.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light'; });
+        await application.evaluate(({ app }) => { app.testNoticeCursorOutside = true; });
+        for (let i = 0; i < 30; i++) {
+            const visible = await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getNoticeWindow().isVisible());
+            if (!visible) break;
+            await page.waitForTimeout(100);
+        }
+        assert.equal(await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getNoticeWindow().isVisible()), false, 'Leaving both tray and popup hides it');
+        await application.evaluate(({ app }) => { app.testNoticeCursorOutside = false; });
+        notice = await hoverTray();
+        await notice.locator('#more').click();
+        await page.waitForFunction(() => document.visibilityState === 'visible');
+        await page.locator('.chat-title').waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.conversation-row .badge').count(), 12, 'More opens the list without reading the previously active chat');
+        await window.evaluate(w => w.hide());
+        notice = await hoverTray();
+        await notice.locator('.conversation').first().click();
+        await page.waitForFunction(() => document.visibilityState === 'visible');
+        await page.locator('.chat-title').filter({ hasText: '托盘会话' }).waitFor();
+        await waitAttention(false);
         await window.evaluate(w => w.hide());
         const request = await api(sender, '/api/friend-requests', { receiverId: reader.userId, message: '好友申请闪烁验收' });
-        await page.waitForTimeout(500);
-        assert.equal(await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).isRequestingAttention()), true, 'Real friend request triggers attention');
-        await application.evaluate(({ app }) => process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().emit('click'));
+        await waitAttention(true);
+        // Clear chat summaries only in the host to make the separate friend-request entry visible.
+        await page.evaluate(() => window.imDesktop.setUnreadSummary(0, '', '', []));
+        notice = await hoverTray();
+        await notice.locator('.conversation').filter({ hasText: '新的朋友' }).click();
+        await page.waitForURL(/pages\/friends\/new\/new/);
         await api(reader, '/api/friend-requests/reject', { requestId: request.id });
         await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/chat-resize-1.0.1.png') });
-        console.log('PASS: stable conversation and history positions, persisted sizes, unread tray tooltip and real message/friend-request attention');
+        console.log('PASS: stable chat, saved sizes, real incoming events, single/ten unread rows, dark mode, dismiss without read, more without read, direct chat and friend-request navigation');
     } finally { await application.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

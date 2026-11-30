@@ -5,11 +5,13 @@ import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
+import { conversationApi } from './utils/api.js';
 
 export default {
     onLaunch() {
         initializeAppearance();
         // #ifdef H5
+        this.stopTrayActions = window.imDesktop?.onTrayAction?.(this.handleDesktopTrayAction);
         if (typeof document !== 'undefined' && (!document.title || document.title === 'undefined')) {
             document.title = 'IM即时通讯';
         }
@@ -34,6 +36,7 @@ export default {
     },
 
     onUnload() {
+        this.stopTrayActions?.();
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
@@ -44,7 +47,33 @@ export default {
     },
 
     methods: {
+        async handleDesktopTrayAction(action) {
+            const token = getToken();
+            if (!token) return;
+            try {
+                if (action.kind === 'friends') {
+                    await new Promise((resolve, reject) => uni.navigateTo({ url: '/pages/friends/new/new', success: () => this.$nextTick(resolve), fail: reject }));
+                } else if (action.kind === 'conversation') {
+                    const conversation = await conversationApi.getDetail(action.id);
+                    if (getToken() !== token) return;
+                    uni.setStorageSync('desktopOpenConversation', conversation);
+                    await new Promise((resolve, reject) => uni.switchTab({ url: '/pages/index/index', success: () => {
+                        uni.$emit('desktop-tray-open'); this.$nextTick(resolve);
+                    }, fail: reject }));
+                } else if (action.kind === 'list') {
+                    uni.removeStorageSync('desktopOpenConversation');
+                    await new Promise((resolve, reject) => uni.switchTab({ url: '/pages/index/index', success: () => {
+                        uni.$emit('desktop-tray-list'); this.$nextTick(resolve);
+                    }, fail: reject }));
+                }
+            } catch (error) {
+                uni.showToast({ title: error.message || '无法打开会话，请重试', icon: 'none' });
+            }
+        },
         handleFriendRequestNotice(payload) {
+            // #ifdef H5
+            if (typeof window !== 'undefined') window.imDesktop?.setPendingFriends?.(payload.pendingReceivedCount);
+            // #endif
             notifyIncomingFriendRequest(payload).catch(error => console.error('好友申请提醒失败', error));
         },
         handleSessionReplaced(payload) {

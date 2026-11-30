@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeServerUrl, isSameOrigin } = require('./server-url.cjs');
+const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
@@ -22,6 +23,12 @@ let dimTrayIcon;
 let unreadCount = 0;
 let unreadSender = '';
 let unreadPreview = '';
+let unreadItems = [];
+let pendingFriendCount = 0;
+let trayNotice;
+let trayActionRevision = 0;
+let pendingTrayAction;
+let trayActionTimer;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
 const configPath = () => path.join(app.getPath('userData'), 'connection.json');
@@ -62,6 +69,7 @@ function createChatWindow() {
     window.setMenu(null);
     hideOnClose(window);
     window.on('focus', () => {
+        trayNotice?.hide();
         stopAttention();
         window.webContents.send('chat:focused');
     });
@@ -106,6 +114,7 @@ function hideOnClose(target) {
 }
 
 function restoreWindow(target = connectionWindow || window) {
+    trayNotice?.hide();
     if (!target || target.isDestroyed()) { showConnection(); return; }
     if (target.isMinimized()) target.restore();
     target.show();
@@ -135,6 +144,7 @@ function createTray() {
     tray.on('mouse-enter', () => {
         trayHovered = true;
         if (attentionTimer) tray.setImage(iconPath);
+        trayNotice?.show(tray.getBounds()).catch(error => console.error('无法显示未读消息窗口', error));
     });
     tray.on('mouse-leave', () => { trayHovered = false; });
     return menu;
@@ -154,14 +164,31 @@ function setUnreadMessage(sender, preview) {
 function updateTrayTooltip() {
     const count = unreadCount > 0 ? `${productName} · ${unreadCount} 条未读` : productName;
     const sender = unreadSender ? `最近发送者 ${unreadSender}` : '';
-    tray?.setToolTip([count, sender, unreadPreview].filter(Boolean).join('\n'));
+    // Native tooltips otherwise cover the clickable unread window.
+    tray?.setToolTip(noticeItems().length ? '' : [count, sender, unreadPreview].filter(Boolean).join('\n'));
 }
 
-function setUnreadSummary(count, sender, preview) {
+function noticeItems() {
+    return pendingFriendCount > 0
+        ? [{ id: 'new-friends', kind: 'friends', title: '新的朋友', unreadCount: pendingFriendCount }, ...unreadItems]
+        : unreadItems;
+}
+
+function refreshTrayNotice() {
+    trayNotice?.refresh();
+    if (trayHovered && noticeItems().length && !trayNotice?.getWindow()?.isVisible()) {
+        trayNotice?.show(tray.getBounds()).catch(error => console.error('无法显示未读消息窗口', error));
+    }
+}
+
+function setUnreadSummary(count, sender, preview, items) {
     if (!Number.isSafeInteger(count) || count < 0) return;
     unreadCount = count;
     setUnreadMessage(count ? sender : '', count ? preview : '');
+    unreadItems = normalizeItems(items, activeOrigin);
     updateTrayTooltip();
+    refreshTrayNotice();
+    if (!count && !pendingFriendCount) stopAttention();
 }
 
 function stopAttention() {
@@ -195,6 +222,7 @@ async function connect(value) {
         // Changing sites closes the old page before any new origin is trusted.
         if (window && activeOrigin !== origin) {
             stopAttention();
+            pendingFriendCount = 0;
             setUnreadSummary(0);
             window.destroy();
             window = null;
@@ -232,16 +260,40 @@ else {
         restoreWindow();
     });
     app.on('before-quit', () => { quitting = true; });
-    app.on('will-quit', () => { stopAttention(); tray?.destroy(); tray = null; });
+    app.on('will-quit', () => { clearTimeout(trayActionTimer); trayNotice?.destroy(); stopAttention(); tray?.destroy(); tray = null; });
     app.on('activate', () => restoreWindow());
     app.whenReady().then(async () => {
         Menu.setApplicationMenu(null);
         createTray();
+        const sendTrayAction = action => {
+            if (!window || window.isDestroyed()) return;
+            const ticket = ++trayActionRevision;
+            pendingTrayAction = ticket;
+            // Navigate before focusing so the previous active chat cannot become read accidentally.
+            window.webContents.send('chat:tray-action', { ...action, ticket });
+            clearTimeout(trayActionTimer);
+            trayActionTimer = setTimeout(() => {
+                if (pendingTrayAction === ticket) { pendingTrayAction = null; restoreWindow(window); }
+            }, 10000);
+        };
+        trayNotice = createTrayNotice({ getItems: noticeItems,
+            onOpen: item => sendTrayAction({ kind: item.kind, id: item.id }),
+            onMore: () => sendTrayAction({ kind: 'list' }), onDismiss: stopAttention });
         ipcMain.on('chat:attention', (event, sender, preview) => {
             if (trustedChatSender(event)) requestAttention(sender, preview);
         });
-        ipcMain.on('chat:unread', (event, count, sender, preview) => {
-            if (trustedChatSender(event)) setUnreadSummary(count, sender, preview);
+        ipcMain.on('chat:unread', (event, count, sender, preview, items) => {
+            if (trustedChatSender(event)) setUnreadSummary(count, sender, preview, items);
+        });
+        ipcMain.on('chat:friends', (event, count) => {
+            if (!trustedChatSender(event) || !Number.isSafeInteger(count) || count < 0) return;
+            pendingFriendCount = Math.min(count, 999999);
+            updateTrayTooltip(); refreshTrayNotice();
+            if (!unreadCount && !pendingFriendCount) stopAttention();
+        });
+        ipcMain.on('chat:tray-ready', (event, ticket) => {
+            if (!trustedChatSender(event) || ticket !== pendingTrayAction) return;
+            pendingTrayAction = null; clearTimeout(trayActionTimer); restoreWindow(window);
         });
         ipcMain.on('chat:appearance', (event, mode) => {
             if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {
@@ -270,3 +322,4 @@ else {
 module.exports.getTray = () => tray;
 module.exports.getTrayMenu = () => trayMenu;
 module.exports.isRequestingAttention = () => !!attentionTimer;
+module.exports.getNoticeWindow = () => trayNotice?.getWindow();

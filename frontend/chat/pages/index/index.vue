@@ -330,6 +330,8 @@ export default {
             signalr.on('Reconnected', this.handleReconnect);
             uni.$on('conversation-refresh', this.queueConversationRefresh);
             uni.$on('moments-notification-refresh', this.updateMomentBadge);
+            uni.$on('desktop-tray-open', this.openTrayConversation);
+            uni.$on('desktop-tray-list', this.showTrayConversationList);
         },
 
         stopObservingConversations() {
@@ -347,6 +349,8 @@ export default {
             signalr.off('Reconnected', this.handleReconnect);
             uni.$off('conversation-refresh', this.queueConversationRefresh);
             uni.$off('moments-notification-refresh', this.updateMomentBadge);
+            uni.$off('desktop-tray-open', this.openTrayConversation);
+            uni.$off('desktop-tray-list', this.showTrayConversationList);
         },
 
         queueConversationRefresh(payload) {
@@ -503,6 +507,19 @@ export default {
             uni.switchTab({
                 url: '/pages/contacts/contacts'
             });
+        },
+
+        openTrayConversation() {
+            const conversation = uni.getStorageSync('desktopOpenConversation');
+            if (!conversation?.id) return;
+            uni.removeStorageSync('desktopOpenConversation');
+            this.openDialogConversation(conversation);
+        },
+
+        showTrayConversationList() {
+            this.activeConversation = null;
+            this.keyword = '';
+            this.loadConversations();
         },
 
         openDialogConversation(conversation) {
