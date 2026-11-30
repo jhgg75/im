@@ -1561,7 +1561,6 @@
         border: 1px solid var(--wx-line);
         border-radius: 10px;
     }
-    .composer:focus-within { border-color: var(--wx-brand); }
     .composer:not(.composer-restricted) { display: flex; flex-direction: column; }
     .composer-inner { gap: 0; flex: 1; min-height: 0; }
     .composer-input { flex: 1 1 0; min-height: 0; max-height: none; --input-min-size: 0px; --input-max-size: none; --input-padding-block: 6px; padding: 6px 8px; border: 0; border-radius: 0; background: transparent; font-size: 14px; line-height: 1.6; }

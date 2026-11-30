@@ -3339,8 +3339,24 @@ export default {
             this.draft += emoji;
             this.recentEmojis = [emoji, ...this.recentEmojis.filter(value => value !== emoji)].slice(0, 10);
             uni.setStorageSync('recentEmojis:' + this.currentUserId, JSON.stringify(this.recentEmojis));
+            // #ifdef H5
+            if (this.isDesktopLayout) {
+                this.showEmojiPanel = false;
+                this.inputFocused = true;
+                this.pendingScrollToBottom = false;
+                clearTimeout(this.followScrollTimer);
+                this.scrollPulse += 1;
+                this.$nextTick(() => {
+                    const textarea = this.$refs.draftInput;
+                    textarea?.focus({ preventScroll: true });
+                    const cursor = this.draft.length;
+                    textarea?.setSelectionRange(cursor, cursor);
+                });
+            }
+            // #endif
             this.syncMentionPanel();
-            this.scheduleLayoutMeasure(this.isNearBottom);
+            // Desktop composer height is fixed; inserting text must not move history.
+            this.scheduleLayoutMeasure(!this.isDesktopLayout && this.isNearBottom);
         },
 
         formatMessageContent(item) {

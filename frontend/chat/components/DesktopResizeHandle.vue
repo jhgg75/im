@@ -57,8 +57,8 @@ export default {
 };
 </script>
 <style scoped>
-.desktop-resize-handle { position: absolute; z-index: 20; touch-action: none; }
+.desktop-resize-handle { position: absolute; z-index: 20; touch-action: none; background: transparent; }
 .resize-x { top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; }
 .resize-y { top: -3px; left: 0; right: 0; height: 6px; cursor: row-resize; }
-.desktop-resize-handle:hover, .desktop-resize-handle:focus-visible { background: var(--wx-accent-muted); outline: none; }
+.desktop-resize-handle:focus-visible { outline: 1px dotted var(--wx-text-3); outline-offset: -1px; }
 </style>

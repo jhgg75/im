@@ -69,6 +69,48 @@ const path = require('node:path');
             assert(gap <= 2, `History starts at the final position: gap ${gap}`);
             const current = await firstRow.boundingBox(); assert(Math.abs(current.y - before.y) <= 1, 'Opening/reading does not move the conversation row');
         }
+        async function checkEmojiPicker() {
+            const input = page.locator('.composer-input');
+            await input.fill('先写一点');
+            await page.waitForTimeout(160);
+            const scroll = page.locator('.native-scroll');
+            await scroll.evaluate(element => { element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 100); });
+            await page.waitForTimeout(50);
+            const position = await scroll.evaluate(element => element.scrollTop);
+            const pagePosition = await page.evaluate(() => document.scrollingElement.scrollTop);
+            await page.locator('.emoji-btn').click();
+            const openedPosition = await scroll.evaluate(element => element.scrollTop);
+            const choice = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item').first();
+            const emoji = (await choice.textContent()).trim();
+            await choice.click();
+            await page.locator('.emoji-panel').waitFor({ state: 'detached' });
+            assert.equal(await input.inputValue(), '先写一点' + emoji);
+            assert.equal(await input.evaluate(element => document.activeElement === element && element.selectionStart === element.value.length), true);
+            const afterPosition = await scroll.evaluate(element => element.scrollTop);
+            assert(Math.abs(afterPosition - position) <= 1, `Choosing an emoji preserves history scroll: ${position} -> open ${openedPosition} -> ${afterPosition}; route ${new URL(page.url()).hash}`);
+            assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), pagePosition);
+            await page.locator('.emoji-btn').click();
+            await page.locator('.recent-emoji-grid .emoji-item').first().click();
+            await page.locator('.emoji-panel').waitFor({ state: 'detached' });
+            assert.equal(await input.inputValue(), '先写一点' + emoji + emoji);
+            await page.locator('.emoji-btn').click();
+            await page.locator('.emoji-btn').click();
+            await page.locator('.emoji-panel').waitFor({ state: 'detached' });
+            await page.locator('.emoji-btn').click();
+            await page.locator('.chat-title').click();
+            await page.locator('.emoji-panel').waitFor({ state: 'detached' });
+            await input.fill('');
+        }
+        await checkEmojiPicker();
+        const webOrigin = new URL(page.url()).origin;
+        await page.goto(`${webOrigin}/#/pages/chat/chat?id=${groups[0].id}&title=${encodeURIComponent(titles[0])}`);
+        await page.locator('.desktop-chat .composer-input').waitFor();
+        await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
+        await page.waitForTimeout(300);
+        await checkEmojiPicker();
+        await page.goto(`${webOrigin}/#/`);
+        await page.locator('.conversation-row').filter({ hasText: titles[1] }).click();
+        await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
         async function drag(label, dx, dy) {
             const separator = page.getByRole('separator', { name: label }); const box = await separator.boundingBox();
             await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
@@ -183,6 +225,6 @@ const path = require('node:path');
         await page.waitForURL(/pages\/friends\/new\/new/);
         await api(reader, '/api/friend-requests/reject', { requestId: request.id });
         await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/chat-resize-1.0.1.png') });
-        console.log('PASS: stable chat, saved sizes, real incoming events, single/ten unread rows, dark mode, dismiss without read, more without read, direct chat and friend-request navigation');
+        console.log('PASS: stable chat, embedded/detail emoji select/recent/toggle/outside dismissal without scroll, saved sizes, real incoming events, unread tray rows and navigation');
     } finally { await application.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

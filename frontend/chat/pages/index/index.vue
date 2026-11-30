@@ -1160,14 +1160,15 @@ export default {
         min-height: 65px;
         padding: 10px var(--row-gutter);
         cursor: pointer;
+        transition: none;
 
         &:hover { background: var(--wx-pressed); }
         &.selected {
             background: var(--wx-conversation-selected);
             color: var(--wx-conversation-selected-title);
-            box-shadow: inset 3px 0 var(--wx-conversation-selected-edge, var(--wx-brand));
+            box-shadow: none;
         }
-        &.selected .name { color: var(--wx-conversation-selected-title); font-weight: 600; }
+        &.selected .name { color: var(--wx-conversation-selected-title); font-weight: 400; }
         &.selected .preview { color: var(--wx-conversation-selected-meta); }
         &.selected .time, &.selected .status-tip { color: var(--wx-conversation-selected-time); }
         &.selected .mention-alert { color: var(--wx-conversation-selected-mention, var(--wx-danger)); }
@@ -1175,6 +1176,7 @@ export default {
     }
 
     .swipe-row.with-divider .conversation-row::after { height: 1px; }
+    .swipe-row.with-divider .conversation-row.selected::after { display: none; }
     .avatar { border-radius: 5px; font-size: 16px; }
     .badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
     .badge-muted { width: 8px; min-width: 8px; height: 8px; padding: 0; }
