@@ -147,6 +147,7 @@ export default {
 }
 
 .compact {
+    background: transparent;
     .section-label { margin: 0 0 10px; font-size: 13px; }
     .appearance-card { border-width: 1px; border-radius: 5px; }
     .appearance-row { min-height: 52px; gap: 12px; padding: 0 14px; }

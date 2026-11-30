@@ -48,7 +48,7 @@ function showConnection(error = '') {
     if (connectionWindow && !connectionWindow.isDestroyed()) { restoreWindow(connectionWindow); return; }
     connectionWindow = new BrowserWindow({
         width: 520, height: 530, resizable: false, title: '连接 IM', autoHideMenuBar: true, icon: path.join(__dirname, 'assets/icon.ico'),
-        backgroundColor: '#f5f5f5',
+        backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#f5f5f5',
         webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true }
     });
     connectionWindow.setMenu(null);
@@ -63,7 +63,7 @@ function createChatWindow() {
     if (window && !window.isDestroyed()) return;
     window = new BrowserWindow({
         width: 1180, height: 800, minWidth: 960, minHeight: 640, show: false,
-        title: 'IM', backgroundColor: '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
+        title: 'IM', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
         webPreferences: { preload: path.join(__dirname, 'chat-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false }
     });
     window.setMenu(null);
@@ -298,6 +298,8 @@ else {
         ipcMain.on('chat:appearance', (event, mode) => {
             if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {
                 nativeTheme.themeSource = mode;
+                window.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#ededed');
+                connectionWindow?.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#f5f5f5');
             }
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());

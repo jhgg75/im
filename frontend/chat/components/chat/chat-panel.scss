@@ -1521,7 +1521,7 @@
 
 .desktop-chat {
     .favorites-overlay { background: transparent; }
-    .chat-top { height: 48px; min-height: 48px; flex: 0 0 48px; padding: 0 20px; box-sizing: border-box; background: var(--wx-card); border-bottom: 1px solid var(--wx-line-soft); }
+    .chat-top { height: 48px; min-height: 48px; flex: 0 0 48px; padding: 0 20px; box-sizing: border-box; background: var(--wx-chat-header); border-bottom: 1px solid var(--wx-line-soft); }
     .chat-top-center { padding: 0; text-align: left; }
     .chat-title { font-size: 15px; font-weight: 600; line-height: 1.4; }
     .chat-top-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
@@ -1557,7 +1557,7 @@
         flex: 0 0 auto;
         margin: 0 14px 12px;
         padding: 8px 10px;
-        background: var(--wx-card);
+        background: var(--wx-composer);
         border: 1px solid var(--wx-line);
         border-radius: 10px;
     }

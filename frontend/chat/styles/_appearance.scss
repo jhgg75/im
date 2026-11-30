@@ -28,6 +28,13 @@ page,
     --wx-bubble-out-text: #16311d;
     --wx-chat-bg: #ededed;
     --wx-dim-button: #e8e8e8;
+    --wx-chat-header: var(--wx-card);
+    --wx-composer: var(--wx-card);
+    --wx-list-search: var(--wx-card);
+    --wx-conversation-selected: var(--wx-accent-muted);
+    --wx-conversation-selected-title: var(--wx-brand-deep);
+    --wx-conversation-selected-meta: var(--wx-text-2);
+    --wx-conversation-selected-time: var(--wx-text-3);
     --wx-radius-xl: 24rpx;
     --wx-radius-lg: 18rpx;
     --wx-radius-md: 12rpx;
@@ -36,32 +43,41 @@ page,
 .im-theme-dark,
 html[data-im-theme='dark'] {
     color-scheme: dark;
-    --wx-bg: #17191b;
-    --wx-card: #202326;
-    --wx-card-muted: #2d3033;
-    --wx-line: #3d4348;
-    --wx-line-soft: #303438;
-    --wx-text: #edf0ef;
-    --wx-text-2: #bec5c1;
-    --wx-text-3: #a0aba5;
-    --wx-brand: #54d790;
-    --wx-brand-deep: #8ae5b1;
-    --wx-on-brand: #12281b;
+    --wx-bg: #1e1e1f;
+    --wx-card: #2b2b2c;
+    --wx-card-muted: #2f2f30;
+    --wx-line: #383839;
+    --wx-line-soft: #323233;
+    --wx-text: #e1e1e5;
+    --wx-text-2: #b4b4b8;
+    --wx-text-3: #929296;
+    --wx-brand: #0da869;
+    --wx-brand-deep: #5ed69f;
+    --wx-on-brand: #082719;
     --wx-danger: #ff7679;
     --wx-badge: #f43530;
     --wx-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.18);
-    --wx-pressed: #303635;
-    --wx-input: #2b3030;
-    --wx-link: #9bdbb7;
+    --wx-pressed: #39393a;
+    --wx-input: #39393a;
+    --wx-link: #9cbbde;
     --wx-overlay: rgba(0, 0, 0, 0.62);
-    --wx-accent-muted: #243c2e;
-    --wx-nav: #202326;
-    --wx-rail: var(--wx-nav);
-    --wx-bubble-in: #2d3033;
-    --wx-bubble-out: #27583d;
+    --wx-accent-muted: #294238;
+    --wx-nav: #2f2f30;
+    --wx-rail: #252526;
+    --wx-bubble-in: #2f2f30;
+    --wx-bubble-out: #285b40;
     --wx-bubble-out-text: #e8f5eb;
-    --wx-chat-bg: #171819;
-    --wx-dim-button: #303633;
+    --wx-chat-bg: #1e1e1f;
+    --wx-dim-button: #39393a;
+    --wx-chat-header: #1e1e1f;
+    --wx-composer: #1e1e1f;
+    --wx-list-search: #39393a;
+    --wx-conversation-selected: #0da869;
+    --wx-conversation-selected-title: #fff;
+    --wx-conversation-selected-meta: #e0f4eb;
+    --wx-conversation-selected-time: #d0ecdf;
+    --wx-conversation-selected-edge: transparent;
+    --wx-conversation-selected-mention: #fff;
 }
 
 /* #ifdef H5 */
@@ -88,7 +104,7 @@ html[data-im-theme='dark'] {
 
     .im-theme-dark,
     html[data-im-theme='dark'] {
-        --wx-rail: #252929;
+        --wx-rail: #252526;
     }
 }
 /* #endif */

@@ -4,7 +4,7 @@ import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
     light: { background: '#ededed', text: '#48554e', active: '#087848', border: 'black' },
-    dark: { background: '#202326', text: '#a0aba5', active: '#54d790', border: 'white' }
+    dark: { background: '#2f2f30', text: '#929296', active: '#0da869', border: 'white' }
 };
 const themeMode = ref('light');
 let stopAppearanceLayout;
@@ -42,7 +42,7 @@ export function syncAppearanceChrome() {
         const desktop = getWebLayout().desktop;
         if (desktop) {
             palette = themeMode.value === 'dark'
-                ? { ...palette, background: '#252929' }
+                ? { ...palette, background: '#252526' }
                 : { ...palette, background: '#e7e9e9' };
         }
         document.documentElement.dataset.imTheme = themeMode.value;

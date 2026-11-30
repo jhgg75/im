@@ -1148,7 +1148,7 @@ export default {
     .add-btn:hover, .quick-item:hover { background: var(--wx-pressed); }
 
     .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 8px; padding: 0 12px; }
-    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-card); }
+    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-list-search); }
     .search-input { font-size: 12px; }
     .clear-search { width: 25px; margin-right: -8px; }
     .desktop-add-btn { --ui-icon-size: 17px; width: 30px; height: 30px; border: 1px solid var(--wx-line-soft); border-radius: 7px; color: var(--wx-text-2); }
@@ -1163,10 +1163,15 @@ export default {
 
         &:hover { background: var(--wx-pressed); }
         &.selected {
-            background: var(--wx-accent-muted);
-            box-shadow: inset 3px 0 var(--wx-brand);
+            background: var(--wx-conversation-selected);
+            color: var(--wx-conversation-selected-title);
+            box-shadow: inset 3px 0 var(--wx-conversation-selected-edge, var(--wx-brand));
         }
-        &.selected .name { color: var(--wx-brand-deep); font-weight: 600; }
+        &.selected .name { color: var(--wx-conversation-selected-title); font-weight: 600; }
+        &.selected .preview { color: var(--wx-conversation-selected-meta); }
+        &.selected .time, &.selected .status-tip { color: var(--wx-conversation-selected-time); }
+        &.selected .mention-alert { color: var(--wx-conversation-selected-mention, var(--wx-danger)); }
+        &.selected .badge { box-shadow: 0 0 0 3rpx var(--wx-conversation-selected); }
     }
 
     .swipe-row.with-divider .conversation-row::after { height: 1px; }

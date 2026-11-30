@@ -15,3 +15,12 @@ button:hover { background: #1acc71; }
 button:focus-visible { outline: 2px solid #087848; outline-offset: 3px; }
 button:disabled { opacity: .6; cursor: wait; }
 footer { margin-top: 25px; color: #888; font-size: 12px; text-align: center; }
+@media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; color: #e1e1e5; background: #1e1e1f; }
+    p, #hint, footer { color: #b4b4b8; }
+    input { color: #e1e1e5; background: #39393a; border-color: #484849; }
+    input:focus-visible, button:focus-visible { outline-color: #0da869; }
+    button { background: #0da869; color: #082719; }
+    button:hover { background: #16b875; }
+    #error { color: #ff7679; }
+}
