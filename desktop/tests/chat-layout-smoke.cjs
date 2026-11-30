@@ -218,10 +218,7 @@ const path = require('node:path');
                 }));
             throw Error('Unread popup did not appear');
         }
-        if (!executable || process.env.IM_DESKTOP_TEST_SERVER_URL) await page.evaluate(async () => {
-            const { default: signalr } = await import('/utils/signalr.js');
-            await signalr.start();
-        });
+        // Verify the connection started by the actual page lifecycle, including production bundles.
         const window = await application.browserWindow(page); await window.evaluate(w => w.hide());
         await send(sender, groups[0].id, '后台新消息闪烁验收');
         await waitAttention(true);
@@ -266,6 +263,7 @@ const path = require('node:path');
         await notice.locator('#more').click();
         await page.waitForFunction(() => document.visibilityState === 'visible');
         await page.locator('.chat-title').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => document.querySelectorAll('.conversation-row .badge').length === 12);
         assert.equal(await page.locator('.conversation-row .badge').count(), 12, 'More opens the list without reading the previously active chat');
         await window.evaluate(w => w.hide());
         notice = await hoverTray();
