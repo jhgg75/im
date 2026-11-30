@@ -59,6 +59,7 @@ const path = require('node:path');
         await page.locator('.submit-btn').click();
         await page.locator('.page-shell.desktop .conversation-pane').waitFor();
         if (process.env.IM_DESKTOP_VERIFY_UPDATES === 'true') {
+            const version = await application.evaluate(({ app }) => app.getVersion());
             await application.evaluate(({ app, dialog }) => {
                 app.testUpdateDialogs = [];
                 app.testOriginalMessageBox = dialog.showMessageBox;
@@ -69,14 +70,14 @@ const path = require('node:path');
             });
             await page.locator('.rail-menu-button').click();
             await page.getByRole('menuitem', { name: '设置', exact: true }).click();
-            await page.locator('.rail-update-version').filter({ hasText: '1.0.11' }).waitFor();
+            await page.locator('.rail-update-version').filter({ hasText: version }).waitFor();
             await page.locator('.rail-check-update').click();
             await page.locator('.rail-update-status').filter({ hasText: '当前已是最新可用版本' }).waitFor();
             assert(await application.evaluate(({ app }) => app.testUpdateDialogs.some(item => item.title === '检查更新')), 'Settings invokes the native verified updater');
             await application.evaluate(({ app, dialog }) => { dialog.showMessageBox = app.testOriginalMessageBox; });
-            await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/settings-check-update-1.0.11.png') });
+            await page.screenshot({ path: path.resolve(__dirname, `../../output/desktop/settings-check-update-${version}.png`) });
             await page.locator('.rail-dialog-close').click();
-            console.log('PASS: packaged settings shows 1.0.11 and checks the production signed release through native IPC');
+            console.log(`PASS: packaged settings shows ${version} and checks the production signed release through native IPC`);
         }
         const firstRow = page.locator('.conversation-row').filter({ hasText: titles[0] });
         await firstRow.waitFor();
@@ -309,6 +310,42 @@ const path = require('node:path');
         await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
         await page.waitForTimeout(300);
         console.log('PASS: clipboard draft/remove/explicit Enter send, top-right image close/Escape, tab cache reuse and realtime refresh while hidden');
+        const holdingBackTears = '\u{1F979}';
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('DOM.enable');
+        await cdp.send('CSS.enable');
+        async function checkColorEmoji(selector) {
+            await page.locator(selector).waitFor();
+            await page.waitForFunction(emoji => document.fonts.check('16px "IM Color Emoji"', emoji), holdingBackTears);
+            const { root } = await cdp.send('DOM.getDocument');
+            const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+            const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+            assert(fonts.some(font => font.isCustomFont && /Noto Color Emoji/i.test(font.familyName) && font.glyphCount > 0),
+                `The expected glyph uses the shipped color font: ${JSON.stringify(fonts)}`);
+        }
+        await page.locator('.emoji-btn').click();
+        const emojiButton = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item').filter({ hasText: holdingBackTears });
+        await emojiButton.waitFor();
+        await emojiButton.evaluate(button => { button.dataset.emojiVerification = 'picker'; });
+        await checkColorEmoji('[data-emoji-verification="picker"] uni-text > span');
+        await emojiButton.click();
+        assert.equal(await page.locator('.composer-input').inputValue(), holdingBackTears);
+        await page.locator('.composer-input').press('Enter');
+        await page.locator('.bubble.mine').filter({ hasText: holdingBackTears }).waitFor();
+        await send(sender, groups[1].id, holdingBackTears);
+        const receivedEmoji = page.locator('.bubble:not(.mine)').filter({ hasText: holdingBackTears });
+        await receivedEmoji.waitFor();
+        assert.equal(await receivedEmoji.innerText(), holdingBackTears);
+        const emojiBubbleSelector = '#' + await receivedEmoji.locator('..').locator('..').getAttribute('id') + ' .bubble uni-text > span';
+        await checkColorEmoji(emojiBubbleSelector);
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/holding-back-tears-emoji.png') });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.locator('.conversation-row').filter({ hasText: titles[1] }).click();
+        await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
+        assert.equal(await receivedEmoji.innerText(), holdingBackTears);
+        await checkColorEmoji(emojiBubbleSelector);
+        await cdp.detach();
+        console.log('PASS: U+1F979 selection, outgoing and incoming text, history, and actual color font rendering');
         await send(sender, groups[1].id, '😄👍');
         const shortReply = page.locator('.bubble:not(.mine)').filter({ hasText: /^😄👍$/ }); await shortReply.waitFor();
         assert.equal(await shortReply.textContent(), '😄👍');
