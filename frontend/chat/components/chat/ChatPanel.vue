@@ -128,6 +128,13 @@
                                         </view>
                                         <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
                                     </view>
+                                    <button v-else-if="Number(item.type) === 3" class="file-message" role="button"
+                                        :aria-label="`下载文件 ${getFileName(item)}`" :disabled="!!downloadingFileId" :aria-disabled="!!downloadingFileId"
+                                        @click.stop="downloadFileMessage(item)">
+                                        <UiIcon name="file" />
+                                        <view class="file-message-main"><text class="file-message-name ellipsis">{{ getFileName(item) }}</text>
+                                            <text class="file-message-size">{{ downloadingFileId === item.id ? '下载中...' : formatFileSize(getMessageExtra(item).fileSize) }}</text></view>
+                                    </button>
                                     <block v-else v-for="(part, partIndex) in getMessageParts(item)" :key="`${item.id}-${partIndex}`">
                                         <text
                                             v-if="part.type === 'mention'"
@@ -472,8 +479,9 @@
                             <UiIcon name="smile" />
                         </button>
                         <button class="tool-btn favorites-btn" aria-label="收藏" :disabled="sending" @tap="openFavoritesModal"><UiIcon name="favorites" /></button>
-                        <button class="tool-btn attach-btn" aria-label="添加附件" :disabled="sending" @tap="openAttachmentSheet">
-                            <UiIcon name="paperclip" />
+                        <button class="tool-btn attach-btn" role="button" :aria-label="isDesktopLayout ? '发送文件' : '添加附件'"
+                            :title="isDesktopLayout ? '发送文件' : '添加附件'" :disabled="sending || !!filePicker" :aria-disabled="sending || !!filePicker" @tap="openAttachmentSheet">
+                            <UiIcon :name="isDesktopLayout ? 'folder' : 'paperclip'" />
                         </button>
                         <button v-if="isGroupConversation" class="tool-btn mention-btn" aria-label="提及群成员" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
                             <UiIcon name="at-sign" />
@@ -618,6 +626,8 @@ export default {
             pendingContextPress: '',
             messageMenu: null,
             sending: false,
+            filePicker: null,
+            downloadingFileId: '',
             historyLoading: false,
             hasMore: true,
             beforeSequence: null,
@@ -979,6 +989,8 @@ export default {
         this.initPage();
     },
     beforeUnmount() {
+        this.filePicker?.remove();
+        this.filePicker = null;
         this.disposed = true;
         this.favoritesRequest += 1;
         this.preferencesRequest += 1;
@@ -2053,6 +2065,13 @@ export default {
                 return;
             }
 
+            // #ifdef H5
+            if (this.isDesktopLayout) {
+                this.chooseDesktopFile();
+                return;
+            }
+            // #endif
+
             uni.showActionSheet({
                 itemList: ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'],
                 success: ({ tapIndex }) => {
@@ -2069,6 +2088,86 @@ export default {
                     this.toggleVoiceRecording();
                 }
             });
+        },
+
+        chooseDesktopFile() {
+            // #ifdef H5
+            if (this.filePicker || this.sending || this.speechRestriction) return;
+            this.showEmojiPanel = false;
+            this.showMentionPanel = false;
+            const conversationId = this.conversationId;
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.hidden = true;
+            this.filePicker = input;
+            const cleanup = () => { input.remove(); if (this.filePicker === input) this.filePicker = null; };
+            input.addEventListener('cancel', cleanup, { once: true });
+            input.addEventListener('change', () => {
+                const file = input.files?.[0];
+                cleanup();
+                if (file && !this.disposed && conversationId === this.conversationId) this.sendFileMessage(file);
+            }, { once: true });
+            document.body.appendChild(input);
+            input.click();
+            // #endif
+        },
+
+        async sendFileMessage(file) {
+            if (!file || this.sending || this.speechRestriction || this.disposed) return;
+            if (!file.size || file.size > 100 * 1024 * 1024) {
+                showToast(file.size ? '文件不能超过 100 MB' : '不能发送空文件');
+                return;
+            }
+            const conversationId = this.conversationId;
+            this.sending = true;
+            uni.showLoading({ title: '文件发送中...' });
+            try {
+                const result = await messageApi.uploadFile(file);
+                if (!this.disposed && conversationId === this.conversationId) await this.sendUploadedMediaMessage(result, 3);
+            } catch (error) {
+                console.error('文件发送失败', error);
+                showToast(error.message || '文件发送失败，请重试');
+            } finally {
+                this.sending = false;
+                uni.hideLoading();
+            }
+        },
+
+        getFileName(item) {
+            return String(this.getMessageExtra(item).fileName || '文件').replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').slice(0, 180);
+        },
+
+        formatFileSize(value) {
+            const size = Number(value);
+            if (!Number.isFinite(size) || size < 0) return '文件';
+            if (size < 1024) return `${size} B`;
+            return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+        },
+
+        async downloadFileMessage(item) {
+            if (item.recalledAt || this.downloadingFileId || !item.mediaReference) return;
+            this.downloadingFileId = item.id;
+            try {
+                // #ifdef H5
+                const bytes = await messageApi.downloadFile(item.mediaReference);
+                if (this.disposed) return;
+                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+                const link = document.createElement('a');
+                link.href = url; link.download = this.getFileName(item); link.hidden = true;
+                document.body.appendChild(link); link.click(); link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                // #endif
+                // #ifndef H5
+                const filePath = await messageApi.downloadFileToTemp(item.mediaReference);
+                if (this.disposed) return;
+                uni.openDocument({ filePath, fileType: this.getFileName(item).split('.').pop().toLowerCase(), showMenu: true,
+                    fail: () => showToast('文件已下载，当前设备无法预览该格式') });
+                // #endif
+            } catch (error) {
+                showToast(error.message || '文件下载失败，请重试');
+            } finally {
+                this.downloadingFileId = '';
+            }
         },
 
         chooseImageMessage() {
@@ -3209,7 +3308,8 @@ export default {
             }
 
             try {
-                return JSON.parse(item.extraData);
+                const extra = JSON.parse(item.extraData);
+                return extra && typeof extra === 'object' && !Array.isArray(extra) ? extra : {};
             } catch (error) {
                 return {};
             }
@@ -3368,7 +3468,7 @@ export default {
         },
 
         isMediaMessage(item) {
-            return Number(item.type) === 2 || Number(item.type) === 4 || Number(item.type) === 5;
+            return [2, 3, 4, 5].includes(Number(item.type));
         },
 
         getMessageExtra(item) {

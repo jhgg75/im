@@ -35,6 +35,8 @@ page,
     --wx-conversation-selected-title: var(--wx-brand-deep);
     --wx-conversation-selected-meta: var(--wx-text-2);
     --wx-conversation-selected-time: var(--wx-text-3);
+    --wx-scrollbar-thumb: #a6a6a8;
+    --wx-scrollbar-thumb-hover: #909092;
     --wx-radius-xl: 24rpx;
     --wx-radius-lg: 18rpx;
     --wx-radius-md: 12rpx;
@@ -77,6 +79,8 @@ html[data-im-theme='dark'] {
     --wx-conversation-selected-meta: #e0f4eb;
     --wx-conversation-selected-time: #d0ecdf;
     --wx-conversation-selected-mention: #fff;
+    --wx-scrollbar-thumb: #666667;
+    --wx-scrollbar-thumb-hover: #7b7b7c;
 }
 
 /* #ifdef H5 */

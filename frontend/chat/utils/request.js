@@ -333,7 +333,9 @@ async function baseRequest({
     data,
     header = {},
     withAuth = true,
-    retryOnUnauthorized = true
+    retryOnUnauthorized = true,
+    responseType = 'text',
+    timeout = TIMEOUT
 }) {
     const requestHeader = {
         'Content-Type': 'application/json',
@@ -354,7 +356,9 @@ async function baseRequest({
             url: url.startsWith('http') ? url : `${getBaseUrl()}${url}`,
             method,
             data,
-            header: requestHeader
+            header: requestHeader,
+            responseType,
+            timeout
         });
     } catch (error) {
         console.error('网络请求失败', error);
@@ -378,6 +382,8 @@ async function baseRequest({
                 data,
                 header,
                 withAuth,
+                responseType,
+                timeout,
                 retryOnUnauthorized: false
             });
         } catch (error) {
@@ -406,6 +412,16 @@ async function baseRequest({
 }
 
 export const request = {
+    downloadFile(url) {
+        return new Promise((resolve, reject) => uni.downloadFile({
+            url: url.startsWith('http') ? url : `${getBaseUrl()}${url}`,
+            timeout: 120000,
+            success: response => response.statusCode === 200
+                ? resolve(response.tempFilePath)
+                : reject(new Error(getStatusMessage(response.statusCode, '下载失败'))),
+            fail: error => reject(new Error(normalizeNetworkError(error)))
+        }));
+    },
     get(url, data = {}, options = {}) {
         return baseRequest({
             url,

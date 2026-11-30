@@ -16,8 +16,8 @@ public sealed class ProtectedMessageMedia(
     private const string MessagePrefix = "media1.";
     private static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(30);
 
-    public string CreateUploadReference(string category, string name) =>
-        FilePrefix + wire.ProtectReference("message-file", new MediaFile(category, name));
+    public string CreateUploadReference(string category, string name, string? downloadName = null) =>
+        FilePrefix + wire.ProtectReference("message-file", new MediaFile(category, name, downloadName));
 
     public async Task<string> ResolveSendReferenceAsync(Guid userId, int type, string reference, CancellationToken cancellationToken)
     {
@@ -36,7 +36,7 @@ public sealed class ProtectedMessageMedia(
         {
             throw new ValidationException("附件不可用，请重新选择文件");
         }
-        return CreateUploadReference(asset.Category, asset.Name);
+        return CreateUploadReference(asset.Category, asset.Name, asset.DownloadName);
     }
 
     public MessageResponse Project(Guid viewer, MessageResponse message)
@@ -98,7 +98,7 @@ public sealed class ProtectedMessageMedia(
         {
             return null;
         }
-        return new MessageMediaDownload(stream, asset.Category, asset.Name);
+        return new MessageMediaDownload(stream, asset.Category, asset.Name, asset.DownloadName);
     }
 
     private async Task<MediaFile?> ResolveSourceAsync(MediaSource source, CancellationToken cancellationToken)
@@ -147,9 +147,9 @@ public sealed class ProtectedMessageMedia(
             : null;
     }
 
-    private static string? CategoryFor(int type) => type switch { 2 => "images", 4 => "audios", 5 => "videos", _ => null };
+    private static string? CategoryFor(int type) => type switch { 2 => "images", 3 => "files", 4 => "audios", 5 => "videos", _ => null };
 
-    private sealed record MediaFile(string Category, string Name);
+    private sealed record MediaFile(string Category, string Name, string? DownloadName = null);
     private sealed record MediaSource(Guid Viewer, Guid ConversationId, Guid MessageId);
     private sealed record MediaTicket(MediaSource Source, DateTime ExpiresAt);
 }

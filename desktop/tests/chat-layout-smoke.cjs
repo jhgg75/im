@@ -126,6 +126,64 @@ const path = require('node:path');
         await page.locator('.conversation-row').filter({ hasText: titles[0] }).click();
         await page.getByRole('separator', { name: '调整聊天输入区高度' }).waitFor();
         assert.equal(Number(await page.getByRole('separator', { name: '调整聊天输入区高度' }).getAttribute('aria-valuenow')), height);
+        const attachmentButton = page.getByRole('button', { name: '发送文件', exact: true });
+        assert.equal(await attachmentButton.getAttribute('title'), '发送文件');
+        assert((await attachmentButton.locator('img').getAttribute('src')).includes('/folder.svg'));
+        let uploadCount = 0;
+        page.on('request', request => { if (request.url().includes('/api/messages/upload?asFile=true')) uploadCount++; });
+        const cancelledChooser = page.waitForEvent('filechooser'); await attachmentButton.click();
+        assert.equal((await cancelledChooser).isMultiple(), false);
+        await (await cancelledChooser).setFiles([]);
+        await page.waitForTimeout(100); assert.equal(uploadCount, 0);
+        assert.equal(await attachmentButton.isEnabled(), true);
+        const emptyChooser = page.waitForEvent('filechooser'); await attachmentButton.click();
+        await (await emptyChooser).setFiles({ name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) });
+        await page.getByText('不能发送空文件', { exact: true }).waitFor(); assert.equal(uploadCount, 0);
+
+        const pattern = '**/api/messages/upload?asFile=true';
+        let releaseUpload; const uploadGate = new Promise(resolve => { releaseUpload = resolve; });
+        const holdUpload = async route => { await uploadGate; await route.continue(); };
+        await page.route(pattern, holdUpload);
+        const fileName = '文件发送验收.txt', fileBytes = Buffer.from('这是通过系统文件选择入口发送的测试内容。\n');
+        await page.locator('.composer-input').fill('待发送的文字');
+        const choose = page.waitForEvent('filechooser'); await attachmentButton.click();
+        const uploading = page.waitForRequest(request => request.url().includes('/api/messages/upload?asFile=true'));
+        await (await choose).setFiles({ name: fileName, mimeType: 'text/plain', buffer: fileBytes });
+        await uploading;
+        await page.waitForFunction(() => document.querySelector('.attach-btn').getAttribute('aria-disabled') === 'true');
+        assert.equal(await attachmentButton.isDisabled(), true);
+        releaseUpload();
+        const fileCard = page.locator('.file-message').filter({ hasText: fileName }); await fileCard.waitFor();
+        await page.unroute(pattern, holdUpload);
+        assert.equal(await page.locator('.composer-input').inputValue(), '待发送的文字', 'Sending a file preserves the text draft');
+        assert.equal(uploadCount, 1); assert.equal(await page.locator('.uni-actionsheet').isVisible(), false);
+        await page.locator('.composer-input').fill('');
+        const downloadPath = path.join(profile, 'received-file.txt');
+        await application.evaluate(({ app, session }, savePath) => {
+            session.defaultSession.once('will-download', (_event, item) => {
+                app.attachmentFileName = item.getFilename();
+                item.setSavePath(savePath);
+                item.once('done', (_itemEvent, state) => { app.attachmentDownloadState = state; });
+            });
+        }, downloadPath);
+        await fileCard.click();
+        for (let i = 0; i < 80; i++) {
+            if (await application.evaluate(({ app }) => app.attachmentDownloadState) === 'completed') break;
+            await page.waitForTimeout(100);
+        }
+        assert.equal(await application.evaluate(({ app }) => app.attachmentDownloadState), 'completed');
+        assert.equal(await application.evaluate(({ app }) => app.attachmentFileName), fileName);
+        assert.deepEqual(await fs.readFile(downloadPath), fileBytes, 'Downloaded bytes match the selected file');
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/file-attachment-1.0.7.png') });
+        const failedUpload = async route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, message: '附件服务暂不可用' }) });
+        await page.route(pattern, failedUpload);
+        const failing = page.waitForEvent('filechooser'); await attachmentButton.click();
+        await (await failing).setFiles({ name: 'retry.txt', mimeType: 'text/plain', buffer: fileBytes });
+        await page.getByText('附件服务暂不可用', { exact: true }).waitFor();
+        assert.equal(await attachmentButton.isEnabled(), true);
+        assert.equal(await page.locator('.file-message').count(), 1, 'Failed upload creates no message');
+        await page.unroute(pattern, failedUpload);
+        console.log('PASS: native file chooser, folder tooltip, cancel/empty, pending guard, file card, unchanged draft, real binary download and upload failure recovery');
         // DevTools mouse events do not move the Windows cursor. Keep the native hover probe inside
         // the popup during interactions, then explicitly move it outside to verify dismissal.
         await application.evaluate(({ app, screen }) => {

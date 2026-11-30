@@ -9,7 +9,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
 {
     private const int BlockSize = 64 * 1024;
     private const int HeaderSize = sizeof(long) + MessageContentProtector.BlockOverhead;
-    private static readonly string[] Categories = ["images", "videos", "audios"];
+    private static readonly string[] Categories = ["images", "videos", "audios", "files"];
     private readonly string _root = configuration["ChatEncryption:MediaPath"]
         ?? Path.Combine(environment.ContentRootPath, "data", "message-media");
 

@@ -1142,6 +1142,15 @@ export default {
         border-right: 1px solid var(--wx-line);
     }
 
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view) { scrollbar-gutter: stable; }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar) { width: 6px; }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar-track) { background: transparent; }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar-thumb) { min-height: 40px; border-radius: 3px; background: var(--wx-scrollbar-thumb); }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar-thumb:hover) { background: var(--wx-scrollbar-thumb-hover); }
+    @supports not selector(::-webkit-scrollbar) {
+        .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view) { scrollbar-width: thin; scrollbar-color: var(--wx-scrollbar-thumb) transparent; }
+    }
+
     .top-bar { min-height: 54px; padding: 0 14px 0 16px; background: var(--list-surface); }
     .page-title { font-size: 17px; }
     .add-btn { width: 32px; height: 32px; border-radius: 8px; }

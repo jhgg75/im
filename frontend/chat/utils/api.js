@@ -181,6 +181,20 @@ export const messageApi = {
         return openChatEnvelope('upload', await request.uploadBlob('/api/messages/upload', file, 'file'));
     },
 
+    async uploadFile(file) {
+        return openChatEnvelope('upload', await request.uploadBlob('/api/messages/upload?asFile=true', file, 'file'));
+    },
+
+    async downloadFile(reference) {
+        const link = await this.renewMedia(reference);
+        return request.get(link.url, {}, { responseType: 'arraybuffer', timeout: 120000, withAuth: false });
+    },
+
+    async downloadFileToTemp(reference) {
+        const link = await this.renewMedia(reference);
+        return request.downloadFile(link.url);
+    },
+
     markRead(conversationId, messageIds = []) {
         return postEncrypted('/api/messages/read', 'read', {
             conversationId,

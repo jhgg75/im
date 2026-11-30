@@ -328,6 +328,13 @@
     object-fit: contain;
 }
 
+.file-message { display: flex; align-items: center; gap: 12px; width: 244px; max-width: 60vw; padding: 14px; border: 1px solid var(--wx-line); border-radius: 5px; background: var(--wx-card); color: var(--wx-text); text-align: left; cursor: pointer; --ui-icon-size: 34px; }
+.file-message:hover { background: var(--wx-card-muted); }
+.file-message:focus-visible { outline: 1px solid var(--wx-brand); outline-offset: 2px; }
+.file-message-main { display: flex; flex-direction: column; gap: 7px; min-width: 0; flex: 1; }
+.file-message-name { display: block; font-size: 14px; line-height: 1.4; }
+.file-message-size { color: var(--wx-text-3); font-size: 12px; line-height: 1.3; }
+
 .message-video {
     width: min(460rpx, 62vw);
     height: 300rpx;

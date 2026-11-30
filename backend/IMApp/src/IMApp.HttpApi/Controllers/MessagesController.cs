@@ -51,7 +51,7 @@ public class MessagesController : ControllerBase
     [HttpPost("upload")]
     [StreamMultipart]
     [RequestSizeLimit(101 * 1024 * 1024)]
-    public async Task<IActionResult> Upload(CancellationToken cancellationToken)
+    public async Task<IActionResult> Upload(CancellationToken cancellationToken, [FromQuery] bool asFile = false)
     {
         if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var formType) ||
             !string.Equals(formType.MediaType.Value, "multipart/form-data", StringComparison.OrdinalIgnoreCase) ||
@@ -67,7 +67,9 @@ public class MessagesController : ControllerBase
             {
                 if (section.AsFileSection() is { } file && file.Name == "file")
                 {
-                    return await SaveUploadAsync(file, cancellationToken);
+                    return asFile
+                        ? await SaveFileUploadAsync(file, cancellationToken)
+                        : await SaveUploadAsync(file, cancellationToken);
                 }
             }
         }
@@ -77,6 +79,41 @@ public class MessagesController : ControllerBase
         }
 
         return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("请选择要发送的文件"));
+    }
+
+    private async Task<IActionResult> SaveFileUploadAsync(FileMultipartSection file, CancellationToken cancellationToken)
+    {
+        var originalName = Path.GetFileName(file.FileName.Replace('\\', '/'));
+        originalName = string.Concat(originalName.Select(character => char.IsControl(character) || "<>:\"/\\|?*".Contains(character) ? '_' : character));
+        if (originalName.Length > 180)
+        {
+            var extension = Path.GetExtension(originalName);
+            extension = extension.Length <= 20 ? extension : string.Empty;
+            var prefix = originalName[..(180 - extension.Length)];
+            if (char.IsHighSurrogate(prefix[^1]))
+            {
+                prefix = prefix[..^1];
+            }
+            originalName = prefix + extension;
+        }
+        originalName = originalName.Trim().TrimEnd('.', ' ');
+        if (string.IsNullOrWhiteSpace(originalName))
+        {
+            return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("请选择要发送的文件"));
+        }
+
+        var fileId = Guid.NewGuid().ToString("N");
+        // Ordinary attachments are opaque bytes, never executable or inline web content.
+        var storedName = $"{GetCurrentUserId():N}_{fileId}.bin";
+        var size = await _media.SaveAsync("files", storedName, file.FileStream!, 100 * 1024 * 1024L, cancellationToken);
+        return Ok(Protect("upload", new FileUploadResponse
+        {
+            FileId = fileId,
+            FileName = originalName,
+            FileSize = size,
+            ContentType = "application/octet-stream",
+            MediaReference = _protectedMedia.CreateUploadReference("files", storedName, originalName)
+        }));
     }
 
     private async Task<IActionResult> SaveUploadAsync(FileMultipartSection file, CancellationToken cancellationToken)
@@ -154,6 +191,10 @@ public class MessagesController : ControllerBase
 
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
+        if (source.Category == "files")
+        {
+            return File(source.Stream, "application/octet-stream", source.DownloadName ?? "文件", enableRangeProcessing: true);
+        }
         return File(source.Stream, contentType, enableRangeProcessing: true);
     }
 
