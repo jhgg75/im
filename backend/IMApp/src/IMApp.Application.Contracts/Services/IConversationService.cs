@@ -9,6 +9,7 @@ namespace IMApp.Application.Services;
 /// </summary>
 public interface IConversationService : IApplicationService
 {
+    Task<ConversationReadPositionResponse> GetReadPositionAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<ConversationResponse> CreatePrivateAsync(Guid currentUserId, CreatePrivateConversationRequest request, CancellationToken cancellationToken = default);
     Task<ConversationResponse> CreateGroupAsync(Guid currentUserId, CreateGroupConversationRequest request, CancellationToken cancellationToken = default);
     Task<ConversationResponse?> GetByIdAsync(Guid conversationId, CancellationToken cancellationToken = default);

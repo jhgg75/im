@@ -4,12 +4,13 @@ async function request(path, { method = 'GET', body, signal, signedIn = true } =
     const headers = { Accept: 'application/json' };
     const token = signedIn ? session.value?.token : null;
     if (token) headers.Authorization = 'Bearer ' + token;
-    if (body) headers['Content-Type'] = 'application/json';
+    const multipart = body instanceof FormData;
+    if (body && !multipart) headers['Content-Type'] = 'application/json';
 
     const response = await fetch('/api/admin' + path, {
         method,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: body ? multipart ? body : JSON.stringify(body) : undefined,
         cache: 'no-store',
         signal
     });
@@ -29,6 +30,14 @@ async function request(path, { method = 'GET', body, signal, signedIn = true } =
 }
 
 export const administration = {
+    releases: (pageNumber, pageSize, signal) => request('/desktop-releases?' + new URLSearchParams({ pageNumber, pageSize }), { signal }),
+    createRelease: (body) => request('/desktop-releases', { method: 'POST', body }),
+    uploadRelease: (id, kind, file, signal) => {
+        const body = new FormData(); body.append('file', file);
+        return request('/desktop-releases/' + encodeURIComponent(id) + '/artifacts/' + kind, { method: 'POST', body, signal });
+    },
+    publishRelease: (id) => request('/desktop-releases/' + encodeURIComponent(id) + '/publish', { method: 'POST' }),
+    withdrawRelease: (id) => request('/desktop-releases/' + encodeURIComponent(id) + '/withdraw', { method: 'POST' }),
     login: (body) => request('/auth/login', { method: 'POST', body, signedIn: false }),
     overview: (signal) => request('/overview', { signal }),
     directory: (kind, filters, signal) => request('/' + kind + '?' + new URLSearchParams(filters), { signal }),

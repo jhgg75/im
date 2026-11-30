@@ -1,9 +1,10 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeServerUrl, isSameOrigin } = require('./server-url.cjs');
 const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
+const { createDesktopUpdater } = require('./updates.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
@@ -19,7 +20,7 @@ let trayMenu;
 let quitting = false;
 let attentionTimer;
 let trayHovered = false;
-let dimTrayIcon;
+let blankTrayIcon;
 let unreadCount = 0;
 let unreadSender = '';
 let unreadPreview = '';
@@ -28,6 +29,7 @@ let pendingFriendCount = 0;
 let trayNotice;
 let trayActionRevision = 0;
 let pendingTrayAction;
+let desktopUpdater;
 let trayActionTimer;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
@@ -124,15 +126,15 @@ function restoreWindow(target = connectionWindow || window) {
 function createTray() {
     const image = nativeImage.createFromPath(iconPath);
     const smallIcon = image.resize({ width: 24 });
-    const bitmap = Buffer.from(smallIcon.toBitmap());
-    for (let i = 0; i < bitmap.length; i++) bitmap[i] = Math.floor(bitmap[i] * 0.48);
-    dimTrayIcon = bitmap.length ? nativeImage.createFromBitmap(bitmap, smallIcon.getSize()) : image;
+    const bitmap = Buffer.alloc(smallIcon.toBitmap().length);
+    blankTrayIcon = nativeImage.createFromBitmap(bitmap, smallIcon.getSize());
     tray = new Tray(image);
     tray.setToolTip(productName);
     const menu = Menu.buildFromTemplate([
         { label: `打开 ${productName}`, click: () => restoreWindow() },
         { label: '连接服务器…', click: () => showConnection() },
         { label: '重新加载', click: () => { if (activeOrigin) connect(activeOrigin); } },
+        { label: `检查更新（${app.getVersion()}）`, id: 'check-updates', click: () => desktopUpdater?.check({ manual: true }) },
         { label: `关于 ${productName}`, click: () => dialog.showMessageBox({ type: 'info', title: `关于 ${productName}`, message: `${productName} ${app.getVersion()}` }) },
         { type: 'separator' },
         { label: `退出 ${productName}`, click: () => app.quit() }
@@ -209,7 +211,7 @@ function requestAttention(sender, preview) {
         if (!tray || tray.isDestroyed()) { stopAttention(); return; }
         if (trayHovered) { visible = true; return; }
         visible = !visible;
-        tray.setImage(visible ? iconPath : dimTrayIcon);
+        tray.setImage(visible ? iconPath : blankTrayIcon);
     }, 600);
 }
 
@@ -239,6 +241,7 @@ async function connect(value) {
         fs.writeFileSync(configPath(), JSON.stringify({ serverUrl: origin }));
         window.show();
         window.focus();
+        desktopUpdater?.schedule();
         connectionWindow?.destroy();
         return { ok: true };
     } catch {
@@ -270,6 +273,20 @@ else {
     app.whenReady().then(async () => {
         Menu.setApplicationMenu(null);
         createTray();
+        const { autoUpdater } = require('electron-updater');
+        desktopUpdater = createDesktopUpdater({ app, dialog, net, updater: autoUpdater,
+            getOrigin: () => activeOrigin, getPublicKey: () => readConfiguration().updatePublicKey || '', getWindow: () => window,
+            beforeInstall: () => stopAttention(),
+            onState: state => {
+                if (window && !window.isDestroyed()) window.webContents.send('chat:update-state', state);
+                const item = trayMenu?.getMenuItemById('check-updates');
+                if (item) {
+                    item.label = state.status === 'downloading' ? `正在下载更新 ${state.percent || 0}%` : state.status === 'downloaded' ? '重启并更新…' : `检查更新（${app.getVersion()}）`;
+                    item.enabled = !['checking', 'downloading', 'installing'].includes(state.status);
+                    tray?.setContextMenu(trayMenu);
+                }
+            }
+        });
         const sendTrayAction = action => {
             if (!window || window.isDestroyed()) return;
             const ticket = ++trayActionRevision;
@@ -308,6 +325,14 @@ else {
             }
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
+        ipcMain.handle('chat:update-state', event => {
+            if (!trustedChatSender(event)) throw new Error('无效请求');
+            return desktopUpdater?.state();
+        });
+        ipcMain.handle('chat:check-updates', event => {
+            if (!trustedChatSender(event)) throw new Error('无效请求');
+            return desktopUpdater?.check({ manual: true });
+        });
         ipcMain.handle('connection:read', event => {
             if (!trustedConnectionSender(event)) throw new Error('无效请求');
             const config = readConfiguration();
@@ -330,3 +355,4 @@ module.exports.getTray = () => tray;
 module.exports.getTrayMenu = () => trayMenu;
 module.exports.isRequestingAttention = () => !!attentionTimer;
 module.exports.getNoticeWindow = () => trayNotice?.getWindow();
+module.exports.getUpdater = () => desktopUpdater;

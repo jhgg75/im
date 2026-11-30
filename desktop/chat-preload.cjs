@@ -5,6 +5,13 @@ contextBridge.exposeInMainWorld('imDesktop', {
     setPendingFriends: count => ipcRenderer.send('chat:friends', count),
     setAppearance: (mode) => ipcRenderer.send('chat:appearance', mode),
     canReadMessages: () => ipcRenderer.invoke('chat:can-read'),
+    getUpdateState: () => ipcRenderer.invoke('chat:update-state'),
+    checkForUpdates: () => ipcRenderer.invoke('chat:check-updates'),
+    onUpdateState: callback => {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('chat:update-state', listener);
+        return () => ipcRenderer.removeListener('chat:update-state', listener);
+    },
     onWindowFocused: (callback) => {
         const listener = () => callback();
         ipcRenderer.on('chat:focused', listener);

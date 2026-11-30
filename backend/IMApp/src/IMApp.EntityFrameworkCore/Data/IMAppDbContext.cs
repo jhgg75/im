@@ -43,6 +43,20 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<DesktopRelease>(entity =>
+        {
+            entity.ToTable("DesktopReleases");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Version).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Notes).HasMaxLength(8000).IsRequired();
+            entity.Property(x => x.InstallerSha512).HasMaxLength(88);
+            entity.Property(x => x.BlockmapSha512).HasMaxLength(88);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.Ignore(x => x.InstallerName);
+            entity.HasIndex(x => x.Version).IsUnique();
+            entity.HasIndex(x => new { x.IsPublished, x.Major, x.Minor, x.Patch });
+        });
+
         var phoneNumberConverter = new ValueConverter<PhoneNumber?, string?>(
             value => value == null ? null : value.Value,
             value => string.IsNullOrWhiteSpace(value) ? null : PhoneNumber.Create(value));

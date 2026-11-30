@@ -42,5 +42,6 @@ backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads/
 .env
 desktop/node_modules/
 desktop/build-config.json
+desktop/app-update.yml
 output/
 backend/IMApp/src/IMApp.HttpApi.Host/data/

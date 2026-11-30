@@ -1,3 +1,5 @@
+import { clearConversationCache } from './conversationCache.js';
+
 const LOCAL_BASE_URL = import.meta.env.VITE_IM_API_URL || 'http://localhost:58034';
 const PRODUCTION_BASE_URL = import.meta.env.VITE_IM_API_URL || '';
 // #ifdef H5
@@ -101,6 +103,7 @@ export function setUserInfo(userInfo) {
 }
 
 export function clearAuth() {
+    clearConversationCache();
     uni.removeStorageSync(TOKEN_KEY);
     uni.removeStorageSync(REFRESH_TOKEN_KEY);
     uni.removeStorageSync(USER_INFO_KEY);

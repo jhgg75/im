@@ -14,6 +14,7 @@ function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0
   let boundaryCalls = 0;
   const backend = { read, last };
   const conversationApi = {
+    getReadPosition: async () => (await conversationApi.getMine())[0],
     getMine: async () => {
       boundaryCalls++;
       if (boundaryCalls === failBoundary) throw new Error('边界读取失败');

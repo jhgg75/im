@@ -13,6 +13,9 @@ namespace IMApp.HttpApi.Controllers;
 [Route("api/conversations")]
 public class ConversationsController : ControllerBase
 {
+    [HttpGet("{conversationId:guid}/read-position")]
+    public async Task<ApiResponse<ConversationReadPositionResponse>> ReadPosition(Guid conversationId, CancellationToken cancellationToken) =>
+        ApiResponse<ConversationReadPositionResponse>.SuccessResult(await _conversationService.GetReadPositionAsync(GetCurrentUserId(), conversationId, cancellationToken));
     private readonly IConversationService _conversationService;
     private readonly IChatWireProtection _wire;
 

@@ -276,6 +276,7 @@ uni-page-body {
 }
 
 @media (min-width: 860px) {
+    #u-a-p > div > div:last-child { left: auto !important; right: 8px !important; top: 8px !important; width: 44px !important; border-radius: 6px; background: rgba(0, 0, 0, .35); }
     :root { --im-desktop-rail: 68px; }
 
     .uni-app--showtabbar uni-page-wrapper {
@@ -317,7 +318,7 @@ uni-page-body {
     }
 
     .uni-tabbar-bottom .uni-tabbar__bd:hover { background: var(--wx-pressed); }
-    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) { background: var(--wx-accent-muted); }
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) { background: transparent; }
     .uni-tabbar-bottom .uni-tabbar__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .uni-tabbar-bottom .uni-tabbar__icon { margin-top: 0; }
     .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) .uni-tabbar__icon { background: transparent; box-shadow: none; }

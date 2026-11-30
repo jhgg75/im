@@ -17,7 +17,7 @@ const path = require('node:path');
         user.username = username; user.wire = await api(user, '/api/messages/session'); return user;
     }
     const reader = await actor('聊天布局验收', 'mobile');
-    const sender = await actor('布局验收同伴');
+    const sender = await actor('Thread.Sleep(86400000)');
     async function wirePost(actor, route, purpose, data) {
         const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', Buffer.from(actor.wire.sendKey, 'base64'), nonce);
         cipher.setAAD(Buffer.from(purpose));
@@ -58,6 +58,26 @@ const path = require('node:path');
         await page.locator('uni-input[aria-label="密码"] input').fill(password);
         await page.locator('.submit-btn').click();
         await page.locator('.page-shell.desktop .conversation-pane').waitFor();
+        if (process.env.IM_DESKTOP_VERIFY_UPDATES === 'true') {
+            await application.evaluate(({ app, dialog }) => {
+                app.testUpdateDialogs = [];
+                app.testOriginalMessageBox = dialog.showMessageBox;
+                dialog.showMessageBox = async (...args) => {
+                    app.testUpdateDialogs.push(args.at(-1));
+                    return { response: 0, checkboxChecked: false };
+                };
+            });
+            await page.locator('.rail-menu-button').click();
+            await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+            await page.locator('.rail-update-version').filter({ hasText: '1.0.11' }).waitFor();
+            await page.locator('.rail-check-update').click();
+            await page.locator('.rail-update-status').filter({ hasText: '当前已是最新可用版本' }).waitFor();
+            assert(await application.evaluate(({ app }) => app.testUpdateDialogs.some(item => item.title === '检查更新')), 'Settings invokes the native verified updater');
+            await application.evaluate(({ app, dialog }) => { dialog.showMessageBox = app.testOriginalMessageBox; });
+            await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/settings-check-update-1.0.11.png') });
+            await page.locator('.rail-dialog-close').click();
+            console.log('PASS: packaged settings shows 1.0.11 and checks the production signed release through native IPC');
+        }
         const firstRow = page.locator('.conversation-row').filter({ hasText: titles[0] });
         await firstRow.waitFor();
         const before = await firstRow.boundingBox();
@@ -184,6 +204,141 @@ const path = require('node:path');
         assert.equal(await page.locator('.file-message').count(), 1, 'Failed upload creates no message');
         await page.unroute(pattern, failedUpload);
         console.log('PASS: native file chooser, folder tooltip, cancel/empty, pending guard, file card, unchanged draft, real binary download and upload failure recovery');
+        async function dropFiles(names) {
+            await page.evaluate(names => {
+                const transfer = new DataTransfer();
+                for (const name of names) transfer.items.add(new File([`拖拽文件内容：${name}`], name, { type: 'text/plain' }));
+                const target = document.querySelector('.chat-shell');
+                target.dispatchEvent(new DragEvent('dragenter', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+                target.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+            }, names);
+            await page.locator('.file-drop-dialog').waitFor();
+        }
+        const navigationBeforeDrop = page.url();
+        await page.locator('.composer-input').fill('拖拽后保留的草稿');
+        await dropFiles(['取消发送.txt']);
+        await page.locator('.file-drop-actions').getByText('取消', { exact: true }).click();
+        await page.locator('.file-drop-dialog').waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.file-message').count(), 1);
+        await dropFiles(['拖拽一.txt', '拖拽二.txt']);
+        assert((await page.locator('.file-drop-recipient').textContent()).includes(titles[0]));
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/drop-files-confirm.png') });
+        await page.locator('.file-drop-send').click();
+        await page.locator('.file-drop-dialog').waitFor({ state: 'detached' });
+        await page.locator('.file-message').filter({ hasText: '拖拽二.txt' }).waitFor();
+        assert.equal(await page.locator('.composer-input').inputValue(), '拖拽后保留的草稿');
+        assert.equal(page.url(), navigationBeforeDrop, 'Dropping does not navigate to a local file');
+        let rejectDrop = true;
+        const onceFailure = async route => { if (rejectDrop) { rejectDrop = false; await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, message: '拖拽上传暂不可用' }) }); } else await route.continue(); };
+        await page.route(pattern, onceFailure);
+        await dropFiles(['重试拖拽.txt']); await page.locator('.file-drop-send').click();
+        await page.locator('.file-drop-error').waitFor();
+        await page.locator('.file-drop-send').click(); await page.locator('.file-drop-dialog').waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.file-message').filter({ hasText: '重试拖拽.txt' }).count(), 1);
+        await page.unroute(pattern, onceFailure);
+        await page.locator('.composer-input').fill('');
+        console.log('PASS: drag-drop confirmation/cancel, batch send, real uploads, retry without duplicates, stable recipient/URL and preserved text draft');
+        let pastedUploads = 0;
+        page.on('request', request => { if (request.url().includes('/api/messages/upload') && !request.url().includes('asFile=true')) pastedUploads++; });
+        async function pasteScreenshot() {
+            await page.locator('.composer-input').focus();
+            await page.evaluate(() => {
+                const transfer = new DataTransfer();
+                const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 300;
+                const context = canvas.getContext('2d'); context.fillStyle = '#15ac70'; context.fillRect(0, 0, 800, 300);
+                context.fillStyle = '#fff'; context.font = '32px sans-serif'; context.fillText('图片按原始比例显示', 40, 150);
+                const png = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), character => character.charCodeAt(0));
+                transfer.items.add(new File([png], 'clipboard.png', { type: 'image/png' }));
+                document.querySelector('.composer-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+            });
+            await page.locator('.pasted-image-list').waitFor();
+        }
+        await page.locator('.composer-input').fill('截图发送草稿');
+        await pasteScreenshot(); await page.waitForTimeout(150); assert.equal(pastedUploads, 0, 'Pasting never uploads or sends');
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/pasted-image-draft.png') });
+        await page.getByRole('button', { name: '移除待发送图片 1', exact: true }).click(); await page.locator('.pasted-image-list').waitFor({ state: 'detached' });
+        assert.equal(pastedUploads, 0);
+        await pasteScreenshot(); await page.locator('.composer-input').press('Shift+Enter');
+        assert.equal(pastedUploads, 0);
+        let releaseImage;
+        const imageGate = new Promise(resolve => { releaseImage = resolve; });
+        const delayedImage = async route => { if (route.request().resourceType() === 'image') await imageGate; await route.continue(); };
+        await page.route('**/api/messages/media/**', delayedImage);
+        await page.locator('.composer-input').press('Enter');
+        await page.locator('.pasted-image-list').waitFor({ state: 'detached' });
+        await page.locator('.message-image').last().waitFor(); assert.equal(pastedUploads, 1);
+        await page.waitForTimeout(250); // Let sending clear the draft and settle the composer before releasing image bytes.
+        const imageFrame = page.locator('.message-image').last();
+        const beforeImage = await imageFrame.boundingBox();
+        const imageScroll = await page.locator('.native-scroll').evaluate(element => element.scrollTop);
+        assert(Math.abs(beforeImage.width / beforeImage.height - 800 / 300) < .02, 'Dimensions reserve the final image ratio before the network response');
+        const imageResponse = page.waitForResponse(response => response.url().includes('/api/messages/media/') && response.request().resourceType() === 'image');
+        releaseImage(); await (await imageResponse).finished(); await page.waitForTimeout(200);
+        const afterImage = await imageFrame.boundingBox();
+        assert(Math.abs(afterImage.height - beforeImage.height) <= 1 && Math.abs(afterImage.y - beforeImage.y) <= 1, `Loading the image does not change its frame: ${JSON.stringify({ beforeImage, afterImage })}`);
+        assert(Math.abs(await page.locator('.native-scroll').evaluate(element => element.scrollTop) - imageScroll) <= 1, 'Delayed images do not shift the history scrollbar');
+        assert.equal(await imageFrame.evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)', 'No extra background behind images');
+        await page.unroute('**/api/messages/media/**', delayedImage);
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/image-ratio-stable.png') });
+        await page.locator('.message-image').last().click();
+        const closeImage = page.getByRole('button', { name: '关闭图片', exact: true }); await closeImage.waitFor();
+        const closeBounds = await closeImage.boundingBox();
+        assert(closeBounds.x > (await page.evaluate(() => innerWidth)) - 65 && closeBounds.y < 65, 'Image close is at the top right');
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/image-preview-close-right.png') });
+        await closeImage.click(); await closeImage.waitFor({ state: 'detached' });
+        assert.equal(await page.evaluate(() => document.visibilityState), 'visible');
+        await page.locator('.message-image').last().click(); await closeImage.waitFor(); await closeImage.press('Escape'); await closeImage.waitFor({ state: 'detached' });
+        await page.waitForTimeout(650);
+        let conversationLoads = 0;
+        page.on('request', request => { if (new URL(request.url()).pathname === '/api/conversations' && request.method() === 'GET') conversationLoads++; });
+        const beforeTab = conversationLoads;
+        for (let i = 0; i < 2; i++) {
+            await page.locator('.uni-tabbar__item').nth(2).click(); await page.waitForTimeout(180);
+            await page.locator('.uni-tabbar__item').nth(0).click();
+            await page.locator('.conversation-row').filter({ hasText: titles[0] }).waitFor();
+            assert.equal(await page.getByText('正在加载会话...', { exact: true }).count(), 0);
+        }
+        assert.equal(conversationLoads, beforeTab, 'Switching tabs reuses conversation summaries without GET requests');
+        await page.locator('.uni-tabbar__item').nth(2).click();
+        await send(sender, groups[1].id, '切换页面期间收到的消息'); await page.waitForTimeout(650);
+        const loadsAfterMessage = conversationLoads;
+        await page.locator('.uni-tabbar__item').nth(0).click();
+        await page.locator('.conversation-row').filter({ hasText: '切换页面期间收到的消息' }).waitFor();
+        assert.equal(conversationLoads, loadsAfterMessage, 'Hidden-page realtime changes remain available without a tab-return reload');
+        await page.locator('.conversation-row').filter({ hasText: titles[1] }).click();
+        await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
+        await page.waitForTimeout(300);
+        console.log('PASS: clipboard draft/remove/explicit Enter send, top-right image close/Escape, tab cache reuse and realtime refresh while hidden');
+        await send(sender, groups[1].id, '😄👍');
+        const shortReply = page.locator('.bubble:not(.mine)').filter({ hasText: /^😄👍$/ }); await shortReply.waitFor();
+        assert.equal(await shortReply.textContent(), '😄👍');
+        assert((await shortReply.boundingBox()).width < 90, 'A long sender name never stretches a short incoming bubble');
+        for (const content of ['廖', '没解开出来情是吧', '第一行\n第二行', '保留  原始空格']) {
+            await send(sender, groups[1].id, content);
+            const incoming = page.locator('.bubble:not(.mine)').filter({ hasText: content.split(/\s+/)[0] }).last();
+            await incoming.waitFor();
+            assert.equal(await incoming.innerText(), content, 'Received content is unchanged, including intentional whitespace');
+            const geometry = await incoming.evaluate(element => {
+                const range = document.createRange(); range.selectNodeContents(element);
+                const text = range.getBoundingClientRect(), bubble = element.getBoundingClientRect();
+                return { textWidth: text.width, textHeight: text.height, width: bubble.width, height: bubble.height,
+                    inside: text.left >= bubble.left && text.right <= bubble.right && text.top >= bubble.top && text.bottom <= bubble.bottom,
+                    color: getComputedStyle(element).color, background: getComputedStyle(element).backgroundColor };
+            });
+            assert(geometry.textWidth > 0 && geometry.textHeight > 0 && geometry.inside, 'Incoming text stays visible inside its bubble');
+            assert(geometry.width < 170 && geometry.height < 65, 'Short text never leaves a sender-sized blank bubble');
+            assert.notEqual(geometry.color, geometry.background);
+        }
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/incoming-short-text.png') });
+        await send(sender, groups[1].id, '长消息自动换行'.repeat(45));
+        const longReply = page.locator('.bubble:not(.mine)').filter({ hasText: '长消息自动换行' }).last(); await longReply.waitFor();
+        const longBounds = await longReply.boundingBox();
+        assert(longBounds.height > 50 && longBounds.x + longBounds.width < await page.evaluate(() => innerWidth), 'Long messages wrap within the chat');
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/incoming-bubble-width.png') });
+        // The user can focus another app during this long check. Explicitly settle this
+        // fixture before testing that only the next hidden-window message enters the tray.
+        await wirePost(reader, '/api/messages/read', 'read', { conversationId: groups[1].id, messageIds: [] });
+        await page.waitForTimeout(350);
         // DevTools mouse events do not move the Windows cursor. Keep the native hover probe inside
         // the popup during interactions, then explicitly move it outside to verify dismissal.
         await application.evaluate(({ app, screen }) => {
@@ -219,9 +374,22 @@ const path = require('node:path');
             throw Error('Unread popup did not appear');
         }
         // Verify the connection started by the actual page lifecycle, including production bundles.
+        await application.evaluate(({ app, nativeImage }) => {
+            const host = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath());
+            const tray = host.getTray(), setImage = tray.setImage.bind(tray);
+            app.attentionImageKinds = [];
+            tray.setImage = value => {
+                const bitmap = (typeof value === 'string' ? nativeImage.createFromPath(value) : value).toBitmap();
+                app.attentionImageKinds.push(bitmap.every(byte => byte === 0) ? 'empty' : 'visible');
+                return setImage(value);
+            };
+        });
         const window = await application.browserWindow(page); await window.evaluate(w => w.hide());
         await send(sender, groups[0].id, '后台新消息闪烁验收');
         await waitAttention(true);
+        await page.waitForTimeout(1350);
+        const flashes = await application.evaluate(({ app }) => app.attentionImageKinds);
+        assert(flashes.includes('empty') && flashes.includes('visible'), 'Unread icon alternates between fully transparent and visible images');
         let notice = await hoverTray();
         await notice.locator('.conversation').filter({ hasText: titles[0] }).waitFor();
         assert.equal(await notice.locator('.conversation').count(), 1);
@@ -267,7 +435,8 @@ const path = require('node:path');
         assert.equal(await page.locator('.conversation-row .badge').count(), 12, 'More opens the list without reading the previously active chat');
         await window.evaluate(w => w.hide());
         notice = await hoverTray();
-        await notice.locator('.conversation').first().click();
+        const wholeRow = notice.locator('.conversation').first(), rowBounds = await wholeRow.boundingBox();
+        await wholeRow.click({ position: { x: rowBounds.width - 7, y: rowBounds.height / 2 } });
         await page.waitForFunction(() => document.visibilityState === 'visible');
         await page.locator('.chat-title').filter({ hasText: '托盘会话' }).waitFor();
         await waitAttention(false);

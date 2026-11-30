@@ -1,5 +1,24 @@
 <template>
     <view class="chat-shell" :class="[appThemeClass, { embedded, 'desktop-chat': isDesktopLayout, 'details-open': showMoreSheet && isDesktopLayout }]">
+        <!-- #ifdef H5 -->
+        <view v-if="fileDragDepth > 0 && isDesktopLayout" class="file-drop-target" aria-hidden="true">
+            <UiIcon name="folder" /><text>松开发送文件</text><text class="file-drop-hint">发送前可确认文件和接收对象</text>
+        </view>
+        <view v-if="droppedFiles.length && isDesktopLayout" class="file-drop-modal" @keydown.esc.stop="cancelDroppedFiles" @click.self="cancelDroppedFiles">
+            <view class="file-drop-dialog" role="dialog" aria-modal="true" aria-labelledby="drop-files-title" tabindex="-1">
+                <text id="drop-files-title" class="file-drop-title">发送文件</text>
+                <text class="file-drop-recipient">发送给：{{ chatTitle }}</text>
+                <view class="file-drop-list">
+                    <view v-for="(entry, index) in droppedFiles" :key="index" class="file-drop-entry">
+                        <UiIcon name="folder" /><view class="file-drop-meta"><text class="file-drop-name">{{ entry.file.name }}</text><text class="file-drop-hint">{{ formatFileSize(entry.file.size) }} · {{ entry.status === 'sent' ? '已发送' : entry.status === 'sending' ? '发送中…' : entry.status === 'failed' ? '发送失败，可重试' : '待发送' }}</text></view>
+                        <button v-if="!dropSending && entry.status !== 'sent'" class="file-drop-remove" :aria-label="`移除 ${entry.file.name}`" @click="droppedFiles.splice(index, 1)">×</button>
+                    </view>
+                </view>
+                <text v-if="dropError" class="file-drop-error" role="alert">{{ dropError }}</text>
+                <view class="file-drop-actions"><button :disabled="dropSending" @click="cancelDroppedFiles">取消</button><button class="file-drop-send" :disabled="dropSending || sending" @click="sendDroppedFiles">{{ dropSending ? '发送中…' : dropError ? '重试未发送文件' : '发送' }}</button></view>
+            </view>
+        </view>
+        <!-- #endif -->
         <view class="chat-top" :style="{ paddingTop: (embedded ? 0 : statusBarHeight) + 'px' }">
             <button v-if="!embedded" class="nav-btn back-btn" aria-label="返回会话" @tap="goBack">
                 <UiIcon name="chevron-left" />
@@ -439,6 +458,14 @@
 
             <view class="composer-inner">
                 <!-- #ifdef H5 -->
+                <view v-if="pendingImages.length" class="pasted-image-list" aria-label="待发送图片">
+                    <view v-for="(image, index) in pendingImages" :key="image.url" class="pasted-image">
+                        <image :src="image.url" mode="aspectFit" />
+                        <button role="button" :disabled="sending" :aria-label="`移除待发送图片 ${index + 1}`" @click="removePendingImage(image)">×</button>
+                    </view>
+                </view>
+                <!-- #endif -->
+                <!-- #ifdef H5 -->
                 <component
                     :is="'textarea'"
                     ref="draftInput"
@@ -490,7 +517,7 @@
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
-                    <button class="send-btn" :disabled="sending || !draft.trim()" @click="sendMessage">
+                    <button class="send-btn" :disabled="sending || (!draft.trim() && !pendingImages.length)" @click="sendMessage">
                         {{ sending ? '发送中' : '发送' }}
                     </button>
                 </view>
@@ -598,6 +625,8 @@ import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
 import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
 // #endif
 
+const imageDimensionCache = new Map();
+
 export default {
     components: {
         ContextMenu,
@@ -627,6 +656,11 @@ export default {
             messageMenu: null,
             sending: false,
             filePicker: null,
+            pendingImages: [],
+            fileDragDepth: 0,
+            droppedFiles: [],
+            dropSending: false,
+            dropError: '',
             downloadingFileId: '',
             historyLoading: false,
             hasMore: true,
@@ -882,7 +916,7 @@ export default {
         composerStyle() {
             return {
                 bottom: `${this.keyboardHeight}px`,
-                ...(this.isDesktopLayout ? { height: `${this.boundedComposerHeight}px` } : {})
+                ...(this.isDesktopLayout ? { height: `${Math.max(this.boundedComposerHeight, this.pendingImages.length ? 230 : 0)}px` } : {})
             };
         },
         maxComposerHeight() { return Math.max(136, Math.min(420, this.desktopWindowHeight - 264)); },
@@ -937,6 +971,8 @@ export default {
                 this.queueMarkAllRead();
             }
             if (!visible) {
+                this.fileDragDepth = 0;
+                if (!this.dropSending) this.droppedFiles = [];
                 this.profilePopover = null;
                 this.closeMessageMenu();
                 this.closeMoreSheet();
@@ -985,10 +1021,15 @@ export default {
         this.bindPasteImage();
         this.bindPopoverDismiss();
         this.bindKeyboardEvents();
+        this.bindFileDrop();
 
         this.initPage();
     },
     beforeUnmount() {
+        // #ifdef H5
+        this.pendingImages.forEach(image => URL.revokeObjectURL(image.url));
+        // #endif
+        this.unbindFileDrop?.();
         this.filePicker?.remove();
         this.filePicker = null;
         this.disposed = true;
@@ -1041,6 +1082,60 @@ export default {
         }
     },
     methods: {
+        bindFileDrop() {
+            // #ifdef H5
+            const root = this.$el;
+            const hasFiles = event => Array.from(event.dataTransfer?.types || []).includes('Files');
+            const preventNavigation = event => { if (hasFiles(event)) event.preventDefault(); };
+            const reset = () => { this.fileDragDepth = 0; };
+            const enter = event => { if (this.isDesktopLayout && this.active && hasFiles(event)) { event.preventDefault(); this.fileDragDepth += 1; } };
+            const over = event => { if (this.isDesktopLayout && this.active && hasFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = this.sending || this.speechRestriction ? 'none' : 'copy'; } };
+            const leave = event => { if (hasFiles(event)) this.fileDragDepth = Math.max(0, this.fileDragDepth - 1); };
+            const drop = event => {
+                if (!hasFiles(event)) return;
+                event.preventDefault(); reset();
+                if (!this.isDesktopLayout || !this.active || this.disposed) return;
+                if (this.sending || this.droppedFiles.length) return showToast('请先完成当前文件发送');
+                if (this.speechRestriction) return showToast(this.speechRestriction);
+                if (Array.from(event.dataTransfer.items || []).some(item => item.webkitGetAsEntry?.()?.isDirectory)) return showToast('暂不支持文件夹，请先压缩后发送');
+                const files = Array.from(event.dataTransfer.files || []);
+                if (!files.length) return;
+                if (files.length > 10) return showToast('一次最多发送 10 个文件');
+                if (files.some(file => !file.size || file.size > 100 * 1024 * 1024)) return showToast('文件不能为空，且每个文件不能超过 100 MB');
+                this.showEmojiPanel = false; this.dropError = '';
+                this.droppedFiles = files.map(file => ({ file, status: 'pending' }));
+                this.$nextTick(() => root.querySelector('.file-drop-dialog')?.focus({ preventScroll: true }));
+            };
+            for (const [name, handler] of [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop]]) root.addEventListener(name, handler);
+            document.addEventListener('dragover', preventNavigation);
+            document.addEventListener('drop', preventNavigation);
+            window.addEventListener('blur', reset);
+            this.unbindFileDrop = () => {
+                for (const [name, handler] of [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop]]) root.removeEventListener(name, handler);
+                document.removeEventListener('dragover', preventNavigation); document.removeEventListener('drop', preventNavigation); window.removeEventListener('blur', reset);
+            };
+            // #endif
+        },
+        cancelDroppedFiles() {
+            if (this.dropSending) return;
+            this.droppedFiles = []; this.dropError = ''; this.restoreComposerFocus();
+        },
+        async sendDroppedFiles() {
+            if (this.dropSending || this.sending || this.speechRestriction) return;
+            this.dropSending = true; this.dropError = '';
+            const conversationId = this.conversationId;
+            try {
+                for (const entry of this.droppedFiles) {
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) break;
+                    if (entry.status === 'sent') continue;
+                    entry.status = 'sending';
+                    const sent = await this.sendFileMessage(entry.file);
+                    entry.status = sent ? 'sent' : 'failed';
+                    if (!sent) { this.dropError = '发送未完成，请重试剩余文件'; break; }
+                }
+                if (this.droppedFiles.every(entry => entry.status === 'sent')) this.droppedFiles = [];
+            } finally { this.dropSending = false; }
+        },
         saveComposerHeight() {
             uni.setStorageSync('im-desktop-composer-height', this.boundedComposerHeight);
             this.scheduleLayoutMeasure(this.isNearBottom);
@@ -1087,8 +1182,7 @@ export default {
         },
 
         async readUnreadBoundary() {
-            const items = await conversationApi.getMine();
-            const boundary = items.find(item => item.id === this.conversationId);
+            const boundary = await conversationApi.getReadPosition(this.conversationId);
             if (!boundary || !Number.isSafeInteger(boundary.lastReadSequence) || !Number.isSafeInteger(boundary.lastMessageSequence) ||
                 boundary.lastReadSequence < 0 || boundary.lastMessageSequence < 0 || !Number.isSafeInteger(boundary.unreadCount) || boundary.unreadCount < 0) {
                 throw new Error('未读位置暂不可用，请稍后重试');
@@ -1318,7 +1412,8 @@ export default {
                 if (type !== 1 && !reference) throw new Error('收藏附件不可用');
                 const result = await messageApi.send({
                     conversationId, messageType: type,
-                    content: type === 1 ? source.content : reference
+                    content: type === 1 ? source.content : reference,
+                    extraData: source?.extraData
                 });
                 if (this.disposed || conversationId !== this.conversationId) return;
                 this.upsertMessage(result);
@@ -1411,7 +1506,8 @@ export default {
                     contentType: 'image/favorite',
                     fileSize: 0
                 }, 2, {
-                    favorite: true
+                    favorite: true,
+                    ...(await this.readImageDimensions(item.content))
                 });
                 item.lastUsedAt = new Date().toISOString();
                 this.saveFavoriteImages();
@@ -1442,7 +1538,7 @@ export default {
                 }
 
                 event.preventDefault();
-                this.sendClipboardImage(file);
+                this.queueClipboardImage(file);
             };
 
             window.addEventListener('paste', this.pasteHandler, { passive: false });
@@ -1457,28 +1553,21 @@ export default {
             // #endif
         },
 
-        async sendClipboardImage(file) {
-            if (!file || this.sending) {
-                return;
-            }
-
-            this.sending = true;
-            uni.showLoading({
-                title: '图片发送中...'
-            });
-
-            try {
-                const uploadResult = await messageApi.uploadMediaFile(file);
-                await this.sendUploadedMediaMessage(uploadResult, 2, {
-                    pasted: true
-                });
-            } catch (error) {
-                console.error('粘贴图片发送失败', error);
-                showToast(error.message || '发送失败');
-            } finally {
-                this.sending = false;
-                uni.hideLoading();
-            }
+        queueClipboardImage(file) {
+            // #ifdef H5
+            if (!file || this.sending || this.speechRestriction || this.disposed) return;
+            if (!file.size || file.size > 100 * 1024 * 1024) return showToast('图片不能为空，且不能超过 100 MB');
+            if (this.pendingImages.length >= 9) return showToast('一次最多发送 9 张图片');
+            this.pendingImages.push({ file, url: URL.createObjectURL(file), uploaded: null });
+            this.showEmojiPanel = false;
+            this.restoreComposerFocus();
+            // #endif
+        },
+        removePendingImage(image) {
+            // #ifdef H5
+            URL.revokeObjectURL(image.url);
+            this.pendingImages = this.pendingImages.filter(item => item !== image);
+            // #endif
         },
 
         async loadConversationDetail() {
@@ -1617,14 +1706,17 @@ export default {
         async sendMessage() {
             const draft = this.draft;
             const content = draft.trim();
-            if (!content || this.sending || this.speechRestriction) {
+            const images = this.pendingImages.slice();
+            const conversationId = this.conversationId;
+            if ((!content && !images.length) || this.sending || this.speechRestriction || this.disposed || !this.active) {
                 return;
             }
 
             this.sending = true;
 
             try {
-                const result = await messageApi.send({
+                if (content) {
+                  const result = await messageApi.send({
                     conversationId: this.conversationId,
                     messageType: 1,
                     content,
@@ -1645,6 +1737,16 @@ export default {
                 this.queueMarkAllRead();
                 uni.$emit('conversation-refresh');
                 this.restoreComposerFocus();
+                }
+                for (const image of images) {
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) return;
+                    image.uploaded ||= await messageApi.uploadMediaFile(image.file);
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) return;
+                    const dimensions = await this.readImageDimensions(image.url);
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) return;
+                    await this.sendUploadedMediaMessage(image.uploaded, 2, { pasted: true, ...dimensions });
+                    this.removePendingImage(image);
+                }
             } catch (error) {
                 console.error('发送消息失败', error);
                 showToast(error.message || '发送失败');
@@ -2113,20 +2215,25 @@ export default {
         },
 
         async sendFileMessage(file) {
-            if (!file || this.sending || this.speechRestriction || this.disposed) return;
+            if (!file || this.sending || this.speechRestriction || this.disposed) return false;
             if (!file.size || file.size > 100 * 1024 * 1024) {
                 showToast(file.size ? '文件不能超过 100 MB' : '不能发送空文件');
-                return;
+                return false;
             }
             const conversationId = this.conversationId;
             this.sending = true;
             uni.showLoading({ title: '文件发送中...' });
             try {
                 const result = await messageApi.uploadFile(file);
-                if (!this.disposed && conversationId === this.conversationId) await this.sendUploadedMediaMessage(result, 3);
+                if (!this.disposed && this.active && conversationId === this.conversationId) {
+                    await this.sendUploadedMediaMessage(result, 3);
+                    return true;
+                }
+                return false;
             } catch (error) {
                 console.error('文件发送失败', error);
                 showToast(error.message || '文件发送失败，请重试');
+                return false;
             } finally {
                 this.sending = false;
                 uni.hideLoading();
@@ -2209,8 +2316,9 @@ export default {
             });
 
             try {
+                const dimensions = messageType === 2 ? await this.readImageDimensions(filePath) : {};
                 const uploadResult = await messageApi.uploadMedia(filePath);
-                await this.sendUploadedMediaMessage(uploadResult, messageType, { duration });
+                await this.sendUploadedMediaMessage(uploadResult, messageType, { duration, ...dimensions });
             } catch (error) {
                 console.error('发送媒体消息失败', error);
                 showToast(error.message || '发送失败');
@@ -2531,49 +2639,58 @@ export default {
             this.beforeSequence = this.messages[0]?.sequence || null;
         },
 
-        handleImageLoad(event, item) {
-            const detail = event.detail || {};
-            const width = detail.width || detail.naturalWidth || 0;
-            const height = detail.height || detail.naturalHeight || 0;
-            if (!item?.id || !width || !height) {
-                return;
-            }
-
-            const maxWidth = 420;
-            const maxHeight = 520;
-            const minWidth = 150;
-            const minHeight = 120;
-            const ratio = width / height;
-            let thumbWidth;
-            let thumbHeight;
-
-            if (ratio >= 1) {
-                thumbWidth = maxWidth;
-                thumbHeight = Math.max(minHeight, Math.round(maxWidth / ratio));
-                if (thumbHeight > maxHeight) {
-                    thumbHeight = maxHeight;
-                    thumbWidth = Math.round(maxHeight * ratio);
-                }
-            } else {
-                thumbHeight = maxHeight;
-                thumbWidth = Math.max(minWidth, Math.round(maxHeight * ratio));
-                if (thumbWidth > maxWidth) {
-                    thumbWidth = maxWidth;
-                    thumbHeight = Math.round(maxWidth / ratio);
-                }
-            }
-
-            this.$set(this.imageThumbs, item.id, {
-                width: `${Math.min(thumbWidth, maxWidth)}rpx`,
-                height: `${Math.min(thumbHeight, maxHeight)}rpx`
+        readImageDimensions(src) {
+            return new Promise(resolve => {
+                uni.getImageInfo({ src, success: ({ width, height }) => resolve({ width, height }), fail: () => resolve({}) });
             });
         },
 
+        imageDimensions(item) {
+            const extra = this.getMessageExtra(item);
+            const dimensions = extra.width && extra.height ? extra : this.imageThumbs[item.id] || imageDimensionCache.get(item.id);
+            const width = Number(dimensions?.width), height = Number(dimensions?.height);
+            return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width <= 100000 && height <= 100000
+                ? { width, height } : null;
+        },
+
+        handleImageLoad(event, item) {
+            const detail = event.detail || {};
+            const width = Number(detail.width || detail.naturalWidth), height = Number(detail.height || detail.naturalHeight);
+            if (!item?.id || !(width > 0 && height > 0) || this.imageDimensions(item)) return;
+            // Legacy images have no dimensions. Keep the visible row anchored when their
+            // fallback frame changes; new images reserve their final ratio before loading.
+            let container, anchor, anchorTop, wasAtBottom;
+            // #ifdef H5
+            container = this.getH5ScrollContainer();
+            if (container) {
+                const top = container.getBoundingClientRect().top;
+                anchor = [...container.querySelectorAll('.message-row')].find(row => row.getBoundingClientRect().bottom > top);
+                anchorTop = anchor?.getBoundingClientRect().top;
+                wasAtBottom = container.scrollHeight - container.clientHeight - container.scrollTop <= 2;
+            }
+            // #endif
+            this.imageThumbs[item.id] = { width, height };
+            imageDimensionCache.set(item.id, { width, height });
+            if (imageDimensionCache.size > 500) imageDimensionCache.delete(imageDimensionCache.keys().next().value);
+            // #ifdef H5
+            this.$nextTick(() => {
+                if (this.disposed || !container?.isConnected) return;
+                if (wasAtBottom && !this.shouldHoldHistoryPosition()) container.scrollTop = container.scrollHeight;
+                else if (anchor?.isConnected) container.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+            });
+            // #endif
+        },
+
         getImageThumbStyle(item) {
-            return this.imageThumbs[item.id] || {
-                width: '320rpx',
-                height: '240rpx'
+            const dimensions = this.imageDimensions(item) || { width: 240, height: 180 };
+            const maxWidth = this.isDesktopLayout ? 320 : 420;
+            const maxHeight = this.isDesktopLayout ? 360 : 520;
+            const scale = Math.min(maxWidth / dimensions.width, maxHeight / dimensions.height);
+            const width = dimensions.width * scale, height = dimensions.height * scale;
+            if (this.isDesktopLayout) return {
+                width: 'min(' + width + 'px, 35vw)', height: 'auto', aspectRatio: dimensions.width + ' / ' + dimensions.height
             };
+            return { width: width + 'rpx', height: height + 'rpx' };
         },
 
         ensureBottomVisible(shouldFollow = false) {
@@ -3540,6 +3657,17 @@ export default {
                 current: item.content,
                 urls: imageUrls
             });
+            // #ifdef H5
+            if (this.isDesktopLayout) this.$nextTick(() => requestAnimationFrame(() => {
+                const close = document.querySelector('#u-a-p > div > div:last-child');
+                if (!close) return;
+                close.setAttribute('role', 'button'); close.setAttribute('aria-label', '关闭图片'); close.tabIndex = 0;
+                close.addEventListener('keydown', event => {
+                    if (['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); uni.closePreviewImage(); }
+                });
+                close.focus({ preventScroll: true });
+            }));
+            // #endif
         },
 
         getAvatarText(name) {

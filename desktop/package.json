@@ -1,6 +1,6 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "IM Windows 客户端",
   "author": "IMApp",
   "private": true,
@@ -25,6 +25,7 @@
     },
     "files": [
       "main.cjs",
+      "updates.cjs",
       "preload.cjs",
       "chat-preload.cjs",
       "tray-notice.cjs",
@@ -39,6 +40,7 @@
       "build-config.json",
       "assets/icon.ico"
     ],
+    "extraResources": [{ "from": "app-update.yml", "to": "app-update.yml" }],
     "win": {
       "target": "nsis",
       "icon": "assets/icon.ico",
@@ -58,5 +60,8 @@
         "en_US"
       ]
     }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

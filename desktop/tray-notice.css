@@ -17,7 +17,7 @@ button { border: 0; background: none; color: inherit; font: inherit; cursor: poi
 .friends { background: #eea243; color: #fff; }
 .friends svg { width: 24px; height: 24px; }
 .badge { position: absolute; top: -5px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 10px; display: grid; place-items: center; background: #f43530; color: white; font: 11px/1 Arial,sans-serif; }
-.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 footer { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); height: 40px; display: flex; justify-content: flex-end; align-items: center; padding: 0 15px; gap: 16px; }
 footer button { color: var(--link); font-size: 12px; padding: 7px 0; }
 footer button:hover { text-decoration: underline; }

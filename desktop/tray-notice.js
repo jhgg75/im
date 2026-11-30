@@ -49,7 +49,8 @@ function render(state) {
         const button = document.createElement('button'); button.className = 'conversation'; button.dataset.id = item.id;
         button.setAttribute('role', 'listitem'); button.setAttribute('aria-label', `${item.title}，${item.unreadCount} 条未读`);
         const title = document.createElement('span'); title.className = 'title'; title.textContent = item.title;
-        button.append(avatar(item), title); button.addEventListener('click', () => window.imTrayNotice.open(item.id));
+        button.type = 'button';
+        button.append(avatar(item), title);
         return button;
     });
     list.replaceChildren(...nodes);
@@ -57,6 +58,16 @@ function render(state) {
 }
 window.imTrayNotice.onUpdate(render);
 window.imTrayNotice.read().then(render);
+
+function openRow(event) {
+    const row = event.target.closest('.conversation');
+    if (!row || !list.contains(row)) return;
+    event.preventDefault();
+    window.imTrayNotice.open(row.dataset.id);
+}
+// Handle the entire row before native popup activation can interrupt the later click event.
+list.addEventListener('pointerdown', event => { if (event.button === 0) openRow(event); });
+list.addEventListener('keydown', event => { if (!event.repeat && ['Enter', ' '].includes(event.key)) openRow(event); });
 document.getElementById('more').addEventListener('click', () => window.imTrayNotice.more());
 document.getElementById('dismiss').addEventListener('click', () => window.imTrayNotice.dismiss());
 document.addEventListener('keydown', event => { if (event.key === 'Escape') window.imTrayNotice.dismiss(); });

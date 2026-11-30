@@ -37,7 +37,7 @@
                 :refresher-triggered="refreshing"
                 @refresherrefresh="refreshList"
             >
-                <view v-if="loading && !conversations.length" class="empty-wrap">
+                <view v-if="loading && !conversationsLoaded" class="empty-wrap">
                     <text class="muted">正在加载会话...</text>
                 </view>
 
@@ -171,7 +171,9 @@ import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
 // #endif
 import signalr from '@/utils/signalr.js';
 import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
-import { getToken, showToast } from '@/utils/request.js';
+import { getToken, getUserInfo, showToast } from '@/utils/request.js';
+import { tokenSessionId } from '@/utils/clientSession.js';
+import { conversationCache, clearConversationCache } from '@/utils/conversationCache.js';
 import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
 import { formatMessagePreview } from '@/utils/notifications.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
@@ -204,6 +206,8 @@ export default {
             keyword: '',
             reloadRequested: false,
             conversations: [],
+            conversationsLoaded: false,
+            cacheOwner: '',
             loading: false,
             refreshing: false,
             conversationRefreshTimer: null,
@@ -258,12 +262,23 @@ export default {
         this.$nextTick(syncAppearanceChrome);
         this.pageVisible = true;
         if (!getToken()) {
+            clearConversationCache();
             uni.reLaunch({
                 url: '/pages/login/login'
             });
             return;
         }
 
+        const user = getUserInfo();
+        const owner = `${user?.id || user?.userId || ''}:${tokenSessionId(getToken())}`;
+        if (conversationCache.owner !== owner) { clearConversationCache(); conversationCache.owner = owner; }
+        if (this.cacheOwner !== owner) {
+            this.cacheOwner = owner;
+            this.conversations = conversationCache.items;
+            this.conversationsLoaded = conversationCache.loaded;
+            this.keyword = conversationCache.keyword;
+            this.activeConversation = this.desktop ? this.conversations.find(item => item.id === conversationCache.activeId) || null : null;
+        }
         if (this.desktop) {
             const conversation = uni.getStorageSync('desktopOpenConversation');
             if (conversation && typeof conversation === 'object' && conversation.id) {
@@ -275,7 +290,13 @@ export default {
 
         this.observeConversations();
         this.ensureRealtimeConnected();
-        this.loadConversations();
+        if (!conversationCache.loaded || conversationCache.dirty) this.loadConversations();
+        this.$nextTick(() => {
+            // #ifdef H5
+            const scroller = this.$el?.querySelector('.conversation-scroll .uni-scroll-view > .uni-scroll-view');
+            if (scroller && conversationCache.owner === owner) scroller.scrollTop = conversationCache.scrollTop;
+            // #endif
+        });
         syncTabBarBadges({
             pendingFriendCount: this.pendingFriendCount,
             momentNotificationCount: this.momentNotificationCount
@@ -285,6 +306,7 @@ export default {
         }
     },
     onHide() {
+        this.saveConversationCacheView();
         this.pageVisible = false;
         this.closeQuickMenu();
         this.showAddFriendDialog = false;
@@ -297,10 +319,20 @@ export default {
         this.updateWindowLayout(size.windowWidth);
     },
     onUnload() {
+        this.saveConversationCacheView();
         this.stopWebLayout?.();
         this.stopObservingConversations();
     },
     methods: {
+        saveConversationCacheView() {
+            if (this.cacheOwner !== conversationCache.owner || !getToken()) return;
+            conversationCache.activeId = this.activeConversation?.id || '';
+            conversationCache.keyword = this.keyword;
+            // #ifdef H5
+            const scroller = this.$el?.querySelector('.conversation-scroll .uni-scroll-view > .uni-scroll-view');
+            if (scroller) conversationCache.scrollTop = scroller.scrollTop;
+            // #endif
+        },
         saveConversationWidth() { uni.setStorageSync('im-desktop-conversation-width', this.boundedConversationWidth); },
         updateWindowLayout(width) {
             this.screenWidth = width || 375;
@@ -374,6 +406,8 @@ export default {
             }
 
             // Group message and read events without delaying the list indefinitely during a burst.
+            conversationCache.dirty = true;
+            conversationCache.revision += 1;
             const now = Date.now();
             this.conversationRefreshStartedAt ||= now;
             const wait = Math.min(260, Math.max(0, 550 - (now - this.conversationRefreshStartedAt)));
@@ -394,10 +428,12 @@ export default {
             }
 
             this.loading = true;
+            const ownerAtStart = this.cacheOwner;
+            const cacheRevision = conversationCache.revision;
             const openRevisionAtStart = this.conversationOpenRevision;
             try {
                 const data = await conversationApi.getMine();
-                if (observingPage !== this) {
+                if (observingPage !== this || conversationCache.owner !== ownerAtStart || !getToken()) {
                     return;
                 }
                 const previousOrder = new Map(this.conversations.map((item, index) => [item.id, index]));
@@ -425,6 +461,10 @@ export default {
                     else if (openRevisionAtStart === this.conversationOpenRevision) this.activeConversation = null;
                 }
                 syncConversationBadges(this.conversations);
+                this.conversationsLoaded = true;
+                conversationCache.items = this.conversations;
+                conversationCache.loaded = true;
+                conversationCache.dirty = conversationCache.revision !== cacheRevision;
             } catch (error) {
                 console.error('加载会话失败', error);
                 showToast(error.message || '加载会话失败');

@@ -74,6 +74,7 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddTransient<ChatSessionHubFilter>();
         services.AddSignalR(options => options.AddFilter<ChatSessionHubFilter>());
         services.AddSingleton<MessageMediaStore>();
+        services.AddSingleton<IMApp.Application.DesktopUpdates.IDesktopReleaseStore, DesktopReleaseStore>();
         services.AddSingleton<IMessageMediaStore>(provider => provider.GetRequiredService<MessageMediaStore>());
         services.AddSingleton<IChatWireProtection, ChatWireProtection>();
         services.AddScoped<IProtectedMessageMedia, ProtectedMessageMedia>();

@@ -19,6 +19,14 @@
                 </view>
                 <view v-if="panel === 'settings'" class="rail-dialog-content">
                     <AppearanceSettings ref="appearance" compact />
+                    <view v-if="desktopUpdateSupported" class="rail-account-settings">
+                        <text class="rail-section-label">软件更新</text>
+                        <view class="rail-update-row"><text class="rail-update-version">当前版本 {{ updateState.version }}</text><button class="rail-check-update" role="button" tabindex="0" :disabled="updateChecking || ['checking', 'downloading', 'installing'].includes(updateState.status)" @tap="checkDesktopUpdates"><UiIcon name="refresh" /><text>{{ updateState.status === 'downloaded' ? '重启并更新' : '检查更新' }}</text></button></view>
+                        <text v-if="updateState.status === 'downloading'" class="rail-update-status" role="status">正在下载 {{ updateState.percent || 0 }}%，可继续聊天</text>
+                        <text v-else-if="updateState.status === 'checking'" class="rail-update-status" role="status">正在检查更新…</text>
+                        <text v-else-if="updateState.status === 'current'" class="rail-update-status" role="status">当前已是最新可用版本</text>
+                        <text v-else-if="updateState.status === 'error'" class="feedback-error" role="alert">{{ updateState.error }}</text>
+                    </view>
                     <view class="rail-account-settings">
                         <text class="rail-section-label">账号</text>
                         <button class="rail-logout" role="button" tabindex="0" :disabled="loggingOut" @tap="logout"><text>{{ loggingOut ? '正在退出...' : '退出登录' }}</text></button>
@@ -50,7 +58,8 @@ import { subscribeWebLayout } from '@/utils/webLayout.js';
 export default {
     components: { AppearanceSettings, UserProfilePopover, ContextMenu, UiIcon },
     data() {
-        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', copying: false, feedbackCopied: false, feedbackError: '', loggingOut: false };
+        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', copying: false, feedbackCopied: false, feedbackError: '', loggingOut: false,
+            desktopUpdateSupported: false, updateChecking: false, updateState: { version: '', status: 'idle' } };
     },
     computed: {
         initial() {
@@ -67,6 +76,11 @@ export default {
         }
     },
     mounted() {
+        this.desktopUpdateSupported = typeof window.imDesktop?.checkForUpdates === 'function';
+        if (this.desktopUpdateSupported) {
+            window.imDesktop.getUpdateState().then(state => { if (state) this.updateState = state; }).catch(() => {});
+            this.stopUpdateState = window.imDesktop.onUpdateState(state => { if (state) this.updateState = state; });
+        }
         this.loadProfile();
         uni.$on('my-profile-changed', this.loadProfile);
         this.stopWebLayout = subscribeWebLayout(({ desktop }) => {
@@ -76,11 +90,19 @@ export default {
         window.addEventListener('keydown', this.handleKey);
     },
     beforeUnmount() {
+        this.stopUpdateState?.();
         uni.$off('my-profile-changed', this.loadProfile);
         this.stopWebLayout?.();
         window.removeEventListener('keydown', this.handleKey);
     },
     methods: {
+        async checkDesktopUpdates() {
+            if (this.updateChecking) return;
+            this.updateChecking = true;
+            try { const state = await window.imDesktop.checkForUpdates(); if (state) this.updateState = state; }
+            catch { this.updateState = { ...this.updateState, status: 'error', error: '检查更新失败，请稍后重试' }; }
+            finally { this.updateChecking = false; }
+        },
         loadProfile() {
             this.profile = getUserInfo() || {};
         },
@@ -124,13 +146,14 @@ export default {
         handleKey(event) {
             if (!this.desktop || !this.$el?.contains?.(event.target)) return;
             if (!event.defaultPrevented && (event.key === 'Enter' || event.key === ' ')) {
-                const control = event.target.closest('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-copy, .appearance-row');
+                const control = event.target.closest('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-copy, .appearance-row, .rail-check-update');
                 if (control && !control.hasAttribute('disabled')) {
                     event.preventDefault();
                     if (control.matches('.rail-profile')) this.openProfileCard();
                     else if (control.matches('.rail-menu-button')) this.toggleMenu();
                     else if (control.matches('.rail-dialog-close')) this.closePanel();
                     else if (control.matches('.rail-logout')) this.logout();
+                    else if (control.matches('.rail-check-update')) this.checkDesktopUpdates();
                     else if (control.matches('.feedback-copy')) this.copyFeedback();
                     else if (control.matches('.appearance-row')) this.$refs.appearance?.changeMode(control.dataset.mode);
                     else if (this.menuOpen) {
@@ -201,6 +224,11 @@ export default {
     .rail-dialog-content { padding: 22px; }
     .rail-account-settings { margin-top: 24px; }
     .rail-section-label { display: block; margin-bottom: 10px; color: var(--wx-text-2); font-size: 13px; }
+    .rail-update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .rail-update-version { color: var(--wx-text-2); font-size: 13px; }
+    .rail-check-update { display: flex; align-items: center; gap: 5px; padding: 7px 10px !important; border: 1px solid var(--wx-line) !important; border-radius: 4px; font-size: 12px; --ui-icon-size: 14px; }
+    .rail-check-update[disabled] { opacity: .5; }
+    .rail-update-status { display: block; margin-top: 8px; color: var(--wx-text-3); font-size: 12px; }
     .rail-logout { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 36px; margin: 0; border: 1px solid var(--wx-line) !important; border-radius: 4px; color: var(--wx-danger) !important; font-size: 13px; --ui-icon-size: 16px; }
     .rail-logout:hover { background: var(--wx-pressed); }
     .feedback-description { display: block; margin-bottom: 14px; color: var(--wx-text-2); font-size: 13px; line-height: 1.7; }

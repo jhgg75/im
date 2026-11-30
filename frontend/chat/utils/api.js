@@ -93,6 +93,9 @@ export const conversationApi = {
     async getMine() {
         return openChatEnvelope('conversations', await request.get('/api/conversations'));
     },
+    getReadPosition(id) {
+        return request.get(`/api/conversations/${encodeURIComponent(id)}/read-position`);
+    },
 
     getDetail(conversationId) {
         return request.get(`/api/conversations/${conversationId}`);

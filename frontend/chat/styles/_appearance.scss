@@ -88,21 +88,30 @@ html[data-im-theme='dark'] {
     :root,
     page,
     .im-theme-light {
-        --wx-bg: #f7f7f8;
+        --wx-bg: #fafafa;
         --wx-card: #fff;
         --wx-card-muted: #ebedee;
-        --wx-nav: #f0f1f2;
-        --wx-rail: #e7e9e9;
-        --wx-chat-bg: #f7f7f8;
-        --wx-line: #d8dddb;
-        --wx-line-soft: #e3e6e4;
-        --wx-text: #1d2522;
-        --wx-text-2: #48554e;
-        --wx-text-3: #65716b;
-        --wx-pressed: #e5e9e7;
-        --wx-input: #ecefed;
-        --wx-bubble-in: #ebeeec;
-        --wx-dim-button: #ecefed;
+        --wx-nav: #eeeef0;
+        --wx-rail: #e0e0e0;
+        --wx-chat-bg: #fafafa;
+        --wx-line: #e4e4e5;
+        --wx-line-soft: #e7e7e8;
+        --wx-text: #161616;
+        --wx-text-2: #666666;
+        --wx-text-3: #919196;
+        --wx-pressed: #e3e3e4;
+        --wx-input: #f6f6f7;
+        --wx-bubble-in: #eeeef0;
+        --wx-bubble-out: #9df29f;
+        --wx-bubble-out-text: #161616;
+        --wx-chat-header: #fafafa;
+        --wx-composer: #fafafa;
+        --wx-conversation-selected: #15ac70;
+        --wx-conversation-selected-title: #fff;
+        --wx-conversation-selected-meta: #fff;
+        --wx-conversation-selected-time: #e0f4eb;
+        --wx-conversation-selected-mention: #fff;
+        --wx-dim-button: #eeeef0;
     }
 
     .im-theme-dark,

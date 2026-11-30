@@ -123,6 +123,19 @@ public class ConversationAppService : ApplicationService, IConversationService
         return response;
     }
 
+    public virtual async Task<ConversationReadPositionResponse> GetReadPositionAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await _conversationRepository.GetByIdAsync(conversationId, cancellationToken);
+        if (conversation == null || conversation.IsDeleted) throw new NotFoundException("会话不存在");
+        var member = await _conversationRepository.GetMemberAsync(conversationId, userId, cancellationToken);
+        if (member == null || member.IsDeleted) throw new ForbiddenException("你已不在当前会话中");
+        var summary = await _summaryRepository.GetByUserAndConversationAsync(userId, conversationId, cancellationToken);
+        var read = Math.Max(member.LastReadSequence, summary?.LastReadSequence ?? 0);
+        var latest = Math.Max(read, Math.Max(conversation.LastMessageSequence, summary?.LastMessageSequence ?? 0));
+        var unread = (int)Math.Min(int.MaxValue, Math.Min(summary?.UnreadCount ?? latest - read, latest - read));
+        return new ConversationReadPositionResponse(conversationId, read, latest, Math.Max(0, unread));
+    }
+
     public virtual async Task<List<ConversationListItemResponse>> GetUserConversationsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var summaries = await _summaryRepository.GetByUserIdOrderedAsync(userId, cancellationToken);

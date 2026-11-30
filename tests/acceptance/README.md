@@ -84,3 +84,11 @@ Remove-Item Env:IM_TEST_OWNER_PASSWORD, Env:IM_TEST_FRIEND_PASSWORD, Env:IM_TEST
 node --check tests/acceptance/profile-card-selfchat-acceptance.mjs
 node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 ```
+
+## 客户端版本与升级验收
+
+`node tests/acceptance/desktop-releases-acceptance.mjs` 使用临时 SQLite 数据库，验证旧库升级、管理员权限、上传与大小边界、版本顺序、不可变发布、撤回、签名、Range 和差分 blockmap 路径，以及重启后的密钥与记录保留。`IM_TEST_HOST_DLL` 可指定当前发布的 Host。设置 `IM_RELEASE_UI_SCRIPT=desktop/tests/admin-releases-smoke.cjs` 可在同一隔离流程中验收后台真实上传与发布页面。SQL Server 的同等迁移尚需在对应环境验证。
+
+`IM_UPDATE_INSTALL_ACCEPTANCE=true node desktop/tests/update-install-smoke.cjs` 构建独立 QA appId、隔离安装目录与更新缓存，验证冷缓存全量、暖缓存差分及真正静默安装重启，不覆盖用户正式客户端。只在修改升级或安装流程时运行。
+
+`node desktop/tests/chat-layout-smoke.cjs` 覆盖实际拖入文件、粘贴待发送、图片关闭、会话缓存、短文本与长昵称气泡、延迟图片比例和滚动位置，以及托盘显隐和整行导航。`IM_DESKTOP_VERIFY_UPDATES=true` 额外验证 1.0.11 打包客户端的设置更新入口，需要同时指定匹配的 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_DESKTOP_TEST_SERVER_URL` 和 `IM_TEST_API_URL`。这些检查创建独立测试账号，不使用已有账号令牌。

@@ -15,7 +15,7 @@
 | `backend/IMApp/src/IMApp.HttpApi.Host` | ASP.NET Core 启动、认证、实时通知和附件存储 |
 | `backend/IMApp/src/IMApp.DbMigrator` | 独立数据库迁移入口 |
 | `frontend/chat` | uni-app IM 客户端，窄屏单列，宽屏 H5 三栏 |
-| `frontend/admin` | Vue 3 管理台，使用 Element Plus 和 [Pure Admin Table](https://github.com/pure-admin/pure-admin-table)，支持概览、用户和群聊管理 |
+| `frontend/admin` | Vue 3 管理台，使用 Element Plus 和 [Pure Admin Table](https://github.com/pure-admin/pure-admin-table)，支持概览、用户、群聊和客户端版本管理 |
 | `desktop` | Electron Windows 安装版，加载 HTTPS PC 页面，参见 `desktop/README.md` |
 
 后端依赖版本统一在 `backend/IMApp/Directory.Build.props`。ABP Framework 8.3.2 负责应用模块、EF Core、工作单元、权限与 API 入口。聊天客户端使用现有用户表和 JWT 协议。管理台通过 `/api/admin/auth/login` 签发专用令牌，管理员权限由 ABP 按配置的用户 GUID 校验。

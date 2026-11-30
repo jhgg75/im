@@ -1,5 +1,5 @@
 <script setup>
-import { ChatLineRound, Grid, User, ChatDotRound } from '@element-plus/icons-vue';
+import { ChatLineRound, Grid, User, ChatDotRound, Monitor } from '@element-plus/icons-vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const emit = defineEmits(['navigate']);
@@ -8,7 +8,8 @@ const router = useRouter();
 const entries = [
     { name: 'overview', title: '概览', icon: Grid },
     { name: 'users', title: '用户管理', icon: User },
-    { name: 'groups', title: '群聊管理', icon: ChatDotRound }
+    { name: 'groups', title: '群聊管理', icon: ChatDotRound },
+    { name: 'desktop-releases', title: '客户端版本', icon: Monitor }
 ];
 
 function navigate(name) {

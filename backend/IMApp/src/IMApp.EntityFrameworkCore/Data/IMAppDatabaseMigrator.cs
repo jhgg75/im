@@ -9,6 +9,7 @@ public sealed class IMAppDatabaseMigrator(IMAppDbContext dbContext, MessageConte
     {
         await dbContext.Database.EnsureCreatedAsync(cancellationToken);
         await DatabaseSchemaFixer.EnsureCompatibilityAsync(dbContext, cancellationToken);
+        await DesktopReleaseMigration.RunAsync(dbContext, cancellationToken);
         await MessageEncryptionMigration.RunAsync(dbContext, protector, cancellationToken);
     }
 }
