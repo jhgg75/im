@@ -5,7 +5,8 @@ import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
-import { conversationApi } from './utils/api.js';
+import { conversationApi, momentApi } from './utils/api.js';
+import { syncTabBarBadges } from './utils/tabbar.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
 
 export default {
@@ -34,6 +35,11 @@ export default {
         signalr.on('AccountSuspended', this.handleAccountSuspended);
         signalr.on('SessionReplaced', this.handleSessionReplaced);
         signalr.on('Closed', this.checkChatSession);
+        signalr.on('MomentFeedChanged', this.refreshMomentActivity);
+        signalr.on('MomentNotificationChanged', this.refreshMomentActivity);
+        signalr.on('Reconnected', this.refreshMomentActivity);
+        uni.$on('my-profile-changed', this.refreshMomentActivity);
+        if (getToken()) this.refreshMomentActivity();
         uni.$on('chat-session-invalidated', this.clearChatSession);
     },
 
@@ -45,10 +51,26 @@ export default {
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('SessionReplaced', this.handleSessionReplaced);
         signalr.off('Closed', this.checkChatSession);
+        signalr.off('MomentFeedChanged', this.refreshMomentActivity);
+        signalr.off('MomentNotificationChanged', this.refreshMomentActivity);
+        signalr.off('Reconnected', this.refreshMomentActivity);
+        uni.$off('my-profile-changed', this.refreshMomentActivity);
         uni.$off('chat-session-invalidated', this.clearChatSession);
     },
 
     methods: {
+        async refreshMomentActivity() {
+            const token = getToken();
+            if (!token) return;
+            const revision = this.momentActivityRevision = (this.momentActivityRevision || 0) + 1;
+            try {
+                const stats = await momentApi.getStats();
+                if (getToken() !== token || revision !== this.momentActivityRevision) return;
+                await syncTabBarBadges({ momentNotificationCount: stats.unreadNotificationCount, hasUnseenMoments: stats.hasUnseenMoments });
+                if (getToken() !== token || revision !== this.momentActivityRevision) return;
+                uni.$emit('moments-notification-refresh', { ...stats, feedOnly: true });
+            } catch (error) { console.error('同步朋友圈角标失败', error); }
+        },
         async handleDesktopTrayAction(action) {
             const token = getToken();
             if (!token) return;
@@ -183,6 +205,8 @@ uni-page-body {
     background: var(--wx-line) !important;
 }
 
+.uni-tabbar__reddot { background-color: var(--wx-badge) !important; }
+.uni-tabbar__reddot:not(.uni-tabbar__badge) { box-sizing: border-box; width: 8px !important; height: 8px !important; min-width: 0; min-height: 0; padding: 0 !important; border: 0; border-radius: 50%; }
 .uni-tabbar__badge {
     background-color: var(--wx-badge) !important;
     color: #fff !important;

@@ -12,7 +12,7 @@
                     <text v-if="momentUnreadCount" class="desktop-moment-count">{{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}</text>
                 </button>
             </view>
-            <MomentsFeed ref="feed" :desktop="desktop" :show-back="false" @unread-change="momentUnreadCount = $event" />
+            <MomentsFeed ref="feed" :desktop="desktop" :active="feedActive && desktop" :show-back="false" @unread-change="momentUnreadCount = $event" />
         </view>
         <template v-if="!desktop">
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
@@ -37,6 +37,7 @@
                 <text v-if="momentUnreadCount > 0" class="row-badge" aria-hidden="true">
                     {{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}
                 </text>
+                <view v-else-if="hasUnseenMoments" class="moments-new-dot" aria-label="有好友新动态"></view>
                 <text class="chevron" aria-hidden="true"></text>
             </button>
         </view>
@@ -66,7 +67,9 @@ export default {
             statusBarHeight: 0,
             desktop: false,
             desktopFeedReady: false,
-            momentUnreadCount: 0
+            momentUnreadCount: 0,
+            feedActive: false,
+            hasUnseenMoments: false
         };
     },
     onLoad() {
@@ -78,9 +81,12 @@ export default {
         // #endif
         this.handleMomentsRefresh = (payload = {}) => {
             if (typeof payload.unreadNotificationCount === 'number') {
+                this.statsRevision = (this.statsRevision || 0) + 1;
                 this.momentUnreadCount = payload.unreadNotificationCount;
+                if (typeof payload.hasUnseenMoments === 'boolean') this.hasUnseenMoments = payload.hasUnseenMoments;
                 syncTabBarBadges({
-                    momentNotificationCount: this.momentUnreadCount
+                    momentNotificationCount: this.momentUnreadCount,
+                    hasUnseenMoments: this.hasUnseenMoments
                 });
                 return;
             }
@@ -89,6 +95,7 @@ export default {
         uni.$on('moments-notification-refresh', this.handleMomentsRefresh);
     },
     onShow() {
+        this.feedActive = true;
         this.$nextTick(syncAppearanceChrome);
         if (this.desktop) {
             this.$refs.feed?.bootstrap();
@@ -97,6 +104,7 @@ export default {
         }
     },
     onHide() {
+        this.feedActive = false;
         this.$refs.feed?.closeNotifications();
     },
     onResize({ size }) {
@@ -119,11 +127,15 @@ export default {
             this.$refs.feed?.refreshTimeline(false);
         },
         async loadMomentStats() {
+            const revision = this.statsRevision = (this.statsRevision || 0) + 1;
             try {
                 const stats = await momentApi.getStats();
+                if (revision !== this.statsRevision) return;
                 this.momentUnreadCount = stats?.unreadNotificationCount || 0;
+                this.hasUnseenMoments = !!stats?.hasUnseenMoments;
                 await syncTabBarBadges({
-                    momentNotificationCount: this.momentUnreadCount
+                    momentNotificationCount: this.momentUnreadCount,
+                    hasUnseenMoments: this.hasUnseenMoments
                 });
             } catch (error) {
                 console.error('加载发现页朋友圈红点失败', error);
@@ -140,6 +152,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.moments-new-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--wx-badge); }
 .discover-page {
     min-height: 100vh;
     min-height: 100dvh;

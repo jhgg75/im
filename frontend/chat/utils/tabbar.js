@@ -1,6 +1,10 @@
 import { conversationBadgeCount } from './conversationUnread.js';
 import { formatMessagePreview } from './notifications.js';
 import { getTimeValue } from './time.js';
+import { getUserInfo } from './request.js';
+
+let momentOwner = '', momentInteractions = 0, unseenMoments = false, momentStateKnown = false;
+let momentRenderTask = Promise.resolve(), momentRenderRevision = 0, renderedMomentSignature = '';
 
 export function syncConversationBadges(conversations) {
     const items = conversations || [];
@@ -23,7 +27,12 @@ export function syncConversationBadges(conversations) {
     return syncTabBarBadges({ unreadCount: conversationBadgeCount(items) });
 }
 
-export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotificationCount } = {}) {
+export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotificationCount, hasUnseenMoments } = {}) {
+    const profile = getUserInfo();
+    const owner = profile?.id || profile?.userId || '';
+    if (owner !== momentOwner) {
+        momentOwner = owner; momentInteractions = 0; unseenMoments = false; momentStateKnown = true;
+    }
     const updateBadge = (index, count) => {
         const action = count > 0 ? uni.setTabBarBadge : uni.removeTabBarBadge;
         const options = count > 0
@@ -34,13 +43,13 @@ export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotifi
             try {
                 action({
                     ...options,
-                    success: resolve,
+                    success: () => resolve(true),
                     fail: (error) => {
                         const message = error?.errMsg || '';
                         if (!message.includes('not TabBar page')) {
                             console.warn('同步 tabbar 徽标失败', error);
                         }
-                        resolve();
+                        resolve(false);
                     }
                 });
             } catch (error) {
@@ -48,7 +57,7 @@ export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotifi
                 if (!message.includes('not TabBar page')) {
                     console.warn('同步 tabbar 徽标失败', error);
                 }
-                resolve();
+                resolve(false);
             }
         });
     };
@@ -63,8 +72,24 @@ export function syncTabBarBadges({ unreadCount, pendingFriendCount, momentNotifi
         // #endif
         tasks.push(updateBadge(1, pendingFriendCount));
     }
-    if (typeof momentNotificationCount === 'number') {
-        tasks.push(updateBadge(2, momentNotificationCount));
+    if (typeof momentNotificationCount === 'number') { momentInteractions = momentNotificationCount; momentStateKnown = true; }
+    if (typeof hasUnseenMoments === 'boolean') { unseenMoments = hasUnseenMoments; momentStateKnown = true; }
+    if (momentStateKnown) {
+        const count = momentInteractions, dot = count <= 0 && unseenMoments;
+        const signature = `${owner}:${count}:${dot}`;
+        const revision = ++momentRenderRevision;
+        momentRenderTask = momentRenderTask.catch(() => {}).then(async () => {
+            if (revision !== momentRenderRevision || renderedMomentSignature === signature) return;
+            renderedMomentSignature = '';
+            const redDot = visible => new Promise(resolve => (visible ? uni.showTabBarRedDot : uni.hideTabBarRedDot)({
+                index: 2, success: () => resolve(true), fail: () => resolve(false)
+            }));
+            let applied;
+            if (dot) applied = await updateBadge(2, 0) && await redDot(true);
+            else applied = await redDot(false) && await updateBadge(2, count);
+            if (applied && revision === momentRenderRevision) renderedMomentSignature = signature;
+        });
+        tasks.push(momentRenderTask);
     }
 
     return Promise.all(tasks);

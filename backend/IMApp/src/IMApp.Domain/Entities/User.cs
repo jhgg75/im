@@ -21,6 +21,7 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public string? Email { get; private set; }
     public UserStatus Status { get; private set; } = UserStatus.Offline;
     public DateTime? LastSeenAt { get; private set; }
+    public DateTime? MomentsSeenThrough { get; private set; }
     public Guid? SessionStamp { get; private set; }
     public Guid? PcSessionId { get; private set; }
     public Guid? MobileSessionId { get; private set; }
@@ -44,6 +45,14 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public ICollection<UserConversationSummary> ConversationSummaries { get; private set; } = new List<UserConversationSummary>();
     
     private User() { }
+
+    public void MarkMomentsSeen(DateTime publishedAt)
+    {
+        if (MomentsSeenThrough is null || MomentsSeenThrough < publishedAt)
+        {
+            MomentsSeenThrough = publishedAt;
+        }
+    }
 
     public Guid? GetClientSessionId(string platform) => ClientPlatform.Normalize(platform) == ClientPlatform.Pc ? PcSessionId : MobileSessionId;
 

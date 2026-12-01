@@ -184,6 +184,7 @@ export default {
     name: 'MomentsFeed',
     components: { MomentNotifications, MomentComposerDialog, EmojiText },
     props: {
+        active: { type: Boolean, default: true },
         userId: { type: String, default: '' },
         momentId: { type: String, default: '' },
         desktop: { type: Boolean, default: false },
@@ -271,10 +272,11 @@ export default {
                 this.unreadCount = payload.unreadNotificationCount;
                 this.$emit('unread-change', this.unreadCount);
                 syncTabBarBadges({
-                    momentNotificationCount: this.unreadCount
+                    momentNotificationCount: this.unreadCount,
+                    hasUnseenMoments: payload.hasUnseenMoments
                 });
             }
-            if (!this.userId && !this.momentId && !this.markingNotificationsRead) this.loadNotifications();
+            if (!payload.feedOnly && !this.userId && !this.momentId && !this.markingNotificationsRead) this.loadNotifications();
         };
         signalr.start().catch((error) => console.error('朋友圈实时连接失败', error));
         uni.$on('moments-notification-refresh', this.handleMomentNotification);
@@ -324,10 +326,24 @@ export default {
             const userId = this.userId || null;
             this.timelineRefreshTask = (async () => {
                 try {
+                    // Capture the known friend-post boundary before fetching the feed. Posts
+                    // published during that request remain unseen until a subsequent refresh.
+                    let feedSnapshot;
+                    if (!userId && !this.momentId) {
+                        try { feedSnapshot = await momentApi.getStats(); }
+                        catch (error) { console.error('读取朋友圈浏览进度失败', error); }
+                    }
                     const items = this.momentId ? [await momentApi.getDetail(this.momentId)] : await momentApi.getTimeline(1, this.pageSize, userId);
                     if (revision !== this.timelineRevision) return false;
                     this.moments = items || [];
                     this.hasMore = !this.momentId && this.moments.length >= this.pageSize;
+                    if (this.active && !this.detailMomentId && feedSnapshot?.latestFriendMomentId) {
+                        try {
+                            const stats = await momentApi.markFeedRead(feedSnapshot.latestFriendMomentId);
+                            uni.$emit('moments-notification-refresh', { ...stats, feedOnly: true });
+                            await syncTabBarBadges({ momentNotificationCount: stats.unreadNotificationCount, hasUnseenMoments: stats.hasUnseenMoments });
+                        } catch (error) { console.error('保存朋友圈浏览进度失败', error); }
+                    }
                     return true;
                 } catch (error) {
                     if (revision !== this.timelineRevision) return false;
@@ -573,7 +589,8 @@ export default {
                 this.unreadCount = stats?.unreadNotificationCount || 0;
                 this.$emit('unread-change', this.unreadCount);
                 await syncTabBarBadges({
-                    momentNotificationCount: this.unreadCount
+                    momentNotificationCount: this.unreadCount,
+                    hasUnseenMoments: stats.hasUnseenMoments
                 });
             } catch (error) {
                 console.error('加载朋友圈红点失败', error);

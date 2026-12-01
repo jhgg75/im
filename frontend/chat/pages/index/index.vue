@@ -803,11 +803,11 @@ export default {
             }
         },
 
-        updateMomentBadge({ unreadNotificationCount } = {}) {
+        updateMomentBadge({ unreadNotificationCount, hasUnseenMoments } = {}) {
             if (typeof unreadNotificationCount === 'number') {
                 this.momentBadgeRevision += 1;
                 this.momentNotificationCount = unreadNotificationCount;
-                syncTabBarBadges({ momentNotificationCount: unreadNotificationCount });
+                syncTabBarBadges({ momentNotificationCount: unreadNotificationCount, hasUnseenMoments });
             }
         },
 

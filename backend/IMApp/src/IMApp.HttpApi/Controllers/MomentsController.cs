@@ -75,6 +75,13 @@ public class MomentsController : ControllerBase
         return Ok(ApiResponse<OperationResult>.SuccessResult(result, result.Message));
     }
 
+    [HttpPost("feed/read")]
+    public async Task<ActionResult<ApiResponse<MomentStatsResponse>>> MarkFeedRead([FromBody] ReadMomentFeedRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _momentService.MarkFeedReadAsync(GetCurrentUserId(), request, cancellationToken);
+        return Ok(ApiResponse<MomentStatsResponse>.SuccessResult(result));
+    }
+
     private Guid GetCurrentUserId()
     {
         var value = User.FindFirstValue(ClaimTypes.NameIdentifier);

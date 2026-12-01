@@ -53,6 +53,7 @@ class SignalRManager {
             this.emit('MomentNotificationChanged', payload);
             uni.$emit('moments-notification-refresh', payload);
         });
+        this.connection.on('MomentFeedChanged', payload => this.emit('MomentFeedChanged', payload));
 
         this.connection.onreconnected(async () => {
             this.started = true;

@@ -280,5 +280,9 @@ export const momentApi = {
 
     markNotificationsRead() {
         return request.post('/api/moments/notifications/read');
+    },
+
+    markFeedRead(throughMomentId) {
+        return request.post('/api/moments/feed/read', { throughMomentId });
     }
 };

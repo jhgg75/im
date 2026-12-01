@@ -8,9 +8,9 @@ const summaries = [], pending = [];
 const source = fs.readFileSync(path.resolve(__dirname, '../utils/tabbar.js'), 'utf8').replace(/^import .*$/mg, '').replace(/export /g, '');
 const unreadSource = fs.readFileSync(path.resolve(__dirname, '../utils/conversationUnread.js'), 'utf8').replace(/export /g, '');
 const badgeCount = new Function(unreadSource + ';return conversationBadgeCount;')();
-const api = new Function('window', 'uni', 'conversationBadgeCount', 'formatMessagePreview', 'getTimeValue', source + ';return {syncConversationBadges,syncTabBarBadges};')(
+const api = new Function('window', 'uni', 'conversationBadgeCount', 'formatMessagePreview', 'getTimeValue', 'getUserInfo', source + ';return {syncConversationBadges,syncTabBarBadges};')(
     { imDesktop: { setUnreadSummary: (...args) => summaries.push(structuredClone(args)), setPendingFriends: count => pending.push(count) } },
-    { setTabBarBadge: options => options.success(), removeTabBarBadge: options => options.success() }, badgeCount, (_type, text) => text || '', value => Date.parse(value) || 0);
+    { setTabBarBadge: options => options.success(), removeTabBarBadge: options => options.success(), hideTabBarRedDot: options => options.success(), showTabBarRedDot: options => options.success() }, badgeCount, (_type, text) => text || '', value => Date.parse(value) || 0, () => ({ id: 'fixture' }));
 (async () => {
     const members = reactive([{ displayName: '林悦', avatar: 'https://example.com/avatar.png' }]);
     const chats = reactive([

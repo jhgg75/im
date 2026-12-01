@@ -15,5 +15,6 @@ public interface IMomentService : IApplicationService
     Task<List<MomentNotificationResponse>> GetNotificationsAsync(Guid currentUserId, CancellationToken cancellationToken = default);
     Task<List<MomentNotificationResponse>> GetNotificationsAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<MomentStatsResponse> GetStatsAsync(Guid currentUserId, CancellationToken cancellationToken = default);
+    Task<MomentStatsResponse> MarkFeedReadAsync(Guid currentUserId, ReadMomentFeedRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> MarkNotificationsReadAsync(Guid currentUserId, CancellationToken cancellationToken = default);
 }

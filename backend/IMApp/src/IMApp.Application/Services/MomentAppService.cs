@@ -16,17 +16,20 @@ public class MomentAppService : ApplicationService, IMomentService
     private readonly IContactRepository _contactRepository;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly IMomentImageProtection _imageProtection;
+    private readonly IUserRepository _userRepository;
 
     public MomentAppService(
         IMomentRepository momentRepository,
         IContactRepository contactRepository,
         IRealtimeNotifier realtimeNotifier,
-        IMomentImageProtection imageProtection)
+        IMomentImageProtection imageProtection,
+        IUserRepository userRepository)
     {
         _momentRepository = momentRepository;
         _contactRepository = contactRepository;
         _realtimeNotifier = realtimeNotifier;
         _imageProtection = imageProtection;
+        _userRepository = userRepository;
     }
 
     public virtual Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default)
@@ -64,6 +67,9 @@ public class MomentAppService : ApplicationService, IMomentService
 
         var detail = await _momentRepository.GetDetailAsync(moment.Id, cancellationToken)
             ?? throw new InvalidOperationException("朋友圈动态创建失败");
+
+        var viewers = await _momentRepository.GetFeedViewerIdsAsync(currentUserId, cancellationToken);
+        await _realtimeNotifier.SendToUsersAsync(viewers.Select(id => id.ToString()), "MomentFeedChanged", new { }, cancellationToken);
 
         return MapMoment(detail, currentUserId);
     }
@@ -160,10 +166,23 @@ public class MomentAppService : ApplicationService, IMomentService
 
     public virtual async Task<MomentStatsResponse> GetStatsAsync(Guid currentUserId, CancellationToken cancellationToken = default)
     {
+        var latest = await _momentRepository.GetLatestFriendMomentAsync(currentUserId, cancellationToken);
+        var seenThrough = await _userRepository.GetMomentsSeenThroughAsync(currentUserId, cancellationToken);
         return new MomentStatsResponse
         {
-            UnreadNotificationCount = await _momentRepository.GetUnreadNotificationCountAsync(currentUserId, cancellationToken)
+            UnreadNotificationCount = await _momentRepository.GetUnreadNotificationCountAsync(currentUserId, cancellationToken),
+            HasUnseenMoments = latest is not null && (seenThrough is null || latest.CreatedAt > seenThrough),
+            LatestFriendMomentId = latest?.Id
         };
+    }
+
+    public virtual async Task<MomentStatsResponse> MarkFeedReadAsync(Guid currentUserId, ReadMomentFeedRequest request, CancellationToken cancellationToken = default)
+    {
+        var observed = await _momentRepository.GetVisibleFriendMomentAsync(currentUserId, request.ThroughMomentId, cancellationToken)
+            ?? throw new ForbiddenException("该朋友圈动态不可访问");
+        await _userRepository.AdvanceMomentsSeenAsync(currentUserId, observed.CreatedAt, cancellationToken);
+        await _realtimeNotifier.SendToUserAsync(currentUserId.ToString(), "MomentFeedChanged", new { }, cancellationToken);
+        return await GetStatsAsync(currentUserId, cancellationToken);
     }
 
     public virtual async Task<OperationResult> MarkNotificationsReadAsync(Guid currentUserId, CancellationToken cancellationToken = default)

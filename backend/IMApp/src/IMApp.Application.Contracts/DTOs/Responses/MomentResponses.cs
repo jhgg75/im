@@ -66,4 +66,6 @@ public class MomentNotificationResponse
 public class MomentStatsResponse
 {
     public int UnreadNotificationCount { get; set; }
+    public bool HasUnseenMoments { get; set; }
+    public Guid? LatestFriendMomentId { get; set; }
 }

@@ -5,6 +5,9 @@ namespace IMApp.Domain.Repositories;
 
 public interface IMomentRepository : ISoftDeleteRepository<Moment>
 {
+    Task<Moment?> GetLatestFriendMomentAsync(Guid viewerId, CancellationToken cancellationToken = default);
+    Task<Moment?> GetVisibleFriendMomentAsync(Guid viewerId, Guid momentId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Guid>> GetFeedViewerIdsAsync(Guid authorId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Moment>> GetTimelineAsync(Guid currentUserId, IEnumerable<Guid> visibleUserIds, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Moment>> GetTimelineAsync(Guid currentUserId, IEnumerable<Guid> visibleUserIds, int page, int pageSize, Guid? userId, CancellationToken cancellationToken = default);
     Task<Moment?> GetDetailAsync(Guid momentId, CancellationToken cancellationToken = default);

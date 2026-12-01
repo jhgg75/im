@@ -5,6 +5,7 @@ using IMApp.EntityFrameworkCore.Services;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace IMApp.EntityFrameworkCore.Data;
 
@@ -65,6 +66,9 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         {
             entity.ToTable("Users");
             entity.Property(x => x.SessionStamp).IsConcurrencyToken();
+            // Only the atomic feed-read update may advance this watermark. A concurrent
+            // profile/session write must not persist an older tracked value over it.
+            entity.Property(x => x.MomentsSeenThrough).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
             entity.Property(x => x.SuspensionReason).HasMaxLength(200);
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Username).HasMaxLength(50).IsRequired();
