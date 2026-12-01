@@ -116,11 +116,14 @@
                                 >
                                     <text v-if="item.recalledAt">{{ formatMessageContent(item) }}</text>
                                     <text v-else-if="isMediaMessage(item) && !item.content">附件不可用</text>
-                                    <image
+                                    <ProgressiveImage
                                         v-else-if="Number(item.type) === 2"
                                         class="message-image"
                                         :style="getImageThumbStyle(item)"
                                         :src="item.content"
+                                        :cache-key="`chat:${conversationId}:${item.id}`"
+                                        :created-at="item.createdAt"
+                                        :conversation-id="conversationId"
                                         mode="aspectFit"
                                         @load="handleImageLoad($event, item)"
                                         @error="ensureMediaLink(item)"
@@ -200,9 +203,10 @@
         <UserProfilePopover v-if="profilePopover && isDesktopLayout" :user-id="profilePopover.userId" :user="profilePopover.user" :anchor="profilePopover.anchor" :group-id="profilePopover.groupId" @close="profilePopover = null" @open-chat="handleProfileOpenChat" @open-moments="handleProfileOpenMoments" />
         <!-- #endif -->
 
-        <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" @click="jumpToLatest">
-            <text class="new-message-arrow">↓</text>
-            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}</text>
+        <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" role="button" tabindex="0" :aria-label="`查看${newMessageCount}条新消息`" @click="jumpToLatest" @keydown.enter.stop.prevent="jumpToLatest" @keydown.space.stop.prevent="jumpToLatest">
+            <view v-if="isDesktopLayout" class="new-message-chevrons" aria-hidden="true" />
+            <text v-else class="new-message-arrow">↓</text>
+            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}{{ isDesktopLayout ? '条新消息' : '' }}</text>
         </view>
 
         <view v-if="mentionResultVisible" class="mention-result-overlay" @tap="closeMentionResults">
@@ -545,29 +549,7 @@
             </view>
         </view>
 
-        <view v-if="showFavoritesModal" class="favorites-overlay" @tap="closeFavoritesModal">
-            <view class="favorites-dialog" role="dialog" aria-label="发送收藏" @tap.stop>
-                <view class="favorites-sidebar">
-                    <view class="favorites-search"><UiIcon name="search" /><input v-model.trim="favoriteKeyword" placeholder="搜索收藏" aria-label="搜索收藏" /></view>
-                    <button v-for="category in favoriteCategories" :key="category.id" class="favorite-category" :class="{ selected: favoriteFilter === category.id }" @tap="favoriteFilter = category.id"><UiIcon :name="category.icon" /><text>{{ category.label }}</text></button>
-                </view>
-                <view class="favorites-main">
-                    <view class="favorites-heading"><text>发送收藏给“{{ chatTitle }}”</text><button aria-label="关闭收藏" @tap="closeFavoritesModal"><UiIcon name="close" /></button></view>
-                    <scroll-view class="favorites-list" scroll-y>
-                        <text v-if="favoritesLoading" class="favorites-empty">正在读取收藏...</text>
-                        <text v-else-if="!filteredFavorites.length" class="favorites-empty">{{ favoriteKeyword ? '没有匹配的收藏' : '暂无收藏，在消息上右键选择“收藏”即可添加' }}</text>
-                        <button v-for="item in filteredFavorites" :key="item.id" class="favorite-row" :aria-pressed="selectedFavoriteId === item.id" :disabled="!item.available" @tap="selectedFavoriteId = item.id">
-                            <view class="favorite-radio" :class="{ selected: selectedFavoriteId === item.id }"></view>
-                            <view class="favorite-card">
-                                <view class="favorite-card-content"><image v-if="item.type === 2 && item.content" class="favorite-preview-image" :src="item.content" mode="aspectFit" /><text v-else class="favorite-preview-text">{{ item.available ? (item.type === 5 ? '[视频]' : item.content) : '原消息已撤回或无法访问' }}</text></view>
-                                <view class="favorite-card-meta"><text>{{ item.sourceName || (item.type === 2 ? '收藏的图片' : '聊天记录') }}</text><text>{{ formatDateTime(item.savedAt) }}</text></view>
-                            </view>
-                        </button>
-                    </scroll-view>
-                    <view class="favorites-footer"><button class="favorite-send" :disabled="sending || !selectedFavorite" @tap="sendSelectedFavorite">{{ sending ? '发送中...' : '发送' }}</button><button class="favorite-cancel" :disabled="sending" @tap="closeFavoritesModal">取消</button></view>
-                </view>
-            </view>
-        </view>
+        <FavoriteCollectionDialog v-if="showFavoritesModal" :items="allFavorites" :loading="favoritesLoading" :busy="sending" :target-title="chatTitle" @close="closeFavoritesModal" @send="sendFavoriteToCurrent" @tags="updateFavoriteTags" @delete="deleteFavoriteItems" @used="markFavoritesUsed" />
 
         <view v-if="showAddMemberSheet" class="add-member-overlay" @tap="closeAddMemberSheet">
             <view class="add-member-sheet" @tap.stop>
@@ -615,6 +597,8 @@
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
+import ProgressiveImage from '@/components/ProgressiveImage.vue';
+import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
 // #ifdef H5
 import ChatComposerInput from './ChatComposerInput.vue';
 // #endif
@@ -640,6 +624,8 @@ export default {
         ContextMenu,
         UiIcon,
         EmojiText,
+        ProgressiveImage,
+        FavoriteCollectionDialog,
         // #ifdef H5
         ChatComposerInput,
         // #endif
@@ -923,7 +909,7 @@ export default {
 
         pillStyle() {
             return {
-                bottom: `${this.keyboardHeight + this.composerHeight + 18}px`
+                bottom: `${this.keyboardHeight + this.composerHeight + (this.isDesktopLayout ? 22 : 18)}px`
             };
         },
 
@@ -1350,7 +1336,7 @@ export default {
             try {
                 const saved = uni.getStorageSync('favoriteMessages:' + this.currentUserId);
                 const values = typeof saved === 'string' ? JSON.parse(saved) : saved;
-                this.favoriteMessages = Array.isArray(values) ? values.filter(item => item?.messageId && item.conversationId && Number.isSafeInteger(item.sequence) && [1, 2, 5].includes(item.type)).slice(0, 48) : [];
+                this.favoriteMessages = Array.isArray(values) ? values.filter(item => item?.messageId && item.conversationId && Number.isSafeInteger(item.sequence) && [1, 2, 3, 5].includes(item.type)).slice(0, 48) : [];
             } catch {
                 this.favoriteMessages = [];
             }
@@ -1358,12 +1344,12 @@ export default {
 
         saveFavoriteMessages() {
             // Persist source references only; decrypted text and temporary media URLs stay in memory.
-            const saved = this.favoriteMessages.slice(0, 48).map(({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt }) => ({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt }));
+            const saved = this.favoriteMessages.slice(0, 48).map(({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt, tags }) => ({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt, tags }));
             uni.setStorageSync('favoriteMessages:' + this.currentUserId, JSON.stringify(saved));
         },
 
         addFavoriteMessage(item) {
-            if (!item || item.recalledAt || ![1, 2, 5].includes(Number(item.type))) return;
+            if (!item || item.recalledAt || ![1, 2, 3, 5].includes(Number(item.type))) return;
             if (this.favoriteMessages.some(favorite => favorite.messageId === item.id)) {
                 showToast('已收藏过这条消息');
                 return;
@@ -1397,7 +1383,7 @@ export default {
             for (const item of this.favoriteMessages) {
                 try {
                     const source = await this.readFavoriteSource(item);
-                    hydrated.push({ ...item, content: source.content, reference: source.mediaReference, mediaExpiresAt: source.mediaExpiresAt, available: true });
+                    hydrated.push({ ...item, content: source.content, reference: source.mediaReference, extraData: source.extraData, mediaExpiresAt: source.mediaExpiresAt, available: true });
                 } catch {
                     hydrated.push({ ...item, content: '', available: false });
                 }
@@ -1417,6 +1403,31 @@ export default {
             this.showFavoritesModal = false;
             this.selectedFavoriteId = '';
             this.favoritesRequest += 1;
+        },
+
+        sendFavoriteToCurrent(id) {
+            this.selectedFavoriteId = id;
+            return this.sendSelectedFavorite();
+        },
+
+        updateFavoriteTags({ ids, tags }) {
+            for (const item of [...this.favoriteMessages, ...this.favoriteImages]) {
+                if (ids.includes(item.messageId || item.reference)) item.tags = tags.slice();
+            }
+            this.saveFavoriteMessages(); this.saveFavoriteImages();
+        },
+
+        deleteFavoriteItems(ids) {
+            this.favoriteMessages = this.favoriteMessages.filter(item => !ids.includes(item.messageId));
+            this.favoriteImages = this.favoriteImages.filter(item => !ids.includes(item.messageId || item.reference));
+            this.saveFavoriteMessages(); this.saveFavoriteImages();
+        },
+
+        markFavoritesUsed(ids) {
+            for (const item of [...this.favoriteMessages, ...this.favoriteImages]) {
+                if (ids.includes(item.messageId || item.reference)) item.lastUsedAt = new Date().toISOString();
+            }
+            this.saveFavoriteMessages(); this.saveFavoriteImages();
         },
 
         async sendSelectedFavorite() {
@@ -1475,7 +1486,7 @@ export default {
         },
 
         saveFavoriteImages() {
-            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, savedAt, lastUsedAt }) => ({ reference, messageId, savedAt, lastUsedAt }));
+            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, savedAt, lastUsedAt, tags }) => ({ reference, messageId, savedAt, lastUsedAt, tags }));
             uni.setStorageSync('favoriteImages:' + this.currentUserId, JSON.stringify(saved));
         },
 
@@ -1872,7 +1883,7 @@ export default {
             } else {
                 if (Number(item.type) === 1) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
                 actions.push({ id: 'quote', label: '引用', icon: 'quote', disabled: !!this.speechRestriction });
-                if ([1, 2, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
+                if ([1, 2, 3, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
                 if (Number(item.type) === 2) actions.push({ id: 'favorite', label: '添加到表情', icon: 'smile' });
                 if (member) actions.push({ id: 'mention', label: '@成员', icon: 'at-sign', disabled: !!this.speechRestriction });
                 if (item.senderId === this.currentUserId && !this.isRecallExpired(item)) {
@@ -2056,6 +2067,7 @@ export default {
             for (const message of this.messages) {
                 if (message.id === payload.messageId) {
                     message.recalledAt = recalledAt;
+                    message.content = ''; message.mediaReference = null; message.extraData = null;
                 }
                 if (message.replyToMessageId === payload.messageId) {
                     message.replyToMessage = { ...message.replyToMessage, recalledAt, content: '' };
@@ -2070,9 +2082,19 @@ export default {
             try {
                 await this.loadConversationDetail();
                 if (this.chatUnavailable || this.disposed) return;
-                const result = await messageApi.getHistory(this.conversationId, null, 30);
-                const incoming = result?.messages || [];
-                incoming.forEach((item) => this.upsertMessage(item));
+                const oldestVisible = this.messages[0]?.sequence || Number.MAX_SAFE_INTEGER;
+                let before = null;
+                // Reconcile every loaded page, including older recalled messages and
+                // reply previews missed while this client was disconnected.
+                do {
+                    const result = await messageApi.getHistory(this.conversationId, before, 30);
+                    if (this.disposed || this.chatUnavailable) return;
+                    const incoming = result?.messages || [];
+                    incoming.forEach(item => this.upsertMessage(item));
+                    const oldest = incoming[0]?.sequence;
+                    if (!result?.hasMore || !oldest || oldest <= oldestVisible || (before && oldest >= before)) break;
+                    before = oldest;
+                } while (true);
                 this.ensureBottomVisible(this.isNearBottom);
             } catch (error) {
                 console.error('重连后同步消息失败', error);
@@ -2670,6 +2692,8 @@ export default {
 
         upsertMessage(message) {
             const index = this.messages.findIndex((item) => item.id === message.id);
+            const recalledAt = message.recalledAt || this.messages[index]?.recalledAt;
+            if (recalledAt) message = { ...message, recalledAt, content: '', mediaReference: null, extraData: null };
             if (index >= 0) {
                 this.messages.splice(index, 1, {
                     ...this.messages[index],

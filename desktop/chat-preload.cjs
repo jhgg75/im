@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('imDesktop', {
+    hasTitleBarOverlay: process.platform === 'win32',
     notifyIncomingMessage: (sender, preview) => ipcRenderer.send('chat:attention', sender, preview),
     setUnreadSummary: (count, sender, preview, items) => ipcRenderer.send('chat:unread', count, sender, preview, items),
     setPendingFriends: count => ipcRenderer.send('chat:friends', count),
@@ -9,6 +10,16 @@ contextBridge.exposeInMainWorld('imDesktop', {
     checkForUpdates: () => ipcRenderer.invoke('chat:check-updates'),
     previewImages: selection => ipcRenderer.invoke('chat:preview-images', selection),
     closeImageViewer: () => ipcRenderer.send('chat:close-image-viewer'),
+    chatCache: {
+        open: token => ipcRenderer.invoke('chat:cache-open', token),
+        reset: () => ipcRenderer.invoke('chat:cache-reset'),
+        getPage: (handle, query) => ipcRenderer.invoke('chat:cache-get-page', handle, query),
+        putPage: (handle, query, page, revision) => ipcRenderer.invoke('chat:cache-put-page', handle, query, page, revision),
+        invalidate: (handle, id) => ipcRenderer.invoke('chat:cache-invalidate', handle, id),
+        image: (handle, image) => ipcRenderer.invoke('chat:cache-image', handle, image),
+        clear: handle => ipcRenderer.invoke('chat:cache-clear', handle),
+        stats: handle => ipcRenderer.invoke('chat:cache-stats', handle)
+    },
     onUpdateState: callback => {
         const listener = (_event, state) => callback(state);
         ipcRenderer.on('chat:update-state', listener);

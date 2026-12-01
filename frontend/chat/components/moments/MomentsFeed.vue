@@ -97,7 +97,7 @@
                         <EmojiText v-if="item.content" class="moment-content" :text="item.content" />
 
                         <view v-if="item.images && item.images.length" class="image-grid" :class="`image-count-${item.images.length}`">
-                            <image v-for="(image, index) in item.images" :key="image" class="moment-image" :src="image" :mode="item.images.length === 1 ? 'widthFix' : 'aspectFill'" @tap="previewImages(item, index)" />
+                            <ProgressiveImage v-for="(image, index) in item.images" :key="`${item.id}:${index}`" class="moment-image" :src="image" :cache-key="`moment:${item.id}:${index}`" :created-at="item.createdAt" :image-width="item.imageSizes?.[index]?.width" :image-height="item.imageSizes?.[index]?.height" :auto-size="item.images.length === 1" :mode="item.images.length === 1 ? 'aspectFit' : 'aspectFill'" @error="refreshImageLinks(item)" @tap="previewImages(item, index)" />
                         </view>
 
                         <view class="moment-foot">
@@ -175,6 +175,7 @@ import signalr from '@/utils/signalr.js';
 import { momentApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
+import ProgressiveImage from '@/components/ProgressiveImage.vue';
 import { parseAppDate } from '@/utils/time.js';
 import EmojiText from '@/components/EmojiText.vue';
 import MomentNotifications from './MomentNotifications.vue';
@@ -182,7 +183,7 @@ import MomentComposerDialog from './MomentComposerDialog.vue';
 
 export default {
     name: 'MomentsFeed',
-    components: { MomentNotifications, MomentComposerDialog, EmojiText },
+    components: { MomentNotifications, MomentComposerDialog, EmojiText, ProgressiveImage },
     props: {
         active: { type: Boolean, default: true },
         userId: { type: String, default: '' },
@@ -285,6 +286,7 @@ export default {
         this.bootstrap();
     },
     beforeUnmount() {
+        this.disposed = true;
         this.timelineRevision += 1;
         this.notificationNavigationVersion += 1;
         clearTimeout(this.momentHighlightTimer);
@@ -297,6 +299,13 @@ export default {
         }
     },
     methods: {
+        async refreshImageLinks(item) {
+            this.imageLinkRefreshes ||= new Map();
+            if (Date.now() - (this.imageLinkRefreshes.get(item.id) || 0) < 30000) return;
+            this.imageLinkRefreshes.set(item.id, Date.now());
+            try { const detail = await momentApi.getDetail(item.id); if (!this.disposed) this.replaceMoment(detail); }
+            catch (error) { console.error('更新朋友圈图片链接失败', error); }
+        },
         async refreshFromButton() {
             if (this.loading || this.refreshAnimating) return;
             this.refreshAnimating = true;
@@ -1386,7 +1395,7 @@ export default {
     .image-count-1 { width: min(100%, 280px); max-width: 280px; }
     .image-count-2, .image-count-4 { width: min(100%, 244px); max-width: 244px; }
     .moment-image { border-radius: 0; }
-    .image-count-1 .moment-image { aspect-ratio: auto; max-height: 360px; }
+    .image-count-1 .moment-image { max-height: 360px; }
     .moment-foot { margin-top: 12px; min-height: 21px; }
     .moment-time { color: var(--wx-text-3); font-size: 12px; }
     .more-btn { display: flex; align-items: center; justify-content: center; width: 32px; height: 21px; margin: 0; border-radius: 4px; background: var(--wx-input); color: var(--wx-link); font-size: 19px; font-weight: 600; line-height: 1; }

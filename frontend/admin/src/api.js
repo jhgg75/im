@@ -30,6 +30,8 @@ async function request(path, { method = 'GET', body, signal, signedIn = true } =
 }
 
 export const administration = {
+    feedback: (filters, signal) => request('/feedback?' + new URLSearchParams(filters), { signal }),
+    handleFeedback: (id, body) => request('/feedback/' + encodeURIComponent(id), { method: 'PUT', body }),
     releases: (pageNumber, pageSize, signal) => request('/desktop-releases?' + new URLSearchParams({ pageNumber, pageSize }), { signal }),
     createRelease: (body) => request('/desktop-releases', { method: 'POST', body }),
     uploadRelease: (id, kind, file, signal) => {

@@ -9,6 +9,7 @@
                 :class="{ 'is-danger': action.danger }"
                 role="menuitem"
                 :disabled="action.disabled"
+                :aria-disabled="!!action.disabled"
                 :tabindex="action.disabled ? -1 : 0"
                 @tap="activate(action)"
                 @keydown.enter.stop.prevent="activate(action)"

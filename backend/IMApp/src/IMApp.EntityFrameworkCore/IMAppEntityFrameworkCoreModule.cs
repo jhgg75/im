@@ -59,5 +59,6 @@ public class IMAppEntityFrameworkCoreModule : AbpModule
         services.AddTransient<IMomentRepository, MomentRepository>();
         services.AddTransient<IAdministrationQueries, AdministrationQueries>();
         services.AddTransient<IDesktopReleaseRepository, DesktopReleaseRepository>();
+        services.AddTransient<IUserFeedbackRepository, UserFeedbackRepository>();
     }
 }

@@ -1,6 +1,7 @@
-import { getBaseUrl, request } from './request.js';
+import { getBaseUrl, getToken, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
+import { readCachedPage, writeCachedPage, applyCachedRecalls } from './desktopCache.js';
 
 export const authApi = {
     login(payload) {
@@ -14,6 +15,10 @@ export const authApi = {
     logout() {
         return request.post('/api/auth/logout');
     }
+};
+
+export const feedbackApi = {
+    submit(payload) { return request.post('/api/feedback', payload); }
 };
 
 export const userApi = {
@@ -155,12 +160,23 @@ export const conversationApi = {
 
 export const messageApi = {
     async getHistory(conversationId, beforeSequence = null, count = 30) {
-        const page = await postEncrypted('/api/messages/history', 'history', {
-            conversationId,
-            beforeSequence,
-            count
-        });
-        page.messages.forEach(normalizeChatMessage);
+        const token = getToken();
+        const query = { conversationId, beforeSequence, count };
+        const cached = await readCachedPage(query);
+        let page = await postEncrypted('/api/messages/history', 'history', { ...query, cacheVersion: cached?.page?.cacheVersion });
+        if (page.notModified && cached?.page) {
+            page = { ...cached.page, ...page, messages: cached.page.messages };
+            await Promise.all(page.messages.filter(item => item.mediaReference && !item.recalledAt).map(async item => {
+                const link = await this.renewMedia(item.mediaReference);
+                item.content = link.url; item.mediaExpiresAt = link.expiresAt;
+            }));
+        } else if (page.notModified) {
+            page = await postEncrypted('/api/messages/history', 'history', query);
+        }
+        if (token !== getToken()) throw Error('账号已切换，请重新加载聊天');
+        if (!page.notModified) page.messages.forEach(normalizeChatMessage);
+        applyCachedRecalls(page.messages);
+        await writeCachedPage(query, page, cached);
         return page;
     },
 
@@ -226,8 +242,15 @@ function normalizeMoment(moment) {
     return {
         ...moment,
         images: (moment.images || [])
-            .filter((url) => typeof url === 'string' && url.startsWith('/api/moments/media/'))
-            .map((url) => getBaseUrl() + url)
+            .map(url => {
+                if (typeof url !== 'string') return '';
+                if (url.startsWith('/api/moments/media/')) return getBaseUrl() + url;
+                try {
+                    const candidate = new URL(url);
+                    const origin = getBaseUrl() ? new URL(getBaseUrl()).origin : window.location.origin;
+                    return candidate.origin === origin && candidate.pathname.startsWith('/api/moments/media/') && !candidate.username && !candidate.password ? candidate.href : '';
+                } catch { return ''; }
+            }).filter(Boolean)
     };
 }
 
@@ -244,8 +267,22 @@ export const momentApi = {
         return moments.map(normalizeMoment);
     },
 
-    async uploadImage(filePath) {
-        const uploaded = await request.upload('/api/moments/upload', filePath, 'file');
+    async uploadImage(source) {
+        let uploaded;
+        // #ifdef H5
+        if (typeof File !== 'undefined' && source instanceof File) {
+            const extension = source.name.split('.').pop().toLowerCase();
+            const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[extension];
+            if (!mime) throw new Error('请选择 JPG、PNG、GIF 或 WebP 图片');
+            if (!source.size || source.size > 20 * 1024 * 1024) throw new Error('图片应为非空文件且不超过20 MB');
+            const file = source.type === mime ? source : new File([source], source.name, { type: mime });
+            uploaded = await request.uploadBlob('/api/moments/upload', file, 'file');
+        } else {
+        // #endif
+            uploaded = await request.upload('/api/moments/upload', source, 'file', {}, { timeout: 180000 });
+        // #ifdef H5
+        }
+        // #endif
         if (typeof uploaded?.reference !== 'string' || !uploaded.reference.startsWith('moment-image1.')) {
             throw new Error('图片上传响应无效，请重新选择');
         }

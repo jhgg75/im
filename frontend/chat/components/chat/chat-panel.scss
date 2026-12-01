@@ -1237,14 +1237,16 @@
     height: 72rpx;
     padding: 0 18rpx;
     border-radius: 13rpx;
-    background: var(--wx-brand);
-    color: var(--wx-on-brand);
+    background: var(--wx-send-button);
+    color: var(--wx-send-button-text);
     font-size: 26rpx;
     font-weight: 600;
     line-height: 72rpx;
     text-align: center;
     cursor: pointer;
 }
+.send-btn:not([disabled]):hover { background: var(--wx-send-button-hover); }
+.send-btn:not([disabled]):active { background: var(--wx-send-button-pressed); }
 
 .send-btn[disabled] {
     background: var(--wx-dim-button);
@@ -1551,6 +1553,48 @@
 }
 
 .desktop-chat {
+    .new-message-pill {
+        right: 24px;
+        min-width: 0;
+        height: 30px;
+        padding: 0 13px;
+        gap: 7px;
+        border: 0;
+        border-radius: 16px;
+        background: var(--wx-card);
+        color: var(--wx-send-button);
+        box-shadow: 0 1px 10px rgba(0, 0, 0, .13);
+        cursor: pointer;
+    }
+    .new-message-count {
+        min-width: 0;
+        height: auto;
+        padding: 0;
+        background: transparent;
+        color: inherit;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1;
+    }
+    .new-message-chevrons {
+        position: relative;
+        width: 9px;
+        height: 13px;
+    }
+    .new-message-chevrons::before,
+    .new-message-chevrons::after {
+        position: absolute;
+        left: 1px;
+        width: 6px;
+        height: 6px;
+        border-right: 1px solid currentColor;
+        border-bottom: 1px solid currentColor;
+        transform: rotate(45deg);
+        content: '';
+    }
+    .new-message-chevrons::before { top: 0; }
+    .new-message-chevrons::after { top: 5px; }
+    .new-message-pill:focus-visible { outline: 2px solid var(--wx-send-button); outline-offset: 2px; }
     .favorites-overlay { background: transparent; }
     .chat-top { height: 48px; min-height: 48px; flex: 0 0 48px; padding: 0 20px; box-sizing: border-box; background: var(--wx-chat-header); border-bottom: 1px solid var(--wx-line-soft); }
     .chat-top-center { padding: 0; text-align: left; }
@@ -1600,7 +1644,7 @@
     .composer-tools { gap: 2px; }
     .tool-btn { width: 32px; height: 32px; border-radius: 6px; color: var(--wx-text-2); --ui-icon-size: 18px; }
     .tool-btn:hover, .tool-btn[aria-pressed='true'], .tool-btn[aria-expanded='true'] { background: var(--wx-input); color: var(--wx-brand-deep); }
-    .send-btn { min-width: 64px; height: 32px; padding: 0 16px; border-radius: 7px; background: var(--wx-brand); color: var(--wx-on-brand); font-size: 13px; font-weight: 500; line-height: 32px; }
+    .send-btn { min-width: 64px; height: 32px; padding: 0 16px; border-radius: 7px; background: var(--wx-send-button); color: var(--wx-send-button-text); font-size: 13px; font-weight: 500; line-height: 32px; }
     .send-btn[disabled] { background: var(--wx-input); color: var(--wx-text-3); }
     .reply-draft { margin: 0 0 5px; padding: 4px 6px 4px 9px; border-radius: 6px; background: var(--wx-input); }
     .reply-draft-label, .reply-draft-preview { font-size: 12px; }

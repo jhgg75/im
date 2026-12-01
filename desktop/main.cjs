@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -6,6 +6,7 @@ const { normalizeServerUrl, isSameOrigin } = require('./server-url.cjs');
 const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
+const { createDesktopChatCache } = require('./local-chat-cache.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
@@ -32,6 +33,7 @@ let trayActionRevision = 0;
 let pendingTrayAction;
 let desktopUpdater;
 let imageViewer;
+let localChatCache;
 let trayActionTimer;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
@@ -67,7 +69,10 @@ function createChatWindow() {
     if (window && !window.isDestroyed()) return;
     window = new BrowserWindow({
         width: 1180, height: 800, minWidth: 960, minHeight: 640, show: false,
-        title: 'IM', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
+        title: '', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
+        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
+            color: nativeTheme.shouldUseDarkColors ? '#2b2b2c' : '#ededed', symbolColor: nativeTheme.shouldUseDarkColors ? '#ddd' : '#333', height: 30
+        } } : {}),
         webPreferences: { preload: path.join(__dirname, 'chat-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false }
     });
     window.setMenu(null);
@@ -78,6 +83,7 @@ function createChatWindow() {
         window.webContents.send('chat:focused');
     });
     const contents = window.webContents;
+    contents.on('page-title-updated', event => { event.preventDefault(); BrowserWindow.fromWebContents(contents)?.setTitle(''); });
     contents.setWindowOpenHandler(({ url }) => {
         // Only web links may leave the isolated IM window. Never launch custom protocols.
         if (/^https:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
@@ -218,6 +224,7 @@ function requestAttention(sender, preview) {
 }
 
 async function connect(value) {
+    localChatCache?.reset();
     if (connecting) return { error: '正在连接，请稍候' };
     let origin;
     try { origin = normalizeServerUrl(value, !app.isPackaged, readConfiguration().allowInsecureHttp === true); } catch (error) { return { error: error.message }; }
@@ -274,6 +281,8 @@ else {
     app.on('will-quit', () => { clearTimeout(trayActionTimer); trayNotice?.destroy(); stopAttention(); tray?.destroy(); tray = null; });
     app.on('activate', () => restoreWindow());
     app.whenReady().then(async () => {
+        localChatCache = createDesktopChatCache({ root: path.join(app.getPath('userData'), 'chat-cache'), safeStorage,
+            fetch: (...args) => net.fetch(...args), getOrigin: () => activeOrigin, nativeImage });
         Menu.setApplicationMenu(null);
         createTray();
         imageViewer = createImageViewer({ getOrigin: () => activeOrigin });
@@ -325,6 +334,7 @@ else {
             if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {
                 nativeTheme.themeSource = mode;
                 window.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#ededed');
+                if (process.platform === 'win32') window.setTitleBarOverlay({ color: mode === 'dark' ? '#2b2b2c' : '#ededed', symbolColor: mode === 'dark' ? '#ddd' : '#333', height: 30 });
                 connectionWindow?.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#f5f5f5');
             }
         });
@@ -338,6 +348,18 @@ else {
             await imageViewer.open(value);
             return { opened: true };
         });
+        const cacheHandler = (name, action) => ipcMain.handle('chat:cache-' + name, (event, ...args) => {
+            if (!trustedChatSender(event)) throw new Error('无效缓存请求');
+            return action(...args);
+        });
+        cacheHandler('open', token => localChatCache.open(token));
+        cacheHandler('reset', () => localChatCache.reset());
+        cacheHandler('get-page', (handle, query) => localChatCache.getPage(handle, query));
+        cacheHandler('put-page', (handle, query, page, revision) => localChatCache.putPage(handle, query, page, revision));
+        cacheHandler('invalidate', (handle, id) => localChatCache.invalidate(handle, id));
+        cacheHandler('image', (handle, image) => localChatCache.image(handle, image));
+        cacheHandler('clear', handle => localChatCache.clear(handle));
+        cacheHandler('stats', handle => localChatCache.stats(handle));
         ipcMain.on('chat:close-image-viewer', event => { if (trustedChatSender(event)) imageViewer?.close(); });
         ipcMain.handle('chat:check-updates', event => {
             if (!trustedChatSender(event)) throw new Error('无效请求');

@@ -91,4 +91,8 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 `IM_UPDATE_INSTALL_ACCEPTANCE=true node desktop/tests/update-install-smoke.cjs` 构建独立 QA appId、隔离安装目录与更新缓存，验证冷缓存全量、暖缓存差分及真正静默安装重启，不覆盖用户正式客户端。只在修改升级或安装流程时运行。
 
+`node tests/acceptance/cache-feedback-acceptance.mjs` 使用隔离数据库，先启动旧1.0.17 Host再升级当前Host，覆盖旧图片尺寸、消息版本复用、撤回和引用撤回、权限、反馈去重、管理员处理、并发修订与密文持久化。通过 `IM_TEST_LEGACY_DLL` / `IM_TEST_HOST_DLL` 指定构建文件。
+
+`node desktop/tests/cache-favorites-feedback-smoke.cjs` 需要同源聊天与管理台、隔离API、指定 `IM_DESKTOP_TEST_EXECUTABLE` 和 `IM_TEST_API_URL`，以及预先授权的 `IM_TEST_ADMIN_USERNAME` / `IM_TEST_ADMIN_PASSWORD`。它创建独立用户，验证真实安装版的日期缓存、图片撤回、慢网占位、收藏菜单、反馈与后台处理、新消息提示，以及通过系统文件选择器发布图片、失败保留草稿和好友读取。测试代理对带 `slow-image-qa` 参数的图片延迟2500ms。
+
 `node desktop/tests/chat-layout-smoke.cjs` 覆盖实际拖入文件、粘贴待发送、图片关闭、会话缓存、短文本与长昵称气泡、延迟图片比例和滚动位置，以及托盘显隐和整行导航。`IM_DESKTOP_VERIFY_UPDATES=true` 额外验证 1.0.11 打包客户端的设置更新入口，需要同时指定匹配的 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_DESKTOP_TEST_SERVER_URL` 和 `IM_TEST_API_URL`。这些检查创建独立测试账号，不使用已有账号令牌。

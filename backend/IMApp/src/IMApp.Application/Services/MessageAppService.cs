@@ -1,5 +1,7 @@
 using Volo.Abp.Application.Services;
 using Volo.Abp.Uow;
+using System.Security.Cryptography;
+using System.Text.Json;
 using IMApp.Application.Common.Interfaces;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.DTOs.Responses;
@@ -205,10 +207,16 @@ public class MessageAppService : ApplicationService, IMessageService
             cancellationToken);
 
         var items = await MapMessagesAsync(request.ConversationId, messages.OrderBy(x => x.Sequence), cancellationToken);
+        // Validate membership and the current page, including recall and reply-target
+        // state, before allowing a client to reuse its locally encrypted history.
+        var version = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(items)));
+        var notModified = string.Equals(request.CacheVersion, version, StringComparison.Ordinal);
 
         return new MessageListResponse
         {
-            Messages = items,
+            Messages = notModified ? [] : items,
+            CacheVersion = version,
+            NotModified = notModified,
             HasMore = messages.Count >= request.Count,
             OldestMessageTime = messages.MinBy(x => x.CreatedAt)?.CreatedAt
         };

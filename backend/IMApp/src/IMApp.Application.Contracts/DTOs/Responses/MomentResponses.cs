@@ -9,6 +9,7 @@ public class MomentResponse
     public string? Avatar { get; set; }
     public string Content { get; set; } = string.Empty;
     public List<string> Images { get; set; } = new();
+    public List<MomentImageSizeResponse> ImageSizes { get; set; } = new();
     public int LikeCount { get; set; }
     public int CommentCount { get; set; }
     public bool IsLikedByMe { get; set; }

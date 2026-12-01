@@ -39,10 +39,22 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
     public DbSet<MomentLike> MomentLikes => Set<MomentLike>();
     public DbSet<MomentComment> MomentComments => Set<MomentComment>();
     public DbSet<MomentNotification> MomentNotifications => Set<MomentNotification>();
+    public DbSet<UserFeedback> UserFeedback => Set<UserFeedback>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<UserFeedback>(entity =>
+        {
+            entity.ToTable("UserFeedback"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.RequestId).HasMaxLength(64).IsRequired();
+            entity.Property(item => item.Content).HasConversion(EncryptedMessageField("feedback-content"));
+            entity.Property(item => item.AdminNote).HasConversion(EncryptedMessageField("feedback-note"));
+            entity.Property(item => item.ClientVersion).HasMaxLength(32);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
+            entity.HasIndex(item => new { item.UserId, item.RequestId }).IsUnique();
+            entity.HasIndex(item => new { item.Status, item.CreatedAt });
+        });
 
         modelBuilder.Entity<DesktopRelease>(entity =>
         {

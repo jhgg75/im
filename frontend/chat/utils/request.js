@@ -106,6 +106,7 @@ export function clearAuth() {
     clearConversationCache();
     // #ifdef H5
     window.imDesktop?.closeImageViewer?.();
+    window.imDesktop?.chatCache?.reset?.().catch(error => console.warn('关闭缓存会话失败', error.message));
     // #endif
     uni.removeStorageSync(TOKEN_KEY);
     uni.removeStorageSync(REFRESH_TOKEN_KEY);
@@ -473,7 +474,7 @@ export const request = {
                 filePath,
                 name,
                 formData,
-                timeout: TIMEOUT,
+                timeout: options.timeout || TIMEOUT,
                 header: buildAuthHeader(options.header),
                 success: async (response) => {
                     const payload = parsePayload(response.data);
@@ -519,7 +520,7 @@ export const request = {
         });
     },
 
-    async uploadBlob(url, file, name = 'file', formData = {}) {
+    async uploadBlob(url, file, name = 'file', formData = {}, options = {}) {
         if (typeof FormData === 'undefined' || typeof fetch === 'undefined') {
             throw new Error('当前环境不支持粘贴文件上传');
         }
@@ -528,14 +529,19 @@ export const request = {
         Object.keys(formData || {}).forEach((key) => body.append(key, formData[key]));
         body.append(name, file, file.name || 'clipboard-image.png');
 
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), options.timeout || 180000);
         let response;
         try {
             response = await fetch(url.startsWith('http') ? url : `${getBaseUrl()}${url}`, {
                 method: 'POST',
                 headers: buildAuthHeader(),
-                body
+                body,
+                signal: controller.signal
             });
         } catch (error) {
+            clearTimeout(timer);
+            if (controller.signal.aborted) throw new Error('文件上传超时，请检查网络后重试');
             console.error('文件上传失败', error);
             throw new Error(normalizeNetworkError(error));
         }
@@ -544,8 +550,9 @@ export const request = {
         try {
             payload = await response.json();
         } catch (error) {
+            if (controller.signal.aborted) throw new Error('文件上传超时，请检查网络后重试');
             throw new Error('上传响应解析失败');
-        }
+        } finally { clearTimeout(timer); }
 
         if (response.status === 401) {
             redirectToLogin();

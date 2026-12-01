@@ -46,6 +46,7 @@ public class GetHistoryMessagesRequest
     public Guid ConversationId { get; set; }
     public long? BeforeSequence { get; set; }
     public int Count { get; set; } = 20;
+    public string? CacheVersion { get; set; }
 }
 
 /// <summary>

@@ -230,6 +230,7 @@ public class MomentAppService : ApplicationService, IMomentService
             Avatar = moment.User.Avatar,
             Content = moment.Content,
             Images = _imageProtection.CreateImageUrls(currentUserId, moment.Id, moment.UserId, ParseImages(moment.ImagesJson)),
+            ImageSizes = _imageProtection.GetImageSizes(moment.UserId, ParseImages(moment.ImagesJson)),
             LikeCount = moment.Likes.Count,
             CommentCount = moment.Comments.Count,
             IsLikedByMe = moment.Likes.Any(x => x.UserId == currentUserId),

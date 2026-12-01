@@ -6,9 +6,30 @@ public static class DatabaseSchemaFixer
 {
     public static async Task EnsureCompatibilityAsync(IMAppDbContext dbContext, CancellationToken cancellationToken = default)
     {
+        if (dbContext.Database.IsSqlite())
+        {
+            await dbContext.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS UserFeedback (
+                    Id TEXT NOT NULL PRIMARY KEY, UserId TEXT NOT NULL, RequestId TEXT NOT NULL, Content TEXT NOT NULL,
+                    ClientVersion TEXT NOT NULL, Status INTEGER NOT NULL, AdminNote TEXT NOT NULL, CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NULL, HandledBy TEXT NULL, Revision TEXT NOT NULL);
+                CREATE UNIQUE INDEX IF NOT EXISTS IX_UserFeedback_UserId_RequestId ON UserFeedback (UserId, RequestId);
+                CREATE INDEX IF NOT EXISTS IX_UserFeedback_Status_CreatedAt ON UserFeedback (Status, CreatedAt);
+                """, cancellationToken);
+        }
         if (dbContext.Database.IsSqlServer())
         {
             await dbContext.Database.ExecuteSqlRawAsync("""
+                IF OBJECT_ID(N'UserFeedback', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE UserFeedback (
+                        Id uniqueidentifier NOT NULL PRIMARY KEY, UserId uniqueidentifier NOT NULL, RequestId nvarchar(64) NOT NULL,
+                        Content nvarchar(max) NOT NULL, ClientVersion nvarchar(32) NOT NULL, Status int NOT NULL,
+                        AdminNote nvarchar(max) NOT NULL, CreatedAt datetime2 NOT NULL, UpdatedAt datetime2 NULL,
+                        HandledBy uniqueidentifier NULL, Revision uniqueidentifier NOT NULL);
+                    CREATE UNIQUE INDEX IX_UserFeedback_UserId_RequestId ON UserFeedback (UserId, RequestId);
+                    CREATE INDEX IX_UserFeedback_Status_CreatedAt ON UserFeedback (Status, CreatedAt);
+                END
                 IF COL_LENGTH(N'Users', N'SessionStamp') IS NULL ALTER TABLE [Users] ADD [SessionStamp] uniqueidentifier NULL;
                 IF COL_LENGTH(N'Users', N'MomentsSeenThrough') IS NULL ALTER TABLE [Users] ADD [MomentsSeenThrough] datetime2 NULL;
                 IF COL_LENGTH(N'Users', N'PcSessionId') IS NULL ALTER TABLE [Users] ADD [PcSessionId] uniqueidentifier NULL;

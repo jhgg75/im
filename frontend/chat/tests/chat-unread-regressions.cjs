@@ -36,7 +36,7 @@ function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0
   };
   const window = { imDesktop: { canReadMessages: async () => foreground } };
   const document = { visibilityState: 'visible' };
-  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', 'window', 'document', 'EmojiText', 'emojiList', 'ChatComposerInput', source)(
+  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', 'window', 'document', 'EmojiText', 'emojiList', 'ChatComposerInput', 'ProgressiveImage', 'FavoriteCollectionDialog', source)(
     messageApi, conversationApi, text => notices.push(text), {}, {}, {}, {}, window, document
   );
   const instance = {

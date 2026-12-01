@@ -15,16 +15,16 @@
             <view class="rail-dialog" :class="{ 'rail-settings-dialog': panel === 'settings' }" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? '设置' : '意见反馈'" @tap.stop>
                 <view class="rail-dialog-heading">
                     <text v-if="panel !== 'settings'">意见反馈</text>
-                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut" aria-label="关闭窗口" @tap="closePanel"><UiIcon name="close" /></button>
+                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut || submittingFeedback" aria-label="关闭窗口" @tap="closePanel"><UiIcon name="close" /></button>
                 </view>
                 <DesktopSettings v-if="panel === 'settings'" :profile="profile" :update-state="updateState" :update-supported="desktopUpdateSupported" :update-checking="updateChecking" :logging-out="loggingOut" @busy-change="settingsBusy = $event" @logout="logout" @check-updates="checkDesktopUpdates" @feedback="openPanel('feedback')" />
                 <view v-else class="rail-dialog-content">
-                    <text class="feedback-description">描述遇到的问题或建议，复制后可发送给项目负责人。</text>
-                    <textarea v-model="feedback" class="feedback-input" aria-label="反馈内容" placeholder="请填写问题描述或改进建议" maxlength="1000" :disabled="copying" @input="feedbackCopied = false; feedbackError = ''" />
+                    <text class="feedback-description">描述遇到的问题或建议，提交后由管理员查看和处理。</text>
+                    <textarea v-model="feedback" class="feedback-input" aria-label="反馈内容" placeholder="请填写问题描述或改进建议" maxlength="1000" :disabled="submittingFeedback" @input="feedbackSubmitted = false; feedbackError = ''" />
                     <text class="feedback-count">{{ feedback.length }}/1000</text>
                     <text v-if="feedbackError" class="feedback-error" role="alert">{{ feedbackError }}</text>
-                    <text v-else-if="feedbackCopied" class="feedback-success" role="status">反馈内容已复制</text>
-                    <button class="feedback-copy" role="button" tabindex="0" :disabled="!feedback.trim() || copying" @tap="copyFeedback"><UiIcon name="copy" /><text>{{ copying ? '复制中...' : '复制反馈内容' }}</text></button>
+                    <text v-else-if="feedbackSubmitted" class="feedback-success" role="status">反馈已提交，感谢你的建议。</text>
+                    <button class="feedback-submit" role="button" tabindex="0" :disabled="!feedback.trim() || submittingFeedback" @tap="submitFeedback"><UiIcon name="group-chat" /><text>{{ submittingFeedback ? '提交中...' : '提交反馈' }}</text></button>
                 </view>
             </view>
         </view>
@@ -36,7 +36,7 @@ import DesktopSettings from '@/components/DesktopSettings.vue';
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
-import { authApi } from '@/utils/api.js';
+import { authApi, feedbackApi } from '@/utils/api.js';
 import { clearAuth, getUserInfo } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
 import { subscribeWebLayout } from '@/utils/webLayout.js';
@@ -44,7 +44,7 @@ import { subscribeWebLayout } from '@/utils/webLayout.js';
 export default {
     components: { DesktopSettings, UserProfilePopover, ContextMenu, UiIcon },
     data() {
-        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', copying: false, feedbackCopied: false, feedbackError: '', loggingOut: false, settingsBusy: false,
+        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', submittingFeedback: false, feedbackSubmitted: false, feedbackError: '', loggingOut: false, settingsBusy: false,
             desktopUpdateSupported: false, updateChecking: false, updateState: { version: '', status: 'idle' } };
     },
     computed: {
@@ -125,14 +125,14 @@ export default {
             this.$nextTick(() => this.$el.querySelector('.rail-dialog textarea, .rail-dialog [tabindex="0"]:not([disabled])')?.focus());
         },
         closePanel() {
-            if (this.loggingOut || this.copying || this.settingsBusy) return;
+            if (this.loggingOut || this.submittingFeedback || this.settingsBusy) return;
             this.panel = '';
             this.restoreMenuFocus();
         },
         handleKey(event) {
             if (!this.desktop || !this.$el?.contains?.(event.target)) return;
             if (!event.defaultPrevented && (event.key === 'Enter' || event.key === ' ')) {
-                const control = event.target?.closest?.('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-copy, .rail-check-update');
+                const control = event.target?.closest?.('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-submit, .rail-check-update');
                 if (control && !control.hasAttribute('disabled')) {
                     event.preventDefault();
                     if (control.matches('.rail-profile')) this.openProfileCard();
@@ -140,7 +140,7 @@ export default {
                     else if (control.matches('.rail-dialog-close')) this.closePanel();
                     else if (control.matches('.rail-logout')) this.logout();
                     else if (control.matches('.rail-check-update')) this.checkDesktopUpdates();
-                    else if (control.matches('.feedback-copy')) this.copyFeedback();
+                    else if (control.matches('.feedback-submit')) this.submitFeedback();
                     else if (this.menuOpen) {
                         const actions = [...this.$el.querySelectorAll('.context-menu-action')];
                         const action = this.menu.actions[actions.indexOf(control)];
@@ -161,16 +161,19 @@ export default {
                 else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
             }
         },
-        copyFeedback() {
-            if (!this.feedback.trim() || this.copying) return;
-            this.copying = true;
+        async submitFeedback() {
+            if (!this.feedback.trim() || this.submittingFeedback) return;
+            this.submittingFeedback = true;
             this.feedbackError = '';
-            uni.setClipboardData({
-                data: this.feedback.trim(),
-                success: () => { this.feedbackCopied = true; },
-                fail: () => { this.feedbackError = '复制失败，请选中文字手动复制。'; },
-                complete: () => { this.copying = false; }
-            });
+            const content = this.feedback.trim();
+            if (!this.feedbackSubmission || this.feedbackSubmission.content !== content) {
+                this.feedbackSubmission = { content, requestId: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) };
+            }
+            try {
+                await feedbackApi.submit({ ...this.feedbackSubmission, clientVersion: this.updateState.version || 'Web' });
+                this.feedbackSubmitted = true; this.feedback = ''; this.feedbackSubmission = null;
+            } catch (error) { this.feedbackError = error.message || '提交失败，请重试'; }
+            finally { this.submittingFeedback = false; }
         },
         async logout() {
             if (this.loggingOut) return;
@@ -227,7 +230,7 @@ export default {
     .feedback-error, .feedback-success { display: block; margin-top: 10px; font-size: 12px; line-height: 1.5; }
     .feedback-error { color: var(--wx-danger); }
     .feedback-success { color: var(--wx-brand-deep); }
-    .feedback-copy { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 36px; margin: 18px 0 0; border-radius: 4px; background: var(--wx-brand) !important; color: var(--wx-on-brand) !important; font-size: 13px; --ui-icon-size: 16px; }
-    .feedback-copy[disabled] { opacity: .5; }
+    .feedback-submit { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 36px; margin: 18px 0 0; border-radius: 4px; background: var(--wx-brand) !important; color: var(--wx-on-brand) !important; font-size: 13px; --ui-icon-size: 16px; }
+    .feedback-submit[disabled] { opacity: .5; }
 }
 </style>

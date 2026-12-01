@@ -7,10 +7,14 @@ import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
 import { conversationApi, momentApi } from './utils/api.js';
 import { syncTabBarBadges } from './utils/tabbar.js';
+import { rememberMessageRecall, resetDesktopCacheSession } from './utils/desktopCache.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
 
 export default {
     onLaunch() {
+        // #ifdef H5
+        if (window.imDesktop?.hasTitleBarOverlay) document.documentElement.classList.add('desktop-window-overlay');
+        // #endif
         initializeAppearance();
         initializeDesktopPreferences();
         // #ifdef H5
@@ -31,6 +35,7 @@ export default {
         });
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
+        signalr.on('MessageRecalled', rememberMessageRecall);
         signalr.on('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.on('AccountSuspended', this.handleAccountSuspended);
         signalr.on('SessionReplaced', this.handleSessionReplaced);
@@ -47,6 +52,7 @@ export default {
         this.stopTrayActions?.();
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
+        signalr.off('MessageRecalled', rememberMessageRecall);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('SessionReplaced', this.handleSessionReplaced);
@@ -119,6 +125,7 @@ export default {
         },
 
         clearChatSession() {
+            resetDesktopCacheSession();
             resetChatWire();
             signalr.stop().catch(error => console.error('停止实时连接失败', error));
         },
@@ -193,6 +200,15 @@ button {
 }
 
 /* #ifdef H5 */
+.desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; background: var(--wx-rail); -webkit-app-region: drag; }
+html.desktop-window-overlay body { padding-top: 30px; box-sizing: border-box; }
+html.desktop-window-overlay uni-app, html.desktop-window-overlay uni-page, html.desktop-window-overlay uni-page-wrapper, html.desktop-window-overlay uni-page-body { height: calc(100dvh - 30px); min-height: 0; }
+html.desktop-window-overlay .page-shell, html.desktop-window-overlay .page-shell.desktop, html.desktop-window-overlay .discover-page.desktop { height: calc(100dvh - 30px); min-height: calc(100dvh - 30px); }
+html.desktop-window-overlay uni-tabbar.uni-tabbar-bottom { top: 30px; }
+html.desktop-window-overlay .rail-profile { top: 48px; }
+html.desktop-window-overlay uni-page-body > .page-shell.desktop,
+html.desktop-window-overlay .desktop-discovery { top: 30px; }
+html.desktop-window-overlay uni-page-body > .chat-shell.desktop-chat { height: calc(100dvh - 30px); }
 html,
 body,
 uni-app,

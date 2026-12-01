@@ -48,6 +48,8 @@ public class MessageBriefResponse
 /// </summary>
 public class MessageListResponse
 {
+    public string? CacheVersion { get; set; }
+    public bool NotModified { get; set; }
     public List<MessageResponse> Messages { get; set; } = new();
     public bool HasMore { get; set; }
     public DateTime? OldestMessageTime { get; set; }

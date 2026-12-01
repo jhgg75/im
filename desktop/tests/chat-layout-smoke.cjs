@@ -278,6 +278,15 @@ const path = require('node:path');
         const imageGate = new Promise(resolve => { releaseImage = resolve; });
         const delayedImage = async route => { if (route.request().resourceType() === 'image') await imageGate; await route.continue(); };
         await page.route('**/api/messages/media/**', delayedImage);
+        const nativeImageCache = await page.evaluate(() => !!window.imDesktop?.chatCache);
+        if (nativeImageCache) await application.evaluate(({ app, net }) => {
+            app.testOriginalMediaFetch = net.fetch;
+            const pending = new Promise(resolve => { app.testReleaseMediaGate = resolve; });
+            net.fetch = async (...args) => {
+                if (String(args[0]).includes('/api/messages/media/')) await pending;
+                return app.testOriginalMediaFetch.apply(net, args);
+            };
+        });
         await page.locator('.composer-input').press('Enter');
         await page.locator('.pasted-image-list').waitFor({ state: 'detached' });
         await page.locator('.message-image').last().waitFor(); assert.equal(pastedUploads, 1);
@@ -286,8 +295,14 @@ const path = require('node:path');
         const beforeImage = await imageFrame.boundingBox();
         const imageScroll = await page.locator('.native-scroll').evaluate(element => element.scrollTop);
         assert(Math.abs(beforeImage.width / beforeImage.height - 800 / 300) < .02, 'Dimensions reserve the final image ratio before the network response');
-        const imageResponse = page.waitForResponse(response => response.url().includes('/api/messages/media/') && response.request().resourceType() === 'image');
-        releaseImage(); await (await imageResponse).finished(); await page.waitForTimeout(200);
+        const imageResponse = nativeImageCache ? null : page.waitForResponse(response => response.url().includes('/api/messages/media/') && response.request().resourceType() === 'image');
+        releaseImage();
+        if (nativeImageCache) {
+            await application.evaluate(({ app, net }) => { app.testReleaseMediaGate(); net.fetch = app.testOriginalMediaFetch; });
+            await imageFrame.locator('img').evaluate(async image => { await image.decode(); });
+            await page.waitForFunction(() => [...document.querySelectorAll('.message-image')].at(-1)?.classList.contains('is-loaded'));
+        } else await (await imageResponse).finished();
+        await page.waitForTimeout(200);
         const afterImage = await imageFrame.boundingBox();
         assert(Math.abs(afterImage.height - beforeImage.height) <= 1 && Math.abs(afterImage.y - beforeImage.y) <= 1, `Loading the image does not change its frame: ${JSON.stringify({ beforeImage, afterImage })}`);
         assert(Math.abs(await page.locator('.native-scroll').evaluate(element => element.scrollTop) - imageScroll) <= 1, 'Delayed images do not shift the history scrollbar');

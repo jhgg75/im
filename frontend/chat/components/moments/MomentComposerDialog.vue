@@ -92,11 +92,11 @@ export default {
                 sizeType: ['compressed'],
                 sourceType: ['album'],
                 success: result => {
-                    const images = (result.tempFilePaths || []).map((path, index) => ({ id: ++imageSequence, path, size: result.tempFiles?.[index]?.size || 0 }));
+                    const images = (result.tempFilePaths || []).map((path, index) => ({ id: ++imageSequence, path, file: result.tempFiles?.[index], size: result.tempFiles?.[index]?.size || 0 }));
                     const acceptable = images.filter(image => image.size <= 20 * 1024 * 1024);
-                    if (acceptable.length !== images.length) showToast('已跳过超过 20 MB 的图片');
+                    if (acceptable.length !== images.length) this.error = '部分图片超过20 MB，未添加；请确认下方图片后再发布。';
                     this.selectedImages = [...this.selectedImages, ...acceptable].slice(0, 9);
-                    this.error = '';
+                    if (acceptable.length === images.length) this.error = '';
                 },
                 fail: error => {
                     if (!String(error?.errMsg || '').includes('cancel')) this.error = '选择图片失败，请重试';
@@ -119,7 +119,8 @@ export default {
                 const images = [];
                 for (let index = 0; index < this.selectedImages.length; index++) {
                     this.uploadProgress = `正在上传图片 ${index + 1}/${this.selectedImages.length}...`;
-                    const uploaded = await momentApi.uploadImage(this.selectedImages[index].path);
+                    const selected = this.selectedImages[index];
+                    const uploaded = await momentApi.uploadImage(typeof File !== 'undefined' && selected.file instanceof File ? selected.file : selected.path);
                     images.push(uploaded.reference);
                 }
                 this.uploadProgress = '正在发布...';

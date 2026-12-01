@@ -10,6 +10,7 @@ const router = createRouter({
             component: () => import('./layout/AdminLayout.vue'),
             meta: { requiresAdmin: true },
             children: [
+                { path: 'feedback', name: 'feedback', component: () => import('./views/FeedbackView.vue'), meta: { title: '意见反馈' } },
                 { path: '', name: 'overview', component: () => import('./views/OverviewView.vue'), meta: { title: '概览' } },
                 { path: 'users', name: 'users', component: () => import('./views/DirectoryView.vue'), props: { kind: 'users' }, meta: { title: '用户管理' } },
                 { path: 'groups', name: 'groups', component: () => import('./views/DirectoryView.vue'), props: { kind: 'groups' }, meta: { title: '群聊管理' } },

@@ -49,6 +49,7 @@ export default {
             statusBarHeight: 0,
             draft: '',
             selectedImages: [],
+            selectedFiles: {},
             publishing: false
         };
     },
@@ -73,6 +74,7 @@ export default {
                 sourceType: [source],
                 success: (res) => {
                     const paths = res?.tempFilePaths || [];
+                    paths.forEach((path, index) => { this.selectedFiles[path] = res.tempFiles?.[index]; });
                     this.selectedImages = [...this.selectedImages, ...paths].slice(0, 9);
                 }
             });
@@ -96,7 +98,8 @@ export default {
             try {
                 const images = [];
                 for (const filePath of this.selectedImages) {
-                    const uploaded = await momentApi.uploadImage(filePath);
+                    const file = this.selectedFiles[filePath];
+                    const uploaded = await momentApi.uploadImage(typeof File !== 'undefined' && file instanceof File ? file : filePath);
                     images.push(uploaded.reference);
                 }
 

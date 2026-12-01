@@ -9,6 +9,7 @@ const entries = [
     { name: 'overview', title: '概览', icon: Grid },
     { name: 'users', title: '用户管理', icon: User },
     { name: 'groups', title: '群聊管理', icon: ChatDotRound },
+    { name: 'feedback', title: '意见反馈', icon: ChatLineRound },
     { name: 'desktop-releases', title: '客户端版本', icon: Monitor }
 ];
 
