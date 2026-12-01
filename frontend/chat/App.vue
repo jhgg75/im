@@ -6,10 +6,12 @@ import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFrie
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
 import { conversationApi } from './utils/api.js';
+import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
 
 export default {
     onLaunch() {
         initializeAppearance();
+        initializeDesktopPreferences();
         // #ifdef H5
         this.stopTrayActions = window.imDesktop?.onTrayAction?.(this.handleDesktopTrayAction);
         if (typeof document !== 'undefined' && (!document.title || document.title === 'undefined')) {

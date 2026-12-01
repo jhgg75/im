@@ -51,13 +51,20 @@ const path = require('node:path');
         }
         if (!executable || process.env.IM_DESKTOP_TEST_SERVER_URL) {
             await page.getByText('欢迎回来', { exact: true }).waitFor();
-            await page.addInitScript(baseUrl => { window.__IMAPP_CONFIG__ = { baseUrl }; }, base);
+            await page.addInitScript(baseUrl => { window.__IMAPP_CONFIG__ = { baseUrl, allowInsecureHttp: new URL(baseUrl).protocol === 'http:' }; }, base);
             await page.reload({ waitUntil: 'domcontentloaded' });
         }
         await page.locator('uni-input[aria-label="用户名"] input').fill(reader.username);
         await page.locator('uni-input[aria-label="密码"] input').fill(password);
         await page.locator('.submit-btn').click();
         await page.locator('.page-shell.desktop .conversation-pane').waitFor();
+        page.on('pageerror', error => console.error('Renderer error:', error.message));
+        if (process.env.IM_DESKTOP_TEST_SKIP_PAGE_SCREENSHOTS === 'true') {
+            const screenshot = page.screenshot.bind(page);
+            page.screenshot = options => options?.path ? Promise.resolve(Buffer.alloc(0)) : screenshot(options);
+            console.log('Optional page screenshot exports disabled; emoji pixel assertions remain enabled');
+        }
+        await require('./settings-smoke.cjs')({ page, application, api, reader, title: titles[0] });
         if (process.env.IM_DESKTOP_VERIFY_UPDATES === 'true') {
             const version = await application.evaluate(({ app }) => app.getVersion());
             await application.evaluate(({ app, dialog }) => {
@@ -70,6 +77,7 @@ const path = require('node:path');
             });
             await page.locator('.rail-menu-button').click();
             await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+            await page.getByRole('tab', { name: '关于 IM', exact: true }).click();
             await page.locator('.rail-update-version').filter({ hasText: version }).waitFor();
             await page.locator('.rail-check-update').click();
             await page.locator('.rail-update-status').filter({ hasText: '当前已是最新可用版本' }).waitFor();
@@ -239,6 +247,7 @@ const path = require('node:path');
         await page.unroute(pattern, onceFailure);
         await page.locator('.composer-input').fill('');
         console.log('PASS: drag-drop confirmation/cancel, batch send, real uploads, retry without duplicates, stable recipient/URL and preserved text draft');
+        await require('./media-entry-smoke.cjs')({ page, base, sender, group: { ...groups[0], title: titles[0] }, wirePost });
         let pastedUploads = 0;
         page.on('request', request => { if (request.url().includes('/api/messages/upload') && !request.url().includes('asFile=true')) pastedUploads++; });
         async function pasteScreenshot() {
@@ -281,6 +290,9 @@ const path = require('node:path');
         assert.equal(await imageFrame.evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)', 'No extra background behind images');
         await page.unroute('**/api/messages/media/**', delayedImage);
         await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/image-ratio-stable.png') });
+        if (await page.evaluate(() => typeof window.imDesktop?.previewImages === 'function')) {
+            await require('./image-viewer-smoke.cjs')({ application, page, profile });
+        } else {
         await page.locator('.message-image').last().click();
         const closeImage = page.getByRole('button', { name: '关闭图片', exact: true }); await closeImage.waitFor();
         const closeBounds = await closeImage.boundingBox();
@@ -290,6 +302,7 @@ const path = require('node:path');
         assert.equal(await page.evaluate(() => document.visibilityState), 'visible');
         await page.locator('.message-image').last().click(); await closeImage.waitFor(); await closeImage.press('Escape'); await closeImage.waitFor({ state: 'detached' });
         await page.waitForTimeout(650);
+        }
         let conversationLoads = 0;
         page.on('request', request => { if (new URL(request.url()).pathname === '/api/conversations' && request.method() === 'GET') conversationLoads++; });
         const beforeTab = conversationLoads;
@@ -320,6 +333,7 @@ const path = require('node:path');
             await route.fulfill({ response });
         };
         await page.route('**/api/moments?*', slowRefresh);
+        const startedRefresh = Date.now();
         await refreshMoments.click();
         const rotating = page.locator('.refresh-icon.rotating');
         await rotating.waitFor();
@@ -330,6 +344,7 @@ const path = require('node:path');
         assert.equal(await refreshMoments.isDisabled(), true);
         finishRefresh();
         await rotating.waitFor({ state: 'detached' });
+        assert(Date.now() - startedRefresh >= 1550, 'Even fast refreshes complete at least two turns');
         assert.equal(refreshCalls, 1);
         assert.equal(await refreshMoments.isDisabled(), false);
         await page.unroute('**/api/moments?*', slowRefresh);
@@ -373,18 +388,23 @@ const path = require('node:path');
         }
         await page.locator('.emoji-btn').click();
         const allEmoji = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item');
-        assert.equal(await allEmoji.count(), 96);
+        assert.equal(await allEmoji.count(), 109);
         const samples = [];
         for (const choice of await allEmoji.all()) {
             const emoji = await choice.locator('.emoji-text').getAttribute('data-emoji-text');
             samples.push({ emoji, png: await emojiScreenshot(choice) });
         }
         await assertPainted(samples);
-        const emojiButton = allEmoji.filter({ has: page.locator('[data-emoji-text="' + holdingBackTears + '"]') });
+        const emojiButton = allEmoji.filter({ has: page.locator('[data-emoji-text="[捂脸]"]') });
         await emojiButton.scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/emoji-picker-all-visible.png') });
         await emojiButton.click();
-        assert.equal(await page.locator('.composer-input').inputValue(), holdingBackTears);
+        assert.equal(await page.locator('.composer-input').inputValue(), '[捂脸]');
+        await page.locator('.composer-input').press('Enter');
+        await page.locator('.bubble.mine [data-emoji-text="[捂脸]"] .emoji-asset').waitFor();
+        await send(sender, groups[1].id, '[微笑][捂脸][旺柴][裂开]');
+        await page.locator('.bubble:not(.mine) [data-emoji-text="[微笑][捂脸][旺柴][裂开]"] .emoji-asset').last().waitFor();
+        await page.locator('.composer-input').fill(holdingBackTears);
         await page.locator('.composer-input').press('Enter');
         const rawSelector = '.emoji-text[data-emoji-text="' + holdingBackTears + '"]';
         const sentEmoji = page.locator('.bubble.mine').filter({ has: page.locator(rawSelector) });
@@ -402,10 +422,10 @@ const path = require('node:path');
         await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
         await receivedEmoji.waitFor();
         await assertPainted([{ emoji: holdingBackTears, png: await emojiScreenshot(receivedEmoji) }]);
-        console.log('PASS: all 96 emoji paint pixels, U+1F979 selection/send/receive/history and native text input');
+        console.log('PASS: all 109 WeChat emoji paint pixels, named-token send/receive, U+1F979 selection/send/receive/history and native text input');
         await send(sender, groups[1].id, '😄👍');
-        const shortReply = page.locator('.bubble:not(.mine)').filter({ hasText: /^😄👍$/ }); await shortReply.waitFor();
-        assert.equal(await shortReply.textContent(), '😄👍');
+        const shortReply = page.locator('.bubble:not(.mine)').filter({ has: page.locator('[data-emoji-text="😄👍"]') }); await shortReply.waitFor();
+        assert.equal(await shortReply.locator('.emoji-text').getAttribute('data-emoji-text'), '😄👍');
         assert((await shortReply.boundingBox()).width < 90, 'A long sender name never stretches a short incoming bubble');
         for (const content of ['廖', '没解开出来情是吧', '第一行\n第二行', '保留  原始空格']) {
             await send(sender, groups[1].id, content);
@@ -431,7 +451,7 @@ const path = require('node:path');
         await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/incoming-bubble-width.png') });
         // The user can focus another app during this long check. Explicitly settle this
         // fixture before testing that only the next hidden-window message enters the tray.
-        await wirePost(reader, '/api/messages/read', 'read', { conversationId: groups[1].id, messageIds: [] });
+        for (const group of groups) await wirePost(reader, '/api/messages/read', 'read', { conversationId: group.id, messageIds: [] });
         await page.waitForTimeout(350);
         // DevTools mouse events do not move the Windows cursor. Keep the native hover probe inside
         // the popup during interactions, then explicitly move it outside to verify dismissal.

@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { normalizeServerUrl, isSameOrigin } = require('./server-url.cjs');
 const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
+const { createImageViewer } = require('./image-viewer.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
@@ -30,6 +31,7 @@ let trayNotice;
 let trayActionRevision = 0;
 let pendingTrayAction;
 let desktopUpdater;
+let imageViewer;
 let trayActionTimer;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
@@ -223,6 +225,7 @@ async function connect(value) {
     try {
         // Changing sites closes the old page before any new origin is trusted.
         if (window && activeOrigin !== origin) {
+            imageViewer?.close();
             stopAttention();
             pendingFriendCount = 0;
             setUnreadSummary(0);
@@ -273,6 +276,7 @@ else {
     app.whenReady().then(async () => {
         Menu.setApplicationMenu(null);
         createTray();
+        imageViewer = createImageViewer({ getOrigin: () => activeOrigin });
         const { autoUpdater } = require('electron-updater');
         desktopUpdater = createDesktopUpdater({ app, dialog, net, updater: autoUpdater,
             getOrigin: () => activeOrigin, getPublicKey: () => readConfiguration().updatePublicKey || '', getWindow: () => window,
@@ -329,6 +333,12 @@ else {
             if (!trustedChatSender(event)) throw new Error('无效请求');
             return desktopUpdater?.state();
         });
+        ipcMain.handle('chat:preview-images', async (event, value) => {
+            if (!trustedChatSender(event)) throw new Error('无效请求');
+            await imageViewer.open(value);
+            return { opened: true };
+        });
+        ipcMain.on('chat:close-image-viewer', event => { if (trustedChatSender(event)) imageViewer?.close(); });
         ipcMain.handle('chat:check-updates', event => {
             if (!trustedChatSender(event)) throw new Error('无效请求');
             return desktopUpdater?.check({ manual: true });
@@ -355,4 +365,5 @@ module.exports.getTray = () => tray;
 module.exports.getTrayMenu = () => trayMenu;
 module.exports.isRequestingAttention = () => !!attentionTimer;
 module.exports.getNoticeWindow = () => trayNotice?.getWindow();
+module.exports.getImageViewerWindow = () => imageViewer?.getWindow();
 module.exports.getUpdater = () => desktopUpdater;

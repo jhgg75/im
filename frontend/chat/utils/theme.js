@@ -7,31 +7,45 @@ const palettes = {
     dark: { background: '#2f2f30', text: '#929296', active: '#0da869', border: 'white' }
 };
 const themeMode = ref('light');
+const themePreference = ref('light');
 let stopAppearanceLayout;
+let systemAppearance;
 
 export const appearanceMode = readonly(themeMode);
+export const appearancePreference = readonly(themePreference);
+
+function applyAppearancePreference() {
+    themeMode.value = themePreference.value === 'system' ? (systemAppearance?.matches ? 'dark' : 'light') : themePreference.value;
+    syncAppearanceChrome();
+}
 
 export function initializeAppearance() {
-    themeMode.value = uni.getStorageSync(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    const saved = uni.getStorageSync(STORAGE_KEY);
+    themePreference.value = ['light', 'dark', 'system'].includes(saved) ? saved : 'light';
     // #ifdef H5
     stopAppearanceLayout?.();
     stopAppearanceLayout = subscribeWebLayout(syncAppearanceChrome);
+    systemAppearance?.removeEventListener?.('change', applyAppearancePreference);
+    systemAppearance = window.matchMedia?.('(prefers-color-scheme: dark)');
+    systemAppearance?.addEventListener?.('change', applyAppearancePreference);
     // #endif
-    syncAppearanceChrome();
+    applyAppearancePreference();
 }
 
 export function disposeAppearance() {
     stopAppearanceLayout?.();
     stopAppearanceLayout = undefined;
+    systemAppearance?.removeEventListener?.('change', applyAppearancePreference);
+    systemAppearance = undefined;
 }
 
 export function setAppearanceMode(mode) {
-    if (mode !== 'light' && mode !== 'dark') {
+    if (!['light', 'dark', 'system'].includes(mode)) {
         return;
     }
     uni.setStorageSync(STORAGE_KEY, mode);
-    themeMode.value = mode;
-    syncAppearanceChrome();
+    themePreference.value = mode;
+    applyAppearancePreference();
 }
 
 export function syncAppearanceChrome() {

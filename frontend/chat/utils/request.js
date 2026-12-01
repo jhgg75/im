@@ -104,6 +104,9 @@ export function setUserInfo(userInfo) {
 
 export function clearAuth() {
     clearConversationCache();
+    // #ifdef H5
+    window.imDesktop?.closeImageViewer?.();
+    // #endif
     uni.removeStorageSync(TOKEN_KEY);
     uni.removeStorageSync(REFRESH_TOKEN_KEY);
     uni.removeStorageSync(USER_INFO_KEY);

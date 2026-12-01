@@ -105,7 +105,7 @@
                                 <view class="row-bottom">
                                     <view class="preview-line">
                                         <text v-if="item.hasUnreadMention" class="mention-alert">[有人@我]</text>
-                                        <text class="preview">{{ formatPreview(item) }}</text>
+                                        <EmojiText class="preview" :text="formatPreview(item)" />
                                     </view>
                                     <view v-if="item.isMuted" class="mute-indicator" role="img" aria-label="消息免打扰"></view>
                                     <text v-else-if="item.isPinned" class="status-tip">置顶</text>
@@ -161,6 +161,7 @@
 <script>
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import EmojiText from '@/components/EmojiText.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
@@ -185,6 +186,7 @@ let observingPage = null;
 
 export default {
     components: {
+        EmojiText,
         ContextMenu,
         UiIcon,
         GroupAvatar,

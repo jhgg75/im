@@ -1,0 +1,438 @@
+[
+  {
+    "token": "[微笑]",
+    "file": "000.png"
+  },
+  {
+    "token": "[撇嘴]",
+    "file": "001.png"
+  },
+  {
+    "token": "[色]",
+    "file": "002.png"
+  },
+  {
+    "token": "[发呆]",
+    "file": "003.png"
+  },
+  {
+    "token": "[得意]",
+    "file": "004.png"
+  },
+  {
+    "token": "[流泪]",
+    "file": "005.png"
+  },
+  {
+    "token": "[害羞]",
+    "file": "006.png"
+  },
+  {
+    "token": "[闭嘴]",
+    "file": "007.png"
+  },
+  {
+    "token": "[睡]",
+    "file": "008.png"
+  },
+  {
+    "token": "[大哭]",
+    "file": "009.png"
+  },
+  {
+    "token": "[尴尬]",
+    "file": "010.png"
+  },
+  {
+    "token": "[发怒]",
+    "file": "011.png"
+  },
+  {
+    "token": "[调皮]",
+    "file": "012.png"
+  },
+  {
+    "token": "[呲牙]",
+    "file": "013.png"
+  },
+  {
+    "token": "[惊讶]",
+    "file": "014.png"
+  },
+  {
+    "token": "[难过]",
+    "file": "015.png"
+  },
+  {
+    "token": "[囧]",
+    "file": "016.png"
+  },
+  {
+    "token": "[抓狂]",
+    "file": "017.png"
+  },
+  {
+    "token": "[吐]",
+    "file": "018.png"
+  },
+  {
+    "token": "[偷笑]",
+    "file": "019.png"
+  },
+  {
+    "token": "[愉快]",
+    "file": "020.png"
+  },
+  {
+    "token": "[白眼]",
+    "file": "021.png"
+  },
+  {
+    "token": "[傲慢]",
+    "file": "022.png"
+  },
+  {
+    "token": "[困]",
+    "file": "023.png"
+  },
+  {
+    "token": "[惊恐]",
+    "file": "024.png"
+  },
+  {
+    "token": "[憨笑]",
+    "file": "025.png"
+  },
+  {
+    "token": "[悠闲]",
+    "file": "026.png"
+  },
+  {
+    "token": "[咒骂]",
+    "file": "027.png"
+  },
+  {
+    "token": "[疑问]",
+    "file": "028.png"
+  },
+  {
+    "token": "[嘘]",
+    "file": "029.png"
+  },
+  {
+    "token": "[晕]",
+    "file": "030.png"
+  },
+  {
+    "token": "[衰]",
+    "file": "031.png"
+  },
+  {
+    "token": "[骷髅]",
+    "file": "032.png"
+  },
+  {
+    "token": "[敲打]",
+    "file": "033.png"
+  },
+  {
+    "token": "[再见]",
+    "file": "034.png"
+  },
+  {
+    "token": "[擦汗]",
+    "file": "035.png"
+  },
+  {
+    "token": "[抠鼻]",
+    "file": "036.png"
+  },
+  {
+    "token": "[鼓掌]",
+    "file": "037.png"
+  },
+  {
+    "token": "[坏笑]",
+    "file": "038.png"
+  },
+  {
+    "token": "[右哼哼]",
+    "file": "039.png"
+  },
+  {
+    "token": "[鄙视]",
+    "file": "040.png"
+  },
+  {
+    "token": "[委屈]",
+    "file": "041.png"
+  },
+  {
+    "token": "[快哭了]",
+    "file": "042.png"
+  },
+  {
+    "token": "[阴险]",
+    "file": "043.png"
+  },
+  {
+    "token": "[亲亲]",
+    "file": "044.png"
+  },
+  {
+    "token": "[可怜]",
+    "file": "045.png"
+  },
+  {
+    "token": "[笑脸]",
+    "file": "046.png"
+  },
+  {
+    "token": "[生病]",
+    "file": "047.png"
+  },
+  {
+    "token": "[脸红]",
+    "file": "048.png"
+  },
+  {
+    "token": "[破涕为笑]",
+    "file": "049.png"
+  },
+  {
+    "token": "[恐惧]",
+    "file": "050.png"
+  },
+  {
+    "token": "[失望]",
+    "file": "051.png"
+  },
+  {
+    "token": "[无语]",
+    "file": "052.png"
+  },
+  {
+    "token": "[嘿哈]",
+    "file": "053.png"
+  },
+  {
+    "token": "[捂脸]",
+    "file": "054.png"
+  },
+  {
+    "token": "[机智]",
+    "file": "055.png"
+  },
+  {
+    "token": "[皱眉]",
+    "file": "056.png"
+  },
+  {
+    "token": "[耶]",
+    "file": "057.png"
+  },
+  {
+    "token": "[吃瓜]",
+    "file": "058.png"
+  },
+  {
+    "token": "[加油]",
+    "file": "059.png"
+  },
+  {
+    "token": "[汗]",
+    "file": "060.png"
+  },
+  {
+    "token": "[天啊]",
+    "file": "061.png"
+  },
+  {
+    "token": "[Emm]",
+    "file": "062.png"
+  },
+  {
+    "token": "[社会社会]",
+    "file": "063.png"
+  },
+  {
+    "token": "[旺柴]",
+    "file": "064.png"
+  },
+  {
+    "token": "[好的]",
+    "file": "065.png"
+  },
+  {
+    "token": "[打脸]",
+    "file": "066.png"
+  },
+  {
+    "token": "[哇]",
+    "file": "067.png"
+  },
+  {
+    "token": "[翻白眼]",
+    "file": "068.png"
+  },
+  {
+    "token": "[666]",
+    "file": "069.png"
+  },
+  {
+    "token": "[让我看看]",
+    "file": "070.png"
+  },
+  {
+    "token": "[叹气]",
+    "file": "071.png"
+  },
+  {
+    "token": "[苦涩]",
+    "file": "072.png"
+  },
+  {
+    "token": "[裂开]",
+    "file": "073.png"
+  },
+  {
+    "token": "[奸笑]",
+    "file": "074.png"
+  },
+  {
+    "token": "[握手]",
+    "file": "075.png"
+  },
+  {
+    "token": "[胜利]",
+    "file": "076.png"
+  },
+  {
+    "token": "[抱拳]",
+    "file": "077.png"
+  },
+  {
+    "token": "[勾引]",
+    "file": "078.png"
+  },
+  {
+    "token": "[拳头]",
+    "file": "079.png"
+  },
+  {
+    "token": "[OK]",
+    "file": "080.png"
+  },
+  {
+    "token": "[合十]",
+    "file": "081.png"
+  },
+  {
+    "token": "[强]",
+    "file": "082.png"
+  },
+  {
+    "token": "[拥抱]",
+    "file": "083.png"
+  },
+  {
+    "token": "[弱]",
+    "file": "084.png"
+  },
+  {
+    "token": "[猪头]",
+    "file": "085.png"
+  },
+  {
+    "token": "[跳跳]",
+    "file": "086.png"
+  },
+  {
+    "token": "[发抖]",
+    "file": "087.png"
+  },
+  {
+    "token": "[转圈]",
+    "file": "088.png"
+  },
+  {
+    "token": "[庆祝]",
+    "file": "089.png"
+  },
+  {
+    "token": "[礼物]",
+    "file": "090.png"
+  },
+  {
+    "token": "[红包]",
+    "file": "091.png"
+  },
+  {
+    "token": "[發]",
+    "file": "092.png"
+  },
+  {
+    "token": "[福]",
+    "file": "093.png"
+  },
+  {
+    "token": "[烟花]",
+    "file": "094.png"
+  },
+  {
+    "token": "[爆竹]",
+    "file": "095.png"
+  },
+  {
+    "token": "[嘴唇]",
+    "file": "096.png"
+  },
+  {
+    "token": "[爱心]",
+    "file": "097.png"
+  },
+  {
+    "token": "[心碎]",
+    "file": "098.png"
+  },
+  {
+    "token": "[啤酒]",
+    "file": "099.png"
+  },
+  {
+    "token": "[咖啡]",
+    "file": "100.png"
+  },
+  {
+    "token": "[蛋糕]",
+    "file": "101.png"
+  },
+  {
+    "token": "[凋谢]",
+    "file": "102.png"
+  },
+  {
+    "token": "[菜刀]",
+    "file": "103.png"
+  },
+  {
+    "token": "[炸弹]",
+    "file": "104.png"
+  },
+  {
+    "token": "[便便]",
+    "file": "105.png"
+  },
+  {
+    "token": "[太阳]",
+    "file": "106.png"
+  },
+  {
+    "token": "[月亮]",
+    "file": "107.png"
+  },
+  {
+    "token": "[玫瑰]",
+    "file": "108.png"
+  }
+]

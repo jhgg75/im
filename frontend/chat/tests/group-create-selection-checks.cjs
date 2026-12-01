@@ -75,7 +75,7 @@ function instance(api = {}, contactsApi = {getMine:async()=>people}) {
   const badgeCount = new Function(fs.readFileSync(path.resolve(__dirname, '../utils/conversationUnread.js'),'utf8').replace(/export /g,'')+';return conversationBadgeCount;')();
   indexState.cacheOwner = 'test-session';
   const cache = { owner: 'test-session', revision: 0, loaded: false, dirty: false, items: [] };
-  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount','DesktopResizeHandle','syncConversationBadges','conversationCache','getToken',indexSource)(...values,{},badgeCount,{},()=>{},cache,()=> 'test-token');
+  const indexOptions=new Function(...names,'GroupAvatar','conversationBadgeCount','DesktopResizeHandle','syncConversationBadges','conversationCache','getToken','EmojiText',indexSource)(...values,{},badgeCount,{},()=>{},cache,()=> 'test-token',{});
   indexState.loadConversations=indexOptions.methods.loadConversations.bind(indexState);
   indexState.openDialogConversation=indexOptions.methods.openDialogConversation.bind(indexState);
   const staleList=indexState.loadConversations(); indexState.openDialogConversation({id:'new',title:'New'});

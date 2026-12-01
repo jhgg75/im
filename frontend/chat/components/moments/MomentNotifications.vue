@@ -21,14 +21,14 @@
                     <text class="notification-event-name">{{ item.actorNickname || item.actorUsername }}</text>
                     <view class="notification-event-summary">
                         <view v-if="Number(item.type) === 1" class="notification-icon icon-heart" aria-hidden="true"></view>
-                        <text>{{ notificationSummary(item) }}</text>
+                        <EmojiText :text="notificationSummary(item)" />
                     </view>
-                    <text v-if="Number(item.type) === 3 && item.replyToContent" class="notification-reply-context">{{ item.replyToContent }}</text>
+                    <EmojiText v-if="Number(item.type) === 3 && item.replyToContent" class="notification-reply-context" :text="item.replyToContent" />
                     <text class="notification-event-time">{{ locatingId === item.id ? '正在定位动态...' : formatTime(item.createdAt) }}</text>
                 </view>
                 <view class="notification-moment-preview">
                     <image v-if="item.momentThumbnail && !failedThumbnails[item.momentThumbnail]" :src="item.momentThumbnail" mode="aspectFill" @error="failedThumbnails[item.momentThumbnail] = true" />
-                    <text v-else>{{ item.momentPreview || '朋友圈动态' }}</text>
+                    <EmojiText v-else :text="item.momentPreview || '朋友圈动态'" />
                 </view>
                 <view v-if="!item.isRead" class="notification-unread-dot" aria-label="未读"></view>
             </button>
@@ -43,7 +43,9 @@
 </template>
 
 <script>
+import EmojiText from '@/components/EmojiText.vue';
 export default {
+    components: { EmojiText },
     props: {
         items: { type: Array, default: () => [] },
         loading: { type: Boolean, default: false },

@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('imDesktop', {
     canReadMessages: () => ipcRenderer.invoke('chat:can-read'),
     getUpdateState: () => ipcRenderer.invoke('chat:update-state'),
     checkForUpdates: () => ipcRenderer.invoke('chat:check-updates'),
+    previewImages: selection => ipcRenderer.invoke('chat:preview-images', selection),
+    closeImageViewer: () => ipcRenderer.send('chat:close-image-viewer'),
     onUpdateState: callback => {
         const listener = (_event, state) => callback(state);
         ipcRenderer.on('chat:update-state', listener);

@@ -8,7 +8,7 @@
                     <button class="publish-emoji-button" aria-label="表情" :aria-expanded="showEmoji" :disabled="publishing" @tap.stop="toggleEmoji"><UiIcon name="smile" /></button>
                     <text v-if="draft.length" class="publish-count">{{ draft.length }}/500</text>
                     <view v-if="showEmoji" class="publish-emoji-panel" @tap.stop>
-                        <button v-for="emoji in emojis" :key="emoji" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)">{{ emoji }}</button>
+                        <button v-for="emoji in emojis" :key="emoji" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button>
                     </view>
                 </view>
                 <view class="publish-images">
@@ -33,14 +33,16 @@
 
 <script>
 import UiIcon from '@/components/UiIcon.vue';
+import EmojiText from '@/components/EmojiText.vue';
+import { emojiList } from '@/utils/emoji.js';
 import { momentApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 
 let imageSequence = 0;
-const emojis = ['😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '😢', '😭', '😡', '👍', '👏', '🙏', '💪', '🎉', '❤️', '🔥', '🌹', '☕', '🙂', '🥹', '🤩', '😳', '🥳', '🤔', '😅', '🤗', '🤫', '😴', '🥺', '😮', '😇', '😉', '😋', '🤭', '🤝', '👌', '👋', '🌈'];
+const emojis = emojiList;
 
 export default {
-    components: { UiIcon },
+    components: { UiIcon, EmojiText },
     emits: ['close', 'published', 'publishing-change'],
     data() {
         return { draft: '', selectedImages: [], publishing: false, error: '', showEmoji: false, showAudienceInfo: false, uploadProgress: '', emojis, selectionStart: 0, selectionEnd: 0 };
@@ -148,7 +150,7 @@ export default {
 .publish-tools { position: relative; display: flex; align-items: center; justify-content: space-between; height: 32px; }
 .publish-emoji-button { display: grid; place-items: center; width: 28px; height: 28px; margin: 0; border-radius: 4px; --ui-icon-size: 19px; }
 .publish-count { color: var(--wx-text-3); font-size: 10px; }
-.publish-emoji-panel { position: absolute; z-index: 2; top: 32px; left: 0; display: grid; grid-template-columns: repeat(8, 1fr); width: 280px; max-width: 100%; padding: 8px; border: 1px solid var(--wx-line); border-radius: 5px; background: var(--wx-card); box-shadow: 0 3px 14px rgba(0,0,0,.15); }
+.publish-emoji-panel { position: absolute; z-index: 2; top: 32px; left: 0; display: grid; grid-template-columns: repeat(8, 1fr); width: 320px; max-height: 240px; overflow-y: auto; max-width: 100%; padding: 8px; border: 1px solid var(--wx-line); border-radius: 5px; background: var(--wx-card); box-shadow: 0 3px 14px rgba(0,0,0,.15); }
 .publish-emoji-panel button { display: grid; place-items: center; height: 31px; margin: 0; padding: 0; border-radius: 3px; font-size: 21px; line-height: 1; }
 .publish-emoji-panel button:hover { background: var(--wx-pressed); }
 .publish-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 13px; min-height: 96px; }

@@ -6,8 +6,8 @@
                 <view class="nav-start"><button v-if="showBack" class="icon-btn back-btn" aria-label="返回" @tap="goBack"><text class="back-icon" aria-hidden="true"></text></button></view>
                 <text class="headline page-title">{{ feedTitle }}</text>
                 <view class="nav-actions">
-                    <button v-if="desktop" class="icon-btn" role="button" aria-label="刷新朋友圈" :aria-busy="loading || refreshing" :aria-disabled="loading || refreshing" :disabled="loading || refreshing" @tap="refreshTimeline(false)">
-                        <view class="refresh-icon" :class="{ rotating: loading || refreshing }" aria-hidden="true"></view>
+                    <button v-if="desktop" class="icon-btn" role="button" aria-label="刷新朋友圈" :aria-busy="loading || refreshing || refreshAnimating" :aria-disabled="loading || refreshing || refreshAnimating" :disabled="loading || refreshing || refreshAnimating" @tap="refreshFromButton">
+                        <view class="refresh-icon" :class="{ rotating: refreshAnimating }" aria-hidden="true"></view>
                     </button>
                     <button v-if="!userId && !momentId" class="icon-btn" aria-label="朋友圈互动" :aria-expanded="showNotifications" @tap.stop="openNotifications">
                         <text class="notice-icon" aria-hidden="true"></text>
@@ -74,7 +74,7 @@
                         </view>
                         <view class="notification-main">
                             <text class="notification-title">{{ item.actorNickname || item.actorUsername }} {{ item.typeText }}</text>
-                            <text class="notification-preview">{{ item.commentContent || item.momentPreview }}</text>
+                            <EmojiText class="notification-preview" :text="item.commentContent || item.momentPreview" />
                         </view>
                         <text v-if="!item.isRead" class="unread-dot"></text>
                     </view>
@@ -94,7 +94,7 @@
                     </view>
                     <view class="moment-main">
                         <text class="moment-name">{{ item.nickname || item.username }}</text>
-                        <text v-if="item.content" class="moment-content">{{ item.content }}</text>
+                        <EmojiText v-if="item.content" class="moment-content" :text="item.content" />
 
                         <view v-if="item.images && item.images.length" class="image-grid" :class="`image-count-${item.images.length}`">
                             <image v-for="(image, index) in item.images" :key="image" class="moment-image" :src="image" :mode="item.images.length === 1 ? 'widthFix' : 'aspectFill'" @tap="previewImages(item, index)" />
@@ -129,11 +129,11 @@
                                 <view v-for="comment in item.comments" :id="commentElementId(comment.id)" :key="comment.id" class="comment-row" :class="{ 'comment-row-replyable': desktop, 'comment-highlighted': desktop && highlightedCommentId === comment.id }" :role="desktop ? 'button' : undefined" :tabindex="desktop ? 0 : undefined" @tap.stop="desktop && replyToComment(item, comment)" @keydown.enter.prevent="desktop && replyToComment(item, comment)">
                                     <template v-if="momentId">
                                         <view class="detail-social-avatar"><image v-if="comment.avatar" :src="comment.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(comment.nickname || comment.username) }}</text></view>
-                                        <view class="detail-comment-main"><view class="detail-comment-heading"><text class="comment-name">{{ comment.nickname || comment.username }}</text><text class="detail-comment-time">{{ formatTime(comment.createdAt) }}</text></view><view class="detail-comment-content"><template v-if="comment.replyToCommentId"><text>回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text><text>：</text></template><text>{{ comment.content }}</text></view></view>
+                                        <view class="detail-comment-main"><view class="detail-comment-heading"><text class="comment-name">{{ comment.nickname || comment.username }}</text><text class="detail-comment-time">{{ formatTime(comment.createdAt) }}</text></view><view class="detail-comment-content"><template v-if="comment.replyToCommentId"><text>回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text><text>：</text></template><EmojiText :text="comment.content" /></view></view>
                                     </template>
                                     <template v-else>
                                     <text class="comment-name">{{ comment.nickname || comment.username }}</text><template v-if="comment.replyToCommentId"><text class="comment-reply-label"> 回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text></template><text>：</text>
-                                    <text class="comment-content">{{ comment.content }}</text>
+                                    <EmojiText class="comment-content" :text="comment.content" />
                                     </template>
                                 </view>
                             </view>
@@ -176,12 +176,13 @@ import { momentApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { parseAppDate } from '@/utils/time.js';
+import EmojiText from '@/components/EmojiText.vue';
 import MomentNotifications from './MomentNotifications.vue';
 import MomentComposerDialog from './MomentComposerDialog.vue';
 
 export default {
     name: 'MomentsFeed',
-    components: { MomentNotifications, MomentComposerDialog },
+    components: { MomentNotifications, MomentComposerDialog, EmojiText },
     props: {
         userId: { type: String, default: '' },
         momentId: { type: String, default: '' },
@@ -249,6 +250,7 @@ export default {
             loading: false,
             loadingMore: false,
             refreshing: false,
+            refreshAnimating: false,
             timelineError: '',
             timelineRevision: 0,
             likingMomentIds: [],
@@ -284,6 +286,7 @@ export default {
         this.timelineRevision += 1;
         this.notificationNavigationVersion += 1;
         clearTimeout(this.momentHighlightTimer);
+        clearTimeout(this.refreshAnimationTimer);
         if (this.handleMomentNotification) {
             uni.$off('moments-notification-refresh', this.handleMomentNotification);
         }
@@ -292,6 +295,19 @@ export default {
         }
     },
     methods: {
+        async refreshFromButton() {
+            if (this.loading || this.refreshAnimating) return;
+            this.refreshAnimating = true;
+            const startedAt = Date.now();
+            try {
+                await this.refreshTimeline(false);
+            } finally {
+                // A fast request still shows two full turns. Slow requests finish on a turn boundary.
+                const elapsed = Date.now() - startedAt;
+                const turns = Math.max(2, Math.ceil(elapsed / 800));
+                this.refreshAnimationTimer = setTimeout(() => { this.refreshAnimating = false; }, turns * 800 - elapsed + 32);
+            }
+        },
         async bootstrap() {
             const tasks = [this.refreshTimeline(false)];
             if (!this.userId && !this.momentId) tasks.push(this.loadStats(), this.loadNotifications());
@@ -731,7 +747,14 @@ export default {
             if (this.momentId) this.$emit('detail-changed', updated);
         },
 
-        previewImages(item, index) {
+        async previewImages(item, index) {
+            // #ifdef H5
+            if (this.desktop && window.imDesktop?.previewImages) {
+                try { await window.imDesktop.previewImages({ current: index, urls: item.images }); }
+                catch (error) { showToast(error.message || '图片预览失败，请重试'); }
+                return;
+            }
+            // #endif
             uni.previewImage({ current: index, urls: item.images });
         },
 

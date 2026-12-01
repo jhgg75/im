@@ -436,7 +436,7 @@
                 </view>
                 <template v-else>
                 <text v-if="recentEmojis.length" class="emoji-section-label">最近使用</text>
-                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
+                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :title="emoji" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
                 <text class="emoji-section-label">所有表情</text>
                 <view class="emoji-grid">
                     <button
@@ -614,6 +614,8 @@
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
+import { emojiList, canonicalEmoji } from '@/utils/emoji.js';
+import { desktopSendShortcut } from '@/utils/desktopPreferences.js';
 // #ifdef H5
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 // #endif
@@ -765,20 +767,7 @@ export default {
             h5MediaRecorder: null,
             h5RecordChunks: [],
             pasteHandler: null,
-            emojiList: [
-                '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎',
-                '😢', '😭', '😡', '👍', '👎', '👏', '🙏', '💪',
-                '🎉', '❤️', '🔥', '🌹', '☕', '🍻', '✅', '💯',
-                '🙂', '🥹', '🤩', '😳', '🥳', '🤔', '😅', '🤗',
-                '🤫', '😴', '😤', '🥺', '😰', '😮', '😱', '🤯',
-                '😇', '🙃', '😉', '😋', '😜', '🤪', '🤭', '🫡',
-                '🥰', '😌', '😔', '🥱', '😓', '🤨', '🧐', '🤓',
-                '🫣', '🫠', '🙄', '😶', '😬', '🤐', '😵', '😷',
-                '🤒', '🤕', '🤢', '🤮', '🤧', '🥶', '🥵', '😈',
-                '👻', '💀', '🤖', '🎃', '🙈', '🙉', '🙊', '🤝',
-                '👌', '✌️', '🤟', '👋', '🫶', '💐', '🎂', '🎁',
-                '🍀', '🌈', '🌞', '🌙', '⭐', '✨', '💡', '🚀'
-            ]
+            emojiList
         };
     },
     computed: {
@@ -1324,7 +1313,7 @@ export default {
             try {
                 const saved = uni.getStorageSync('recentEmojis:' + this.currentUserId);
                 const values = typeof saved === 'string' ? JSON.parse(saved) : saved;
-                this.recentEmojis = Array.isArray(values) ? values.filter(value => this.emojiList.includes(value)).slice(0, 10) : [];
+                this.recentEmojis = Array.isArray(values) ? [...new Set(values.filter(value => typeof value === 'string').map(canonicalEmoji).filter(value => this.emojiList.includes(value)))].slice(0, 10) : [];
             } catch {
                 this.recentEmojis = [];
             }
@@ -2076,6 +2065,12 @@ export default {
                 return;
             }
 
+            if (!this.initialScrollPending && !this.shouldHoldHistoryPosition() && target.scrollHeight - target.clientHeight - target.scrollTop > 2) {
+                this.pendingScrollToBottom = false;
+                clearTimeout(this.followScrollTimer);
+                this.scrollPulse += 1;
+            }
+
             this.updateScrollMetrics(target.scrollHeight || 0, target.scrollTop || 0);
 
             if (target.scrollTop <= 12 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
@@ -2150,7 +2145,8 @@ export default {
         },
 
         handleComposerEnter(event) {
-            if (!event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+            const shortcutMatches = desktopSendShortcut.value === 'modifier-enter' ? event.ctrlKey || event.metaKey : !event.ctrlKey && !event.metaKey;
+            if (shortcutMatches && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
                 this.sendMessage();
             }
@@ -2219,17 +2215,34 @@ export default {
 
         async sendFileMessage(file) {
             if (!file || this.sending || this.speechRestriction || this.disposed) return false;
-            if (!file.size || file.size > 100 * 1024 * 1024) {
-                showToast(file.size ? '文件不能超过 100 MB' : '不能发送空文件');
+            const extension = file.name.split('.').pop().toLowerCase();
+            const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+            const videoTypes = { mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' };
+            const imageType = Object.prototype.hasOwnProperty.call(imageTypes, extension) ? imageTypes[extension] : '';
+            const videoType = Object.prototype.hasOwnProperty.call(videoTypes, extension) ? videoTypes[extension] : '';
+            const contentType = imageType || videoType;
+            const messageType = imageType ? 2 : videoType ? 5 : 3;
+            const maximumSize = (messageType === 2 ? 20 : 100) * 1024 * 1024;
+            if (!file.size || file.size > maximumSize) {
+                showToast(file.size ? (messageType === 2 ? '图片不能超过 20 MB' : '文件不能超过 100 MB') : '不能发送空文件');
                 return false;
             }
             const conversationId = this.conversationId;
             this.sending = true;
             uni.showLoading({ title: '文件发送中...' });
+            let mediaUrl;
             try {
-                const result = await messageApi.uploadFile(file);
+                let dimensions = {};
+                // A dropped File can have an empty MIME type. Match the supported extension before upload.
+                if (messageType === 2) {
+                    mediaUrl = URL.createObjectURL(file);
+                    dimensions = await this.readImageDimensions(mediaUrl);
+                }
+                if (this.disposed || !this.active || conversationId !== this.conversationId) return false;
+                const upload = contentType && file.type !== contentType ? new File([file], file.name, { type: contentType }) : file;
+                const result = messageType === 3 ? await messageApi.uploadFile(upload) : await messageApi.uploadMediaFile(upload);
                 if (!this.disposed && this.active && conversationId === this.conversationId) {
-                    await this.sendUploadedMediaMessage(result, 3);
+                    await this.sendUploadedMediaMessage(result, messageType, dimensions);
                     return true;
                 }
                 return false;
@@ -2238,6 +2251,7 @@ export default {
                 showToast(error.message || '文件发送失败，请重试');
                 return false;
             } finally {
+                if (mediaUrl) URL.revokeObjectURL(mediaUrl);
                 this.sending = false;
                 uni.hideLoading();
             }
@@ -3537,6 +3551,11 @@ export default {
         },
 
         toggleEmojiPanel() {
+            if (this.isDesktopLayout) {
+                this.pendingScrollToBottom = false;
+                clearTimeout(this.followScrollTimer);
+                this.scrollPulse += 1;
+            }
             this.showEmojiPanel = !this.showEmojiPanel;
             if (this.showEmojiPanel) {
                 this.emojiTab = 'emoji';
@@ -3656,6 +3675,13 @@ export default {
 
             if (!imageUrls.includes(item.content)) imageUrls.push(item.content);
 
+            // #ifdef H5
+            if (this.isDesktopLayout && window.imDesktop?.previewImages) {
+                try { await window.imDesktop.previewImages({ current: item.content, urls: imageUrls }); }
+                catch (error) { showToast(error.message || '图片预览失败，请重试'); }
+                return;
+            }
+            // #endif
             uni.previewImage({
                 current: item.content,
                 urls: imageUrls

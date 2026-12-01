@@ -12,26 +12,12 @@
             <ContextMenu :menu="menu" label="更多菜单" @close="closeMenu" @select="openPanel" />
         </view>
         <view v-if="panel" class="rail-dialog-overlay" @tap="closePanel">
-            <view class="rail-dialog" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? '设置' : '意见反馈'" @tap.stop>
+            <view class="rail-dialog" :class="{ 'rail-settings-dialog': panel === 'settings' }" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? '设置' : '意见反馈'" @tap.stop>
                 <view class="rail-dialog-heading">
-                    <text>{{ panel === 'settings' ? '设置' : '意见反馈' }}</text>
+                    <text v-if="panel !== 'settings'">意见反馈</text>
                     <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut" aria-label="关闭窗口" @tap="closePanel"><UiIcon name="close" /></button>
                 </view>
-                <view v-if="panel === 'settings'" class="rail-dialog-content">
-                    <AppearanceSettings ref="appearance" compact />
-                    <view v-if="desktopUpdateSupported" class="rail-account-settings">
-                        <text class="rail-section-label">软件更新</text>
-                        <view class="rail-update-row"><text class="rail-update-version">当前版本 {{ updateState.version }}</text><button class="rail-check-update" role="button" tabindex="0" :disabled="updateChecking || ['checking', 'downloading', 'installing'].includes(updateState.status)" @tap="checkDesktopUpdates"><UiIcon name="refresh" /><text>{{ updateState.status === 'downloaded' ? '重启并更新' : '检查更新' }}</text></button></view>
-                        <text v-if="updateState.status === 'downloading'" class="rail-update-status" role="status">正在下载 {{ updateState.percent || 0 }}%，可继续聊天</text>
-                        <text v-else-if="updateState.status === 'checking'" class="rail-update-status" role="status">正在检查更新…</text>
-                        <text v-else-if="updateState.status === 'current'" class="rail-update-status" role="status">当前已是最新可用版本</text>
-                        <text v-else-if="updateState.status === 'error'" class="feedback-error" role="alert">{{ updateState.error }}</text>
-                    </view>
-                    <view class="rail-account-settings">
-                        <text class="rail-section-label">账号</text>
-                        <button class="rail-logout" role="button" tabindex="0" :disabled="loggingOut" @tap="logout"><text>{{ loggingOut ? '正在退出...' : '退出登录' }}</text></button>
-                    </view>
-                </view>
+                <DesktopSettings v-if="panel === 'settings'" :profile="profile" :update-state="updateState" :update-supported="desktopUpdateSupported" :update-checking="updateChecking" :logging-out="loggingOut" @busy-change="settingsBusy = $event" @logout="logout" @check-updates="checkDesktopUpdates" @feedback="openPanel('feedback')" />
                 <view v-else class="rail-dialog-content">
                     <text class="feedback-description">描述遇到的问题或建议，复制后可发送给项目负责人。</text>
                     <textarea v-model="feedback" class="feedback-input" aria-label="反馈内容" placeholder="请填写问题描述或改进建议" maxlength="1000" :disabled="copying" @input="feedbackCopied = false; feedbackError = ''" />
@@ -46,7 +32,7 @@
 </template>
 
 <script>
-import AppearanceSettings from '@/components/AppearanceSettings.vue';
+import DesktopSettings from '@/components/DesktopSettings.vue';
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
@@ -56,9 +42,9 @@ import signalr from '@/utils/signalr.js';
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
-    components: { AppearanceSettings, UserProfilePopover, ContextMenu, UiIcon },
+    components: { DesktopSettings, UserProfilePopover, ContextMenu, UiIcon },
     data() {
-        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', copying: false, feedbackCopied: false, feedbackError: '', loggingOut: false,
+        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', copying: false, feedbackCopied: false, feedbackError: '', loggingOut: false, settingsBusy: false,
             desktopUpdateSupported: false, updateChecking: false, updateState: { version: '', status: 'idle' } };
     },
     computed: {
@@ -139,14 +125,14 @@ export default {
             this.$nextTick(() => this.$el.querySelector('.rail-dialog textarea, .rail-dialog [tabindex="0"]:not([disabled])')?.focus());
         },
         closePanel() {
-            if (this.loggingOut || this.copying) return;
+            if (this.loggingOut || this.copying || this.settingsBusy) return;
             this.panel = '';
             this.restoreMenuFocus();
         },
         handleKey(event) {
             if (!this.desktop || !this.$el?.contains?.(event.target)) return;
             if (!event.defaultPrevented && (event.key === 'Enter' || event.key === ' ')) {
-                const control = event.target.closest('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-copy, .appearance-row, .rail-check-update');
+                const control = event.target?.closest?.('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-copy, .rail-check-update');
                 if (control && !control.hasAttribute('disabled')) {
                     event.preventDefault();
                     if (control.matches('.rail-profile')) this.openProfileCard();
@@ -155,7 +141,6 @@ export default {
                     else if (control.matches('.rail-logout')) this.logout();
                     else if (control.matches('.rail-check-update')) this.checkDesktopUpdates();
                     else if (control.matches('.feedback-copy')) this.copyFeedback();
-                    else if (control.matches('.appearance-row')) this.$refs.appearance?.changeMode(control.dataset.mode);
                     else if (this.menuOpen) {
                         const actions = [...this.$el.querySelectorAll('.context-menu-action')];
                         const action = this.menu.actions[actions.indexOf(control)];
@@ -169,7 +154,7 @@ export default {
                 this.closePanel();
             }
             if (event.key === 'Tab') {
-                const focusable = [...this.$el.querySelectorAll('.rail-dialog [tabindex="0"]:not([disabled]), .rail-dialog textarea:not([disabled])')];
+                const focusable = [...this.$el.querySelectorAll('.rail-dialog [tabindex="0"]:not([disabled]), .rail-dialog textarea:not([disabled]), .rail-dialog input:not([disabled]), .rail-dialog select:not([disabled])')].filter(element => element.getClientRects().length);
                 const first = focusable[0];
                 const last = focusable[focusable.length - 1];
                 if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
@@ -222,6 +207,10 @@ export default {
     .rail-dialog-heading { position: relative; display: flex; align-items: center; justify-content: center; min-height: 50px; border-bottom: 1px solid var(--wx-line-soft); font-size: 15px; }
     .rail-dialog-close { position: absolute; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border-radius: 4px; --ui-icon-size: 17px; }
     .rail-dialog-content { padding: 22px; }
+    .rail-settings-dialog { --settings-surface: #fafafa; --settings-sidebar: #eeeef0; display: flex; flex-direction: column; width: 640px; height: min(560px, calc(100dvh - 40px)); overflow: hidden; background: var(--settings-surface); }
+    .im-theme-dark .rail-settings-dialog { --settings-surface: #2b2b2c; --settings-sidebar: #2f2f30; }
+    .rail-settings-dialog .rail-dialog-heading { flex: 0 0 36px; min-height: 36px; border: 0; background: linear-gradient(to right, var(--settings-sidebar) 160px, var(--settings-surface) 160px); }
+    .rail-settings-dialog :deep(.desktop-settings) { flex: 1; height: auto; min-height: 0; }
     .rail-account-settings { margin-top: 24px; }
     .rail-section-label { display: block; margin-bottom: 10px; color: var(--wx-text-2); font-size: 13px; }
     .rail-update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
