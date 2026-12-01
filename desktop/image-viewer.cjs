@@ -19,8 +19,10 @@ function normalizeImageSelection(value, origin) {
 }
 
 function createImageViewer({ getOrigin }) {
-    let window, selection, saving = false;
-    const viewerUrl = pathToFileURL(path.join(__dirname, 'image-viewer.html')).href;
+    let window, selection, saving = false, opening;
+    const resourceRoot = app.isPackaged ? path.join(process.resourcesPath, 'image-viewer') : __dirname;
+    const viewerFile = path.join(resourceRoot, 'image-viewer.html');
+    const viewerUrl = pathToFileURL(viewerFile).href;
     const trusted = event => window && !window.isDestroyed() && event.sender === window.webContents &&
         event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === viewerUrl;
     const state = () => ({ ...selection, dark: nativeTheme.shouldUseDarkColors });
@@ -55,23 +57,39 @@ function createImageViewer({ getOrigin }) {
         getWindow: () => window,
         async open(value) {
             selection = normalizeImageSelection(value, getOrigin());
+            if (opening) {
+                await opening;
+                if (window && !window.isDestroyed()) window.webContents.send('image-viewer:selection', state());
+                return;
+            }
             if (window && !window.isDestroyed()) {
                 window.webContents.send('image-viewer:selection', state());
                 if (window.isMinimized()) window.restore();
                 window.show(); window.focus(); return;
             }
-            window = new BrowserWindow({
-                width: 1000, height: 780, minWidth: 480, minHeight: 360, title: '图片预览', show: false, autoHideMenuBar: true,
-                icon: path.join(__dirname, 'assets/icon.ico'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#f5f5f5',
-                webPreferences: { preload: path.join(__dirname, 'image-viewer-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true }
-            });
-            const created = window;
-            created.setMenu(null);
-            created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-            created.webContents.on('will-navigate', event => event.preventDefault());
-            created.on('closed', () => { if (window === created) { window = null; selection = null; } });
-            await created.loadFile('image-viewer.html');
-            if (!created.isDestroyed()) { created.show(); created.focus(); }
+            opening = (async () => {
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    window = new BrowserWindow({
+                        width: 1000, height: 780, minWidth: 480, minHeight: 360, title: '图片预览', show: false, autoHideMenuBar: true,
+                        icon: path.join(__dirname, 'assets/icon.ico'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#f5f5f5',
+                        webPreferences: { preload: path.join(resourceRoot, 'image-viewer-preload.cjs'), partition: 'im-image-viewer', nodeIntegration: false, contextIsolation: true, sandbox: true }
+                    });
+                    const created = window;
+                    created.setMenu(null);
+                    created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+                    created.webContents.on('will-navigate', event => event.preventDefault());
+                    created.on('closed', () => { if (window === created) { window = null; if (!opening) selection = null; } });
+                    try { await created.loadFile(viewerFile); }
+                    catch (error) {
+                        if (!created.isDestroyed()) created.destroy();
+                        if (attempt === 0 && (error.code === 'ERR_FAILED' || error.errno === -2)) continue;
+                        throw Error('图片预览窗口未能打开，请重试');
+                    }
+                    if (!created.isDestroyed()) { created.show(); created.focus(); }
+                    return;
+                }
+            })();
+            try { await opening; } finally { opening = null; if (!window) selection = null; }
         }
     };
 }

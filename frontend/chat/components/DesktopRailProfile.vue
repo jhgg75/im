@@ -55,8 +55,7 @@ export default {
             return {
                 style: { left: '22px', bottom: '62px', width: '148px' },
                 actions: [
-                    { id: 'settings', label: '设置', icon: 'settings' },
-                    { id: 'feedback', label: '意见反馈' }
+                    { id: 'settings', label: '设置', icon: 'settings' }
                 ]
             };
         }

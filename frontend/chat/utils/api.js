@@ -2,6 +2,9 @@ import { getBaseUrl, getToken, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
 import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory } from './desktopCache.js';
+// #ifdef H5
+import { optimizeMomentImage } from './momentImageOptimizer.js';
+// #endif
 
 export const authApi = {
     login(payload) {
@@ -279,7 +282,7 @@ export const momentApi = {
             if (!mime) throw new Error('请选择 JPG、PNG、GIF 或 WebP 图片');
             if (!source.size || source.size > 20 * 1024 * 1024) throw new Error('图片应为非空文件且不超过20 MB');
             const file = source.type === mime ? source : new File([source], source.name, { type: mime });
-            uploaded = await request.uploadBlob('/api/moments/upload', file, 'file');
+            uploaded = await request.uploadBlob('/api/moments/upload', await optimizeMomentImage(file), 'file');
         } else {
         // #endif
             uploaded = await request.upload('/api/moments/upload', source, 'file', {}, { timeout: 180000 });

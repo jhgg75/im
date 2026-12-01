@@ -199,6 +199,7 @@ button {
 
 /* #ifdef H5 */
 .desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; background: var(--wx-rail); -webkit-app-region: drag; }
+.desktop-window-overlay::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 999; background: var(--wx-rail); pointer-events: none; }
 html.desktop-window-overlay body { padding-top: 30px; box-sizing: border-box; }
 html.desktop-window-overlay uni-app, html.desktop-window-overlay uni-page, html.desktop-window-overlay uni-page-wrapper, html.desktop-window-overlay uni-page-body { height: calc(100dvh - 30px); min-height: 0; }
 html.desktop-window-overlay .page-shell, html.desktop-window-overlay .page-shell.desktop, html.desktop-window-overlay .discover-page.desktop { height: calc(100dvh - 30px); min-height: calc(100dvh - 30px); }

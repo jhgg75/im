@@ -49,3 +49,12 @@ test('Cache quota evicts data and a clear removes stored bodies',async()=>{
     await store.putPage(query,{cacheVersion:'B'.repeat(64),messages:[]},0);assert.equal((await store.stats()).entries,0);
     await store.clear();assert.equal((await store.stats()).bytes,0);
 });
+
+test('WebP cache reads bounded container dimensions when nativeImage cannot decode it',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-webp-cache-')),user=randomUUID();
+    const bytes=Buffer.alloc(30);bytes.write('RIFF');bytes.writeUInt32LE(22,4);bytes.write('WEBPVP8X',8);bytes.writeUInt32LE(10,16);bytes.writeUIntLE(31,24,3);bytes.writeUIntLE(23,27,3);
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://one.test',nativeImage:{createFromBuffer:()=>({getSize:()=>({width:0,height:0})})},fetch:async url=>url.endsWith('/api/users/me')?Response.json({success:true,data:{id:user}}):new Response(bytes,{headers:{'content-type':'image/webp'}})});
+    const handle=await controller.open('webp-token-'.repeat(5)),image={key:'moment:sample',url:'https://one.test/api/moments/media/ticket'};
+    const cached=await controller.image(handle,image);assert.equal(cached.width,32);assert.equal(cached.height,24);assert(cached.dataUrl.startsWith('data:image/webp;base64,'));
+    assert.equal((await controller.image(handle,image)).cacheHit,true);
+});

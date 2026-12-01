@@ -7,6 +7,7 @@ const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
 const { createDesktopChatCache } = require('./local-chat-cache.cjs');
+const { createUpdateWindow } = require('./update-window.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
@@ -34,6 +35,7 @@ let trayNotice;
 let trayActionRevision = 0;
 let pendingTrayAction;
 let desktopUpdater;
+let updateWindow;
 let imageViewer;
 let localChatCache;
 let trayActionTimer;
@@ -271,6 +273,7 @@ async function connect(value) {
         window.show();
         window.focus();
         desktopUpdater?.schedule();
+        updateWindow?.showInstalledRelease().catch(error => console.error('无法显示更新说明', error.message));
         connectionWindow?.destroy();
         return { ok: true };
     } catch {
@@ -297,7 +300,7 @@ else {
         restoreWindow();
     });
     app.on('before-quit', () => { quitting = true; });
-    app.on('will-quit', () => { clearTimeout(trayActionTimer); trayNotice?.destroy(); stopAttention(); tray?.destroy(); tray = null; });
+    app.on('will-quit', () => { clearTimeout(trayActionTimer); updateWindow?.close(); trayNotice?.destroy(); stopAttention(); tray?.destroy(); tray = null; });
     app.on('activate', () => restoreWindow());
     app.whenReady().then(async () => {
         localChatCache = createDesktopChatCache({ root: path.join(app.getPath('userData'), 'chat-cache'), safeStorage,
@@ -306,7 +309,9 @@ else {
         createTray();
         imageViewer = createImageViewer({ getOrigin: () => activeOrigin });
         const { autoUpdater } = require('electron-updater');
+        updateWindow = createUpdateWindow({ getUpdater: () => desktopUpdater, getMainWindow: () => window, onStart: () => restoreWindow() });
         desktopUpdater = createDesktopUpdater({ app, dialog, net, updater: autoUpdater,
+            ui: updateWindow,
             getOrigin: () => activeOrigin, getPublicKey: () => readConfiguration().updatePublicKey || '', getWindow: () => window,
             beforeInstall: () => stopAttention(),
             onState: state => {
@@ -408,3 +413,4 @@ module.exports.isRequestingAttention = () => !!attentionTimer;
 module.exports.getNoticeWindow = () => trayNotice?.getWindow();
 module.exports.getImageViewerWindow = () => imageViewer?.getWindow();
 module.exports.getUpdater = () => desktopUpdater;
+module.exports.getUpdateWindow = () => updateWindow;

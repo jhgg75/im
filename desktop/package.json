@@ -1,7 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "description": "IM Windows 客户端",
+  "desktopReleaseNotes": ["优化图片预览资源加载，增加失败重试与窗口恢复。", "压缩新上传的朋友圈静态大图，保留透明区域和动图。", "新增独立更新进度与更新说明窗口。", "移除外层意见反馈入口，补齐标题栏背景接缝。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
@@ -26,6 +27,7 @@
     "files": [
       "main.cjs",
       "updates.cjs",
+      "update-window.cjs",
       "preload.cjs",
       "chat-preload.cjs",
       "local-chat-cache.cjs",
@@ -46,7 +48,11 @@
       "build-config.json",
       "assets/icon.ico"
     ],
-    "extraResources": [{ "from": "app-update.yml", "to": "app-update.yml" }],
+    "extraResources": [
+      { "from": "app-update.yml", "to": "app-update.yml" },
+      { "from": ".", "to": "image-viewer", "filter": ["image-viewer.html", "image-viewer.css", "image-viewer.js", "image-viewer-preload.cjs"] },
+      { "from": ".", "to": "update-window", "filter": ["update-window.html", "update-window.css", "update-window.js", "update-window-preload.cjs"] }
+    ],
     "win": {
       "target": "nsis",
       "icon": "assets/icon.ico",

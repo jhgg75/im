@@ -63,3 +63,24 @@ test('No release, older versions and invalid signatures cannot trigger an update
     data = envelope(manifest); await manager.check({ prompt: false }); assert.equal(manager.state().status, 'current');
     data.signature = 'AAAA'; await manager.check({ prompt: false }); assert.equal(manager.state().status, 'error'); assert.equal(checks, 0); manager.dispose();
 });
+
+test('The custom update window receives verified state, cancellation is recoverable and install records signed notes', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'im-ui-update-'));
+    const file = path.join(directory, manifest.path); await fs.writeFile(file, bytes);
+    const updater = new EventEmitter(), shown = [], recorded = [];
+    let installs = 0;
+    updater.setFeedURL = () => {};
+    updater.checkForUpdates = async () => ({ updateInfo: info(manifest) });
+    updater.downloadUpdate = token => new Promise((resolve, reject) => { token.onCancel(() => reject(Error('cancelled'))); });
+    updater.quitAndInstall = () => installs++;
+    const manager = createDesktopUpdater({ app: { isPackaged: true, getVersion: () => '1.0.11' },
+        dialog: { showMessageBox: () => assert.fail('Verified update states should use the custom window') },
+        net: { fetch: async () => Response.json({ success:true,data:envelope(manifest) }) }, updater,
+        getOrigin: () => 'https://im.example', getPublicKey: () => publicPem, getWindow: () => null, beforeInstall: () => {},
+        ui: { update: () => {}, show: async state => shown.push(state.status), recordRelease: async release => recorded.push(release) } });
+    await manager.check({ manual:true }); assert(shown.includes('checking') && shown.includes('available'));
+    const download = manager.download(); await new Promise(resolve => setImmediate(resolve));
+    manager.cancel(); await download; assert.equal(manager.state().status, 'available'); assert.equal(installs, 0);
+    updater.downloadUpdate = async () => [file]; await manager.download(); assert.equal(manager.state().status, 'downloaded');
+    await manager.install(); assert.equal(installs, 1); assert.deepEqual(recorded, [{ version:manifest.version,notes:manifest.releaseNotes }]);
+});

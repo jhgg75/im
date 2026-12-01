@@ -1,5 +1,6 @@
 const { createPublicKey, verify, constants, createHash } = require('node:crypto');
 const fs = require('node:fs');
+const { CancellationToken } = require('builder-util-runtime');
 
 function compareVersions(left, right) {
     const parse = value => {
@@ -38,9 +39,10 @@ async function hashFile(file) {
     return hash.digest('base64');
 }
 
-function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicKey, getWindow, beforeInstall, onState = () => {} }) {
+function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicKey, getWindow, beforeInstall, ui, onState = () => {} }) {
     let status = 'idle', approved, pendingFile, checking = false, prompting = false, startTimer;
     let state = { status, version: app.getVersion() };
+    let activeDownload;
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = false;
     updater.allowDowngrade = false;
@@ -49,7 +51,12 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
     updater.disableWebInstaller = true;
     // Nginx's ordinary single-range responses work for both full and differential download.
     updater.requestHeaders = { 'Cache-Control': 'no-cache' };
-    const setState = next => { state = { ...state, ...next }; status = state.status; onState({ ...state }); };
+    const setState = next => { state = { ...state, ...next }; status = state.status; onState({ ...state }); ui?.update({ ...state }); };
+    const showUI = async () => {
+        if (!ui) return false;
+        try { await ui.show({ ...state }); return true; }
+        catch (error) { console.error('打开更新界面失败', error.message); return false; }
+    };
     const message = options => {
         const window = getWindow();
         return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
@@ -57,9 +64,9 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
     const fail = async (error, interactive) => {
         setState({ status: 'error', error: error.message || '更新未完成，请稍后重试', percent: undefined });
         getWindow()?.setProgressBar(-1);
-        if (interactive) await message({ type: 'error', title: '客户端更新', message: '更新未完成', detail: state.error, buttons: ['关闭'] });
+        if (interactive && !await showUI()) await message({ type: 'error', title: '客户端更新', message: '更新未完成', detail: state.error, buttons: ['关闭'] });
     };
-    updater.on('error', error => { if (!checking && status !== 'downloading') fail(error, status === 'installing'); });
+    updater.on('error', error => { if (!activeDownload?.cancelled && !checking && status !== 'downloading') fail(error, status === 'installing'); });
     updater.on('download-progress', progress => {
         setState({ status: 'downloading', percent: Math.floor(progress.percent) });
         getWindow()?.setProgressBar(progress.percent / 100);
@@ -76,6 +83,7 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
             return state;
         }
         checking = true; approved = undefined; pendingFile = undefined; setState({ status: 'checking', error: '' });
+        if (manual) await showUI();
         try {
             const response = await net.fetch(new URL('/api/desktop-updates/windows-x64/latest', origin).href,
                 { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000) });
@@ -93,6 +101,7 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
             if (getOrigin() !== origin) { setState({ status: 'idle' }); return state; }
             approved = manifest; setState({ status: 'available', availableVersion: manifest.version, notes: manifest.releaseNotes });
             if (prompt) {
+                if (await showUI()) return state;
                 prompting = true;
                 try {
                     const choice = await message({ type: 'info', title: '发现新版本', message: `${app.getName()} ${manifest.version} 可更新`,
@@ -104,28 +113,37 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
         finally { checking = false; }
         return state;
     }
-    async function current() { await message({ type: 'info', title: '检查更新', message: `当前版本 ${app.getVersion()}，暂无可用更新`, buttons: ['确定'] }); }
+    async function current() { if (!await showUI()) await message({ type: 'info', title: '检查更新', message: `当前版本 ${app.getVersion()}，暂无可用更新`, buttons: ['确定'] }); }
     async function offerRestart() {
+        if (await showUI()) return;
         const choice = await message({ type: 'info', title: '更新已就绪', message: `${approved.version} 已下载`, detail: '聊天记录和登录配置会保留。保存当前工作后，点击重启更新。', buttons: ['重启并更新', '稍后'], defaultId: 0, cancelId: 1 });
         if (choice.response === 0) await install();
     }
     async function download({ prompt = true } = {}) {
         if (status !== 'available' || !approved || checking || approved.origin !== getOrigin()) return state;
         setState({ status: 'downloading', percent: 0 });
+        const cancellation = activeDownload = new CancellationToken();
+        if (prompt) await showUI();
         try {
-            const files = await updater.downloadUpdate();
+            const files = await updater.downloadUpdate(cancellation);
             if (approved.origin !== getOrigin()) throw Error('服务器已切换，请重新检查更新');
             if (files.length !== 1 || await hashFile(files[0]) !== approved.sha512) throw Error('安装包校验失败，请重新下载');
+            if (cancellation.cancelled) { getWindow()?.setProgressBar(-1); setState({ status:'available', percent:undefined }); return state; }
             pendingFile = files[0]; getWindow()?.setProgressBar(-1);
             setState({ status: 'downloaded', percent: 100 });
             if (prompt) await offerRestart();
-        } catch (error) { pendingFile = undefined; await fail(error, prompt); }
+        } catch (error) {
+            pendingFile = undefined;
+            if (cancellation.cancelled) { getWindow()?.setProgressBar(-1); setState({ status:'available',percent:undefined,error:'' }); }
+            else await fail(error, prompt);
+        } finally { if (activeDownload === cancellation) activeDownload = undefined; }
         return state;
     }
     async function install() {
         if (status !== 'downloaded' || !approved || approved.origin !== getOrigin() || !pendingFile) return;
         try {
             if (await hashFile(pendingFile) !== approved.sha512) throw Error('安装包校验失败，请重新下载');
+            await ui?.recordRelease({ version:approved.version,notes:approved.releaseNotes });
             setState({ status: 'installing' }); beforeInstall();
             updater.quitAndInstall(true, true);
         } catch (error) { await fail(error, true); }
@@ -134,7 +152,7 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
         clearTimeout(startTimer);
         startTimer = setTimeout(() => check(), 5000); startTimer.unref();
     }
-    return { check, download, install, schedule, state: () => ({ ...state }), dispose: () => clearTimeout(startTimer) };
+    return { check, download, install, cancel: () => { activeDownload?.cancel(); return state; }, schedule, state: () => ({ ...state }), dispose: () => clearTimeout(startTimer) };
 }
 
 module.exports = { compareVersions, verifyManifest, assertUpdateInfo, createDesktopUpdater };
