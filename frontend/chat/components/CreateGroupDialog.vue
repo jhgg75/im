@@ -1,6 +1,6 @@
 <template>
     <view class="create-group-overlay" :class="appThemeClass" @tap="closeDialog">
-        <view class="create-group-dialog" role="dialog" aria-modal="true" aria-label="发起群聊" @tap.stop>
+        <view class="create-group-dialog" :class="{ 'invite-members-dialog': selectMembersOnly }" role="dialog" aria-modal="true" :aria-label="title" @tap.stop>
             <view class="group-dialog-directory">
                 <view class="group-dialog-search">
                     <UiIcon name="search" />
@@ -8,10 +8,10 @@
                     <button v-if="keyword" class="group-search-clear" role="button" tabindex="0" aria-label="清空搜索" @tap="keyword = ''"><UiIcon name="close" /></button>
                 </view>
                 <scroll-view class="group-dialog-list" scroll-y>
-                    <button class="group-section-toggle" role="button" tabindex="0" :aria-expanded="sectionExpanded('groups')" @tap="expanded.groups = !expanded.groups">
+                    <button v-if="!selectMembersOnly" class="group-section-toggle" role="button" tabindex="0" :aria-expanded="sectionExpanded('groups')" @tap="expanded.groups = !expanded.groups">
                         <view class="group-section-chevron" :class="{ expanded: sectionExpanded('groups') }" aria-hidden="true"></view><text>选择一个已有群</text>
                     </button>
-                    <view v-if="sectionExpanded('groups')" class="group-dialog-section">
+                    <view v-if="!selectMembersOnly && sectionExpanded('groups')" class="group-dialog-section">
                         <text v-if="loadingGroups" class="group-list-state">正在加载群聊...</text>
                         <button v-else-if="groupsError" class="group-list-retry" role="button" tabindex="0" @tap="loadGroups">{{ groupsError }}，点击重试</button>
                         <text v-else-if="!filteredGroups.length" class="group-list-state">{{ keyword ? '没有匹配的群聊' : '暂无已加入的群聊' }}</text>
@@ -21,7 +21,7 @@
                             <text class="group-person-name">{{ group.title || '群聊' }}</text>
                         </button>
                     </view>
-                    <view class="group-section-divider"></view>
+                    <view v-if="!selectMembersOnly" class="group-section-divider"></view>
                     <button class="group-section-toggle" role="button" tabindex="0" :aria-expanded="sectionExpanded('contacts')" @tap="expanded.contacts = !expanded.contacts">
                         <view class="group-section-chevron" :class="{ expanded: sectionExpanded('contacts') }" aria-hidden="true"></view><text>联系人</text>
                     </button>
@@ -31,7 +31,7 @@
                         <text v-else-if="!contactSections.length" class="group-list-state">{{ keyword ? '没有匹配的联系人' : '暂无可选择的好友' }}</text>
                         <view v-for="section in contactSections" :key="section.letter">
                             <text class="group-contact-letter">{{ section.letter }}</text>
-                            <button v-for="person in section.items" :key="person.contactUserId" class="group-person-row" :class="{ selected: selectedMemberIds.includes(person.contactUserId) }" role="checkbox" tabindex="0" :aria-checked="selectedMemberIds.includes(person.contactUserId)" :disabled="submitting" @tap="toggleContact(person)">
+                            <button v-for="person in section.items" :key="person.contactUserId" class="group-person-row" :class="{ selected: selectedMemberIds.includes(person.contactUserId) }" role="checkbox" tabindex="0" :aria-checked="selectedMemberIds.includes(person.contactUserId)" :disabled="submitting || busy || fixedMemberIds.includes(person.contactUserId)" @tap="toggleContact(person)">
                                 <view class="group-person-selector" :class="{ checked: selectedMemberIds.includes(person.contactUserId) }" aria-hidden="true"><text v-if="selectedMemberIds.includes(person.contactUserId)">✓</text></view>
                                 <view class="group-person-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ avatarText(contactName(person)) }}</text></view>
                                 <text class="group-person-name">{{ contactName(person) }}</text>
@@ -41,7 +41,7 @@
                 </scroll-view>
             </view>
             <view class="group-dialog-selection">
-                <text class="group-dialog-title">发起群聊</text>
+                <text class="group-dialog-title">{{ title }}</text>
                 <scroll-view class="group-selection-scroll" scroll-y>
                     <view v-if="selectedGroup" class="group-existing-selection">
                         <text class="group-selection-caption">进入已有群聊</text>
@@ -57,15 +57,15 @@
                             <view v-for="person in selectedContacts" :key="person.contactUserId" class="group-selected-person">
                                 <view class="group-person-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ avatarText(contactName(person)) }}</text></view>
                                 <text class="group-selected-name">{{ contactName(person) }}</text>
-                                <button class="group-selected-remove" role="button" tabindex="0" :aria-label="`移除 ${contactName(person)}`" :disabled="submitting" @tap="toggleContact(person)"><UiIcon name="close" /></button>
+                                <button v-if="!fixedMemberIds.includes(person.contactUserId)" class="group-selected-remove" role="button" tabindex="0" :aria-label="`移除 ${contactName(person)}`" :disabled="submitting || busy" @tap="toggleContact(person)"><UiIcon name="close" /></button>
                             </view>
                         </view>
                     </template>
                 </scroll-view>
                 <text v-if="error" class="group-dialog-error" role="alert">{{ error }}</text>
                 <view class="group-dialog-footer">
-                    <button class="group-dialog-confirm" role="button" tabindex="0" :disabled="!canConfirm" @tap="confirmSelection">{{ submitting ? (selectedGroupId ? '正在打开...' : '正在创建...') : '完成' }}</button>
-                    <button class="group-dialog-cancel" role="button" tabindex="0" :disabled="submitting" @tap="closeDialog">取消</button>
+                    <button class="group-dialog-confirm" role="button" tabindex="0" :disabled="!canConfirm" @tap="confirmSelection">{{ busy ? '添加中...' : submitting ? (selectedGroupId ? '正在打开...' : '正在创建...') : selectMembersOnly ? '添加' : '完成' }}</button>
+                    <button class="group-dialog-cancel" role="button" tabindex="0" :disabled="submitting || busy" @tap="closeDialog">取消</button>
                 </view>
             </view>
         </view>
@@ -80,7 +80,16 @@ import { getUserInfo } from '@/utils/request.js';
 
 export default {
     components: { UiIcon, GroupAvatar },
-    emits: ['close', 'open-chat'],
+    props: {
+        title: { type: String, default: '发起群聊' },
+        selectMembersOnly: { type: Boolean, default: false },
+        excludedUserIds: { type: Array, default: () => [] },
+        fixedMemberIds: { type: Array, default: () => [] },
+        minimumMembers: { type: Number, default: 1 },
+        busy: { type: Boolean, default: false },
+        suppliedContacts: { type: Array, default: null }
+    },
+    emits: ['close', 'open-chat', 'confirm-members'],
     data() {
         const user = getUserInfo() || {};
         return { currentUserId: user.id || user.userId || '', contacts: [], groups: [], keyword: '', expanded: { groups: false, contacts: true }, selectedMemberIds: [], selectedGroupId: '', loadingContacts: false, loadingGroups: false, contactsError: '', groupsError: '', error: '', submitting: false, disposed: false, contactsRequest: 0, groupsRequest: 0 };
@@ -90,7 +99,7 @@ export default {
             return this.groups.filter(group => this.matches(group.title));
         },
         availableContacts() {
-            return this.contacts.filter(person => person.contactUserId && person.contactUserId !== this.currentUserId && !person.isBlocked);
+            return this.contacts.filter(person => person.contactUserId && person.contactUserId !== this.currentUserId && !person.isBlocked && !(this.excludedUserIds || []).includes(person.contactUserId));
         },
         contactSections() {
             const grouped = new Map();
@@ -111,12 +120,14 @@ export default {
             return this.groups.find(group => group.id === this.selectedGroupId);
         },
         canConfirm() {
-            return !this.submitting && (!!this.selectedGroup || this.selectedContacts.length > 0);
+            return !this.submitting && !this.busy && (!!this.selectedGroup || this.selectedContacts.length >= (this.minimumMembers || 1));
         }
     },
     mounted() {
-        this.loadContacts();
-        this.loadGroups();
+        if (this.suppliedContacts) this.contacts = this.suppliedContacts;
+        else this.loadContacts();
+        this.selectedMemberIds = [...this.fixedMemberIds];
+        if (!this.selectMembersOnly) this.loadGroups();
         window.addEventListener('keydown', this.handleKey);
         this.$nextTick(() => this.$el.querySelector('.group-dialog-search input')?.focus({ preventScroll: true }));
     },
@@ -171,7 +182,7 @@ export default {
             this.selectedGroupId = this.selectedGroupId === group.id ? '' : group.id;
         },
         toggleContact(person) {
-            if (this.submitting) return;
+            if (this.submitting || this.busy || (this.fixedMemberIds || []).includes(person.contactUserId)) return;
             const userId = person.contactUserId;
             if (!this.availableContacts.some(contact => contact.contactUserId === userId)) return;
             this.selectedGroupId = '';
@@ -184,6 +195,7 @@ export default {
             if (!this.canConfirm) return;
             const existingGroup = this.selectedGroup;
             const memberIds = this.selectedContacts.map(person => person.contactUserId);
+            if (this.selectMembersOnly) { this.$emit('confirm-members', memberIds); return; }
             this.submitting = true;
             this.error = '';
             try {
@@ -204,7 +216,7 @@ export default {
                 if (!this.disposed) this.submitting = false;
             }
         },
-        closeDialog() { if (!this.submitting) this.$emit('close'); },
+        closeDialog() { if (!this.submitting && !this.busy) this.$emit('close'); },
         handleKey(event) {
             if (!this.$el?.contains?.(event.target)) return;
             if (event.key === 'Escape') { event.preventDefault(); this.closeDialog(); }

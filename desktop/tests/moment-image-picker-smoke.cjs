@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-module.exports = async ({ page, png, api, reader, sender, base }) => {
+module.exports = async ({ page, application, png, api, reader, sender, base }) => {
     const friendship = await api('/api/friend-requests', { receiverId: sender.userId, message: '图片动态验收' }, reader);
     await api('/api/friend-requests/accept', { requestId: friendship.id }, sender);
     const createResponse = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/moments' && response.request().method() === 'POST');
@@ -53,5 +53,16 @@ module.exports = async ({ page, png, api, reader, sender, base }) => {
     await page.reload();
     await page.locator('.uni-tabbar__item').nth(2).click();
     await page.locator('#moment-' + second.data.id + ' .moment-image.is-loaded').waitFor();
+    if (application) {
+        const opened = application.waitForEvent('window');
+        await page.locator('#moment-' + second.data.id + ' .moment-image').click();
+        const viewer = await opened;
+        await viewer.waitForFunction(() => document.querySelector('#picture')?.naturalWidth === 600);
+        assert.equal(await viewer.locator('#picture').evaluate(image => image.naturalHeight), 400);
+        const closed = viewer.waitForEvent('close');
+        await viewer.keyboard.press('Escape').catch(error => { if (!viewer.isClosed()) throw error; });
+        await closed;
+        console.log('PASS: clicking a reactive Moments image opens the isolated native preview without IPC clone errors');
+    }
     console.log('PASS: real desktop file picker publishes missing-MIME image-only and normal text+image posts, upload failure retains the draft, retry and reload display actual decoded pixels, mutual friend receives original bytes');
 };

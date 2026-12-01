@@ -7,7 +7,7 @@ import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
 import { conversationApi, momentApi } from './utils/api.js';
 import { syncTabBarBadges } from './utils/tabbar.js';
-import { rememberMessageRecall, resetDesktopCacheSession } from './utils/desktopCache.js';
+import { resetDesktopCacheSession } from './utils/desktopCache.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
 
 export default {
@@ -35,7 +35,6 @@ export default {
         });
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
-        signalr.on('MessageRecalled', rememberMessageRecall);
         signalr.on('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.on('AccountSuspended', this.handleAccountSuspended);
         signalr.on('SessionReplaced', this.handleSessionReplaced);
@@ -52,7 +51,6 @@ export default {
         this.stopTrayActions?.();
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
-        signalr.off('MessageRecalled', rememberMessageRecall);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('SessionReplaced', this.handleSessionReplaced);

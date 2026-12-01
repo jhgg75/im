@@ -197,6 +197,8 @@ export default {
 .settings-value { color: var(--wx-text-2); font-size: 13px; overflow-wrap: anywhere; text-align: right; }
 .settings-small-button { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: 5px; min-width: 72px; min-height: 26px; padding: 4px 12px; border-radius: 6px; background: var(--wx-dim-button); color: var(--wx-text); font-size: 12px; line-height: 1.5; --ui-icon-size: 13px; }
 .settings-small-button:hover { background: var(--wx-pressed); }
+.settings-small-button.rail-logout { background: var(--wx-badge); color: #fff; }
+.settings-small-button.rail-logout:hover { background: #d92d28; }
 button[disabled] { opacity: .5; cursor: default; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--wx-brand); outline-offset: 2px; }
 .settings-text-button { display: inline; padding: 0; color: var(--wx-link); font-size: 12px; line-height: 1.5; }

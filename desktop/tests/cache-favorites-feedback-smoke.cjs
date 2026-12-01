@@ -86,7 +86,7 @@ const {randomBytes,createCipheriv,createDecipheriv}=require('node:crypto');const
         const slow=async route=>{const response=await route.fetch();const body=await response.json();for(const item of body.data)if(item.id===moment.id)item.images=item.images.map(url=>url+'?slow-image-qa=1');await route.fulfill({response,json:body});};await page.route('**/api/moments?*',slow);
         await page.locator('.uni-tabbar__item').nth(2).click();const momentRow=page.locator('#moment-'+moment.id);await momentRow.locator('.progressive-placeholder').waitFor();const before=await momentRow.locator('.moment-image').boundingBox();assert(Math.abs(before.height/before.width-400/600)<.01);await momentRow.locator('.moment-image.is-loaded').waitFor();const after=await momentRow.locator('.moment-image').boundingBox();assert(Math.abs(before.height-after.height)<1,'Slow-image decode never changes the reserved frame');await page.unroute('**/api/moments?*',slow);
         console.log('PASS: real native encrypted image cache hits, revoked media cannot reopen, moment dimensions arrive before bytes and weak-network reveal keeps frame height stable');
-        await require('./moment-image-picker-smoke.cjs')({ page, png, api, reader, sender, base });
+        await require('./moment-image-picker-smoke.cjs')({ page, application, png, api, reader, sender, base });
         assert.deepEqual(errors,[]);
     }finally{await application.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -551,7 +551,8 @@
 
         <FavoriteCollectionDialog v-if="showFavoritesModal" :items="allFavorites" :loading="favoritesLoading" :busy="sending" :target-title="chatTitle" @close="closeFavoritesModal" @send="sendFavoriteToCurrent" @tags="updateFavoriteTags" @delete="deleteFavoriteItems" @used="markFavoritesUsed" />
 
-        <view v-if="showAddMemberSheet" class="add-member-overlay" @tap="closeAddMemberSheet">
+        <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? '添加群成员' : '邀请好友发起群聊'" :supplied-contacts="contactsCache" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @confirm-members="confirmDesktopInvite" />
+        <view v-if="showAddMemberSheet && !isDesktopLayout" class="add-member-overlay" @tap="closeAddMemberSheet">
             <view class="add-member-sheet" @tap.stop>
                 <view class="detail-sheet-head">
                     <text class="headline detail-title">{{ isGroupConversation ? '添加群成员' : '邀请好友发起群聊' }}</text>
@@ -599,6 +600,7 @@ import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
 import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
+import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 // #ifdef H5
 import ChatComposerInput from './ChatComposerInput.vue';
 // #endif
@@ -626,6 +628,7 @@ export default {
         EmojiText,
         ProgressiveImage,
         FavoriteCollectionDialog,
+        CreateGroupDialog,
         // #ifdef H5
         ChatComposerInput,
         // #endif
@@ -636,6 +639,7 @@ export default {
     props: {
         conversationId: { type: String, required: true },
         routeTitle: { type: String, default: '' },
+        initialConversation: { type: Object, default: null },
         embedded: { type: Boolean, default: false },
         active: { type: Boolean, default: true }
     },
@@ -644,7 +648,7 @@ export default {
         return {
             statusBarHeight: 0,
             disposed: false,
-            conversation: {},
+            conversation: { ...(this.initialConversation || {}) },
             messages: [],
             draft: '',
             replyingTo: null,
@@ -749,6 +753,7 @@ export default {
             showAddMemberSheet: false,
             addMemberKeyword: '',
             selectedAddMemberIds: [],
+            addedMemberIds: [],
             addingMembers: false,
             detailMemberExpanded: false,
             detailMemberKeyword: '',
@@ -1146,11 +1151,11 @@ export default {
             this.scheduleLayoutMeasure(this.isNearBottom);
         },
         async initPage() {
-            await Promise.all([
-                this.loadConversationDetail(),
-                this.loadHistory(),
-                this.loadInitialUnreadBoundary()
-            ]);
+            // Details and read progress refresh independently. A validated live
+            // history page should become visible without waiting on either.
+            void this.loadConversationDetail();
+            void this.loadInitialUnreadBoundary();
+            await this.loadHistory();
 
             if (this.disposed) {
                 return;
@@ -1183,6 +1188,7 @@ export default {
                 console.error('读取会话未读位置失败', error);
             } finally {
                 this.unreadBoundaryLoading = false;
+                if (!this.disposed && !this.initialScrollPending) this.queueMarkAllRead();
             }
         },
 
@@ -1637,6 +1643,7 @@ export default {
 
             try {
                 const result = await messageApi.getHistory(this.conversationId, this.beforeSequence, 30);
+                if (this.disposed || this.chatUnavailable) return;
                 const incoming = result?.messages || [];
 
                 if (!incoming.length) {
@@ -3181,6 +3188,7 @@ export default {
                 if (this.disposed || conversationId !== this.conversationId) return;
                 this.selectedAddMemberIds = this.isGroupConversation || this.isSelfConversation ? [] : [this.privateChatUser.userId].filter(id => typeof id === 'string' && id && id !== this.currentUserId);
                 this.addMemberKeyword = '';
+                this.addedMemberIds = [];
                 this.showAddMemberSheet = true;
             } catch (error) {
                 console.error('加载好友列表失败', error);
@@ -3189,6 +3197,7 @@ export default {
         },
 
         closeAddMemberSheet() {
+            if (this.addingMembers) return;
             this.showAddMemberSheet = false;
             this.selectedAddMemberIds = [];
             this.addMemberKeyword = '';
@@ -3209,6 +3218,12 @@ export default {
             this.selectedAddMemberIds = [...this.selectedAddMemberIds, userId];
         },
 
+        confirmDesktopInvite(ids) {
+            if (this.addingMembers) return;
+            this.selectedAddMemberIds = [...ids];
+            this.submitAddMembers();
+        },
+
         async submitAddMembers() {
             const selectedIds = [...new Set(this.selectedAddMemberIds.filter(id => typeof id === 'string' && id && id !== this.currentUserId))];
             if (selectedIds.length < this.addMemberMinimum || this.addingMembers) {
@@ -3220,6 +3235,7 @@ export default {
             try {
                 if (!this.isGroupConversation) {
                     const created = await conversationApi.createGroup({ title: `${this.privateDisplayName}的群聊`, initialMembers: selectedIds });
+                    this.addingMembers = false;
                     this.closeAddMemberSheet();
                     this.closeMoreSheet();
                     uni.$emit('conversation-refresh');
@@ -3227,10 +3243,13 @@ export default {
                     return;
                 }
                 for (const userId of selectedIds) {
+                    if (this.addedMemberIds.includes(userId)) continue;
                     await conversationApi.addMember(this.conversationId, userId);
+                    this.addedMemberIds.push(userId);
                 }
 
                 await this.loadConversationDetail();
+                this.addingMembers = false;
                 this.closeAddMemberSheet();
                 uni.$emit('conversation-refresh');
                 showToast('已添加成员', 'success');

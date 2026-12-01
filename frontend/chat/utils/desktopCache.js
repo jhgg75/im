@@ -2,12 +2,72 @@ import { getBaseUrl, getToken, getUserInfo } from './request.js';
 
 let session, stateOwner = '';
 const recalls = new Map(), revisions = new Map();
+const livePages = new Map();
+let liveReady = false, liveEpoch = 0, liveBytes = 0;
+const clone = value => JSON.parse(JSON.stringify(value));
+const liveKey = query => `${query.conversationId}:${query.beforeSequence || 'latest'}:${query.count}`;
 const host = () => typeof window !== 'undefined' ? window.imDesktop?.chatCache : null;
 const identity = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}:${getToken()}`;
 function syncOwner() {
     const owner = identity();
-    if (owner !== stateOwner) { stateOwner = owner; recalls.clear(); revisions.clear(); }
+    if (owner !== stateOwner) { stateOwner = owner; recalls.clear(); revisions.clear(); livePages.clear(); liveBytes = 0; liveReady = false; liveEpoch++; }
     return owner;
+}
+
+// Only pages validated during an uninterrupted realtime connection can bypass
+// another HTTP request. Disk pages still require server validation after restart.
+export function resetLiveHistory(connected = false) {
+    syncOwner(); livePages.clear(); liveBytes = 0; liveEpoch++; liveReady = connected;
+}
+
+function removeLivePage(key) {
+    const page = livePages.get(key);
+    if (page) liveBytes -= page.bytes;
+    livePages.delete(key);
+}
+
+export function invalidateLiveConversation(conversationId) {
+    syncOwner();
+    revisions.set(conversationId, (revisions.get(conversationId) || 0) + 1);
+    for (const [key, entry] of livePages) if (entry.query.conversationId === conversationId) removeLivePage(key);
+}
+
+export function liveHistoryLease(query) {
+    const owner = syncOwner(), key = liveKey(query), entry = livePages.get(key);
+    const lease = { owner, epoch: liveEpoch, revision: revisions.get(query.conversationId) || 0 };
+    if (!liveReady || !getToken() || !entry) return lease;
+    if (Date.now() - entry.validatedAt > 120000 || entry.page.messages.some(message => message.mediaReference && !message.recalledAt &&
+        (!message.content || !message.mediaExpiresAt || new Date(message.mediaExpiresAt).getTime() < Date.now() + 30000))) {
+        removeLivePage(key); return lease;
+    }
+    livePages.delete(key); livePages.set(key, entry);
+    const page = clone(entry.page);
+    applyCachedRecalls(page.messages);
+    return { ...lease, page };
+}
+
+export function rememberValidatedHistory(query, page, lease) {
+    if (!liveReady || lease.owner !== syncOwner() || lease.epoch !== liveEpoch || lease.revision !== (revisions.get(query.conversationId) || 0)) return;
+    const key = liveKey(query), snapshot = clone(page), bytes = JSON.stringify(snapshot).length * 2;
+    if (bytes > 2 * 1024 * 1024) { removeLivePage(key); return; }
+    removeLivePage(key);
+    livePages.set(key, { query: { ...query }, page: snapshot, bytes, validatedAt: Date.now() }); liveBytes += bytes;
+    while (livePages.size > 24 || liveBytes > 8 * 1024 * 1024) removeLivePage(livePages.keys().next().value);
+}
+
+export function rememberLiveMessage(message) {
+    syncOwner();
+    if (!message?.conversationId) return;
+    revisions.set(message.conversationId, (revisions.get(message.conversationId) || 0) + 1);
+    for (const [key, entry] of [...livePages]) {
+        if (entry.query.conversationId !== message.conversationId || entry.query.beforeSequence) continue;
+        const messages = entry.page.messages.filter(item => item.id !== message.id);
+        messages.push(clone(message)); messages.sort((left, right) => left.sequence - right.sequence);
+        const page = { ...entry.page, messages: applyCachedRecalls(messages.slice(-entry.query.count)), hasMore: entry.page.hasMore || messages.length > entry.query.count };
+        const validatedAt = entry.validatedAt;
+        rememberValidatedHistory(entry.query, page, liveHistoryLease(entry.query));
+        if (livePages.has(key)) livePages.get(key).validatedAt = validatedAt;
+    }
 }
 
 export async function desktopCacheContext() {
@@ -26,7 +86,7 @@ export async function desktopCacheContext() {
 }
 
 export async function resetDesktopCacheSession() {
-    session = null; recalls.clear(); revisions.clear();
+    session = null; recalls.clear(); revisions.clear(); resetLiveHistory();
     try { await host()?.reset(); } catch (error) { console.warn('重置缓存会话失败', error.message); }
 }
 
@@ -48,7 +108,7 @@ export function rememberMessageRecall(payload) {
     syncOwner();
     if (!payload?.conversationId || !payload.messageId) return;
     recalls.set(payload.messageId, payload.recalledAt || new Date().toISOString());
-    revisions.set(payload.conversationId, (revisions.get(payload.conversationId) || 0) + 1);
+    invalidateLiveConversation(payload.conversationId);
     desktopCacheContext().then(context => context?.api.invalidate(context.handle, payload.conversationId)).catch(error => console.warn('撤回缓存失效处理失败', error.message));
 }
 
@@ -73,6 +133,7 @@ export async function resolveCachedImage(image) {
 }
 
 export async function clearLocalChatCache() {
+    resetLiveHistory(liveReady);
     const context = await desktopCacheContext();
     if (!context) throw Error('当前客户端尚不支持本地缓存，请更新客户端');
     await context.api.clear(context.handle);

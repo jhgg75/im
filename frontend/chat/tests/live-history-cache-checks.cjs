@@ -1,0 +1,37 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const methods = ['resetLiveHistory', 'liveHistoryLease', 'rememberValidatedHistory', 'rememberLiveMessage', 'invalidateLiveConversation', 'rememberMessageRecall', 'applyCachedRecalls'];
+const source = fs.readFileSync(path.resolve(__dirname, '../utils/desktopCache.js'), 'utf8').replace(/^import .*$/mg, '').replace(/export /g, '');
+let token = 'one', user = 'one';
+const cache = new Function('getBaseUrl', 'getToken', 'getUserInfo', source + '\nreturn {' + methods.join(',') + '};')(
+    () => 'https://cache.test', () => token, () => ({ id: user })
+);
+const query = { conversationId: 'chat', beforeSequence: null, count: 2 };
+const page = { messages: [{ id: 'old', conversationId: 'chat', sequence: 1, content: 'original' }], hasMore: false };
+cache.resetLiveHistory(true);
+cache.rememberValidatedHistory(query, page, cache.liveHistoryLease(query));
+assert.equal(cache.liveHistoryLease(query).page.messages[0].content, 'original');
+cache.liveHistoryLease(query).page.messages[0].content = 'mutated';
+assert.equal(cache.liveHistoryLease(query).page.messages[0].content, 'original', 'Components cannot mutate another chat snapshot');
+const pending = cache.liveHistoryLease(query);
+cache.rememberLiveMessage({ id: 'new', conversationId: 'chat', sequence: 2, content: 'incoming' });
+cache.rememberValidatedHistory(query, page, pending);
+assert.equal(cache.liveHistoryLease(query).page.messages.at(-1).id, 'new', 'A late history response cannot replace an incoming message');
+cache.invalidateLiveConversation('chat');
+assert.equal(cache.liveHistoryLease(query).page, undefined, 'Permission changes invalidate the live page');
+cache.rememberValidatedHistory(query, page, cache.liveHistoryLease(query));
+cache.rememberMessageRecall({ conversationId: 'chat', messageId: 'old', recalledAt: new Date().toISOString() });
+assert.equal(cache.liveHistoryLease(query).page, undefined);
+assert.equal(cache.applyCachedRecalls([{ id:'old', content:'original' }])[0].content, '', 'Recall tombstones dominate late responses');
+cache.resetLiveHistory(true);
+cache.rememberValidatedHistory(query, page, cache.liveHistoryLease(query));
+cache.resetLiveHistory(false);
+assert.equal(cache.liveHistoryLease(query).page, undefined, 'Disconnect never reuses previously validated memory');
+cache.resetLiveHistory(true);
+cache.rememberValidatedHistory(query, page, cache.liveHistoryLease(query));
+token = user = 'other';
+assert.equal(cache.liveHistoryLease(query).page, undefined, 'Account changes never reuse another account history');
+cache.rememberValidatedHistory(query, page, cache.liveHistoryLease(query));
+assert.equal(cache.liveHistoryLease(query).page, undefined, 'A new account must establish its own realtime session');
+console.log('PASS: live history is instant, cloned, updated by incoming messages, and invalidated on recall/permission/disconnect/account changes; stale in-flight responses cannot overwrite newer state');

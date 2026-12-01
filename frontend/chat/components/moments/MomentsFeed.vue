@@ -776,7 +776,7 @@ export default {
         async previewImages(item, index) {
             // #ifdef H5
             if (this.desktop && window.imDesktop?.previewImages) {
-                try { await window.imDesktop.previewImages({ current: index, urls: item.images }); }
+                try { await window.imDesktop.previewImages({ current: index, urls: Array.from(item.images, url => String(url)) }); }
                 catch (error) { showToast(error.message || '图片预览失败，请重试'); }
                 return;
             }

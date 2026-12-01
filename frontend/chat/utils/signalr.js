@@ -1,5 +1,6 @@
 import { getBaseUrl, getToken } from './request.js';
 import { normalizeChatMessage, openChatEnvelope } from './chatWire.js';
+import { resetLiveHistory, rememberLiveMessage, rememberMessageRecall, invalidateLiveConversation } from './desktopCache.js';
 
 class SignalRManager {
     constructor() {
@@ -32,20 +33,24 @@ class SignalRManager {
     bindCoreEvents() {
         this.connection.on('ReceiveMessage', async (envelope) => {
             try {
-                this.emit('ReceiveMessage', normalizeChatMessage(await openChatEnvelope('realtime', envelope)));
+                const message = normalizeChatMessage(await openChatEnvelope('realtime', envelope));
+                rememberLiveMessage(message);
+                this.emit('ReceiveMessage', message);
             } catch (error) {
                 console.error('实时消息解密失败', error);
+                resetLiveHistory();
             }
         });
-        this.connection.on('AccountSuspended', (payload) => this.emit('AccountSuspended', payload));
-        this.connection.on('SessionReplaced', (payload) => this.emit('SessionReplaced', payload));
-        this.connection.on('MessageRecalled', (payload) => this.emit('MessageRecalled', payload));
+        this.connection.on('AccountSuspended', (payload) => { resetLiveHistory(); this.emit('AccountSuspended', payload); });
+        this.connection.on('SessionReplaced', (payload) => { resetLiveHistory(); this.emit('SessionReplaced', payload); });
+        this.connection.on('MessageRecalled', (payload) => { rememberMessageRecall(payload); this.emit('MessageRecalled', payload); });
         this.connection.on('ConversationRead', (payload) => {
             this.emit('ConversationRead', payload);
             uni.$emit('conversation-refresh', payload);
         });
         this.connection.on('FriendRequestChanged', (payload) => this.emit('FriendRequestChanged', payload));
         this.connection.on('ConversationChanged', (payload) => {
+            invalidateLiveConversation(payload.conversationId);
             this.emit('ConversationChanged', payload);
             uni.$emit('conversation-refresh', payload);
         });
@@ -57,13 +62,19 @@ class SignalRManager {
 
         this.connection.onreconnected(async () => {
             this.started = true;
+            resetLiveHistory(true);
 
             this.emit('Reconnected');
         });
 
         this.connection.onclose(() => {
             this.started = false;
+            resetLiveHistory();
             this.emit('Closed');
+        });
+        this.connection.onreconnecting(() => {
+            resetLiveHistory();
+            this.emit('Reconnecting');
         });
     }
 
@@ -75,7 +86,7 @@ class SignalRManager {
         if (!this.startPromise) {
             this.startPromise = this.ensureConnection()
                 .then((connection) => connection.start())
-                .then(() => { this.started = true; })
+                .then(() => { this.started = true; resetLiveHistory(true); })
                 .finally(() => { this.startPromise = null; });
         }
 
@@ -83,6 +94,7 @@ class SignalRManager {
     }
 
     async stop() {
+        resetLiveHistory();
         await this.startPromise?.catch(() => {});
         if (this.connection) {
             await this.connection.stop();

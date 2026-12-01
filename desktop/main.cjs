@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -21,6 +21,8 @@ let tray;
 let trayMenu;
 let quitting = false;
 let attentionTimer;
+let attentionSummaryTimer;
+let attentionPendingUntil = 0;
 let trayHovered = false;
 let blankTrayIcon;
 let unreadCount = 0;
@@ -71,7 +73,7 @@ function createChatWindow() {
         width: 1180, height: 800, minWidth: 960, minHeight: 640, show: false,
         title: '', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
         ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
-            color: nativeTheme.shouldUseDarkColors ? '#2b2b2c' : '#ededed', symbolColor: nativeTheme.shouldUseDarkColors ? '#ddd' : '#333', height: 30
+            color: nativeTheme.shouldUseDarkColors ? '#252526' : '#e0e0e0', symbolColor: nativeTheme.shouldUseDarkColors ? '#ddd' : '#333', height: 30
         } } : {}),
         webPreferences: { preload: path.join(__dirname, 'chat-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false }
     });
@@ -198,10 +200,22 @@ function setUnreadSummary(count, sender, preview, items) {
     unreadItems = normalizeItems(items, activeOrigin);
     updateTrayTooltip();
     refreshTrayNotice();
-    if (!count && !pendingFriendCount) stopAttention();
+    stopAttentionIfRead();
+}
+
+function stopAttentionIfRead() {
+    clearTimeout(attentionSummaryTimer);
+    if (unreadCount || pendingFriendCount) { attentionPendingUntil = 0; return; }
+    // A realtime alert can arrive before its conversation appears in the next
+    // unread summary. An older zero-count refresh must not cancel that alert.
+    const remaining = attentionPendingUntil - Date.now();
+    if (attentionTimer && remaining > 0) { attentionSummaryTimer = setTimeout(stopAttentionIfRead, remaining); return; }
+    stopAttention();
 }
 
 function stopAttention() {
+    clearTimeout(attentionSummaryTimer);
+    attentionPendingUntil = 0;
     clearInterval(attentionTimer);
     attentionTimer = null;
     if (window && !window.isDestroyed()) window.flashFrame(false);
@@ -210,6 +224,7 @@ function stopAttention() {
 
 function requestAttention(sender, preview) {
     if (!window || window.isDestroyed() || (window.isVisible() && window.isFocused())) return;
+    attentionPendingUntil = Date.now() + 10000;
     if (sender || preview) setUnreadMessage(sender, preview);
     updateTrayTooltip();
     window.flashFrame(true);
@@ -217,7 +232,11 @@ function requestAttention(sender, preview) {
     let visible = true;
     attentionTimer = setInterval(() => {
         if (!tray || tray.isDestroyed()) { stopAttention(); return; }
-        if (trayHovered) { visible = true; return; }
+        if (trayHovered) {
+            const point = screen.getCursorScreenPoint(), bounds = tray.getBounds();
+            trayHovered = point.x >= bounds.x && point.x < bounds.x + bounds.width && point.y >= bounds.y && point.y < bounds.y + bounds.height;
+            if (trayHovered) { visible = true; return; }
+        }
         visible = !visible;
         tray.setImage(visible ? iconPath : blankTrayIcon);
     }, 600);
@@ -324,7 +343,7 @@ else {
             if (!trustedChatSender(event) || !Number.isSafeInteger(count) || count < 0) return;
             pendingFriendCount = Math.min(count, 999999);
             updateTrayTooltip(); refreshTrayNotice();
-            if (!unreadCount && !pendingFriendCount) stopAttention();
+            stopAttentionIfRead();
         });
         ipcMain.on('chat:tray-ready', (event, ticket) => {
             if (!trustedChatSender(event) || ticket !== pendingTrayAction) return;
@@ -334,7 +353,7 @@ else {
             if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {
                 nativeTheme.themeSource = mode;
                 window.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#ededed');
-                if (process.platform === 'win32') window.setTitleBarOverlay({ color: mode === 'dark' ? '#2b2b2c' : '#ededed', symbolColor: mode === 'dark' ? '#ddd' : '#333', height: 30 });
+                if (process.platform === 'win32') window.setTitleBarOverlay({ color: mode === 'dark' ? '#252526' : '#e0e0e0', symbolColor: mode === 'dark' ? '#ddd' : '#333', height: 30 });
                 connectionWindow?.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#f5f5f5');
             }
         });

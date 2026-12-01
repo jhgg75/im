@@ -124,6 +124,7 @@
                 :key="activeConversation.id"
                 :conversation-id="activeConversation.id"
                 :route-title="activeConversation.title || ''"
+                :initial-conversation="activeConversation"
                 :active="pageVisible"
                 embedded
                 @close="activeConversation = null"

@@ -24,7 +24,7 @@
                     <text class="feedback-count">{{ feedback.length }}/1000</text>
                     <text v-if="feedbackError" class="feedback-error" role="alert">{{ feedbackError }}</text>
                     <text v-else-if="feedbackSubmitted" class="feedback-success" role="status">反馈已提交，感谢你的建议。</text>
-                    <button class="feedback-submit" role="button" tabindex="0" :disabled="!feedback.trim() || submittingFeedback" @tap="submitFeedback"><UiIcon name="group-chat" /><text>{{ submittingFeedback ? '提交中...' : '提交反馈' }}</text></button>
+                    <button class="feedback-submit" role="button" tabindex="0" :disabled="!feedback.trim() || submittingFeedback" @tap="submitFeedback"><text>{{ submittingFeedback ? '提交中...' : '提交反馈' }}</text></button>
                 </view>
             </view>
         </view>
@@ -56,7 +56,7 @@ export default {
                 style: { left: '22px', bottom: '62px', width: '148px' },
                 actions: [
                     { id: 'settings', label: '设置', icon: 'settings' },
-                    { id: 'feedback', label: '意见反馈', icon: 'group-chat' }
+                    { id: 'feedback', label: '意见反馈' }
                 ]
             };
         }

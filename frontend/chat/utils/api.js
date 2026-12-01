@@ -1,7 +1,7 @@
 import { getBaseUrl, getToken, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
-import { readCachedPage, writeCachedPage, applyCachedRecalls } from './desktopCache.js';
+import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory } from './desktopCache.js';
 
 export const authApi = {
     login(payload) {
@@ -162,6 +162,8 @@ export const messageApi = {
     async getHistory(conversationId, beforeSequence = null, count = 30) {
         const token = getToken();
         const query = { conversationId, beforeSequence, count };
+        const lease = liveHistoryLease(query);
+        if (lease.page) return lease.page;
         const cached = await readCachedPage(query);
         let page = await postEncrypted('/api/messages/history', 'history', { ...query, cacheVersion: cached?.page?.cacheVersion });
         if (page.notModified && cached?.page) {
@@ -176,7 +178,8 @@ export const messageApi = {
         if (token !== getToken()) throw Error('账号已切换，请重新加载聊天');
         if (!page.notModified) page.messages.forEach(normalizeChatMessage);
         applyCachedRecalls(page.messages);
-        await writeCachedPage(query, page, cached);
+        rememberValidatedHistory(query, page, lease);
+        void writeCachedPage(query, page, cached);
         return page;
     },
 
