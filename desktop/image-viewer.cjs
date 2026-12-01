@@ -5,16 +5,17 @@ const { pathToFileURL } = require('node:url');
 
 function normalizeImageSelection(value, origin) {
     if (!Array.isArray(value?.urls) || value.urls.length > 100) throw Error('图片列表无效');
-    const urls = [...new Set(value.urls)];
-    if (!urls.length) throw Error('没有可预览的图片');
-    for (const item of urls) {
+    const urls = [];
+    for (const item of value.urls) {
         if (typeof item !== 'string' || item.length > 16000) throw Error('图片地址无效');
-        const url = new URL(item);
+        const url = new URL(item, origin);
         if (url.origin !== origin || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash ||
             !/^\/api\/(messages|moments)\/media\/[^/]+$/.test(url.pathname)) throw Error('图片地址无效');
+        if (!urls.includes(url.href)) urls.push(url.href);
     }
+    if (!urls.length) throw Error('没有可预览的图片');
     const current = typeof value.current === 'number' ? value.urls[value.current] : value.current;
-    return { urls, index: Math.max(0, urls.indexOf(current)) };
+    return { urls, index: Math.max(0, urls.indexOf(current ? new URL(current, origin).href : '')) };
 }
 
 function createImageViewer({ getOrigin }) {

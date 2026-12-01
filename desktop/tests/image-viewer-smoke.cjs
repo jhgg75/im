@@ -6,6 +6,9 @@ module.exports = async function verifyImageViewer({ application, page, profile }
     const originalUrl = page.url();
     const opened = application.waitForEvent('window');
     await page.locator('.message-image').last().click();
+    await page.waitForTimeout(600);
+    const error = await page.locator('.uni-toast__content').allTextContents();
+    if (error.length) console.log('Image preview toast:', error.join(' '));
     const viewer = await opened;
     const picture = viewer.locator('#picture');
     await viewer.waitForFunction(() => {
