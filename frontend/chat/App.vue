@@ -112,22 +112,12 @@ export default {
 @use './styles/appearance';
 @use './styles/mobile-pages';
 
-/* #ifdef H5 */
-/* Noto Color Emoji 9th subset from @fontsource/noto-color-emoji 5.3.2 (SIL OFL 1.1). */
-@font-face {
-    font-family: 'IM Color Emoji';
-    src: url('./styles/fonts/noto-color-emoji-9.woff2') format('woff2');
-    font-display: swap;
-    unicode-range: U+1F979-1F97A, U+1FA75-1FA77, U+1FAE0-1FAE6, U+1FAE8-1FAEA, U+1FAEF-1FAFA;
-}
-/* #endif */
-
 page,
 .im-theme-light,
 .im-theme-dark {
     background: var(--wx-bg);
     color: var(--wx-text);
-    font-family: 'IM Color Emoji', 'PingFang SC', 'SF Pro Text', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    font-family: 'PingFang SC', 'SF Pro Text', 'Hiragino Sans GB', 'Microsoft YaHei', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
 }
 
 .emoji-item { font-family: inherit; }

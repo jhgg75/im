@@ -102,7 +102,7 @@ const path = require('node:path');
             await page.locator('.emoji-btn').click();
             const openedPosition = await scroll.evaluate(element => element.scrollTop);
             const choice = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item').first();
-            const emoji = (await choice.textContent()).trim();
+            const emoji = await choice.locator('.emoji-text').getAttribute('data-emoji-text');
             await choice.click();
             await page.locator('.emoji-panel').waitFor({ state: 'detached' });
             assert.equal(await input.inputValue(), '先写一点' + emoji);
@@ -306,46 +306,103 @@ const path = require('node:path');
         await page.locator('.uni-tabbar__item').nth(0).click();
         await page.locator('.conversation-row').filter({ hasText: '切换页面期间收到的消息' }).waitFor();
         assert.equal(conversationLoads, loadsAfterMessage, 'Hidden-page realtime changes remain available without a tab-return reload');
+        await page.locator('.uni-tabbar__item').nth(2).click();
+        const refreshMoments = page.getByRole('button', { name: '刷新朋友圈', exact: true });
+        await refreshMoments.waitFor();
+        await page.waitForFunction(() => !document.querySelector('[aria-label="刷新朋友圈"]').hasAttribute('disabled'));
+        let finishRefresh;
+        const pendingRefresh = new Promise(resolve => { finishRefresh = resolve; });
+        let refreshCalls = 0;
+        const slowRefresh = async route => {
+            refreshCalls++;
+            const response = await route.fetch();
+            await pendingRefresh;
+            await route.fulfill({ response });
+        };
+        await page.route('**/api/moments?*', slowRefresh);
+        await refreshMoments.click();
+        const rotating = page.locator('.refresh-icon.rotating');
+        await rotating.waitFor();
+        assert.equal(await refreshMoments.getAttribute('aria-busy'), 'true');
+        const firstTransform = await rotating.evaluate(element => getComputedStyle(element).transform);
+        await page.waitForTimeout(120);
+        assert.notEqual(await rotating.evaluate(element => getComputedStyle(element).transform), firstTransform, 'Refresh icon actually rotates during the pending request');
+        assert.equal(await refreshMoments.isDisabled(), true);
+        finishRefresh();
+        await rotating.waitFor({ state: 'detached' });
+        assert.equal(refreshCalls, 1);
+        assert.equal(await refreshMoments.isDisabled(), false);
+        await page.unroute('**/api/moments?*', slowRefresh);
+        const failedRefresh = route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, message: '刷新失败验收' }) });
+        await page.route('**/api/moments?*', failedRefresh);
+        await refreshMoments.click();
+        await page.waitForFunction(() => document.querySelector('[aria-label="刷新朋友圈"]').getAttribute('aria-busy') === 'false');
+        assert.equal(await page.locator('.refresh-icon.rotating').count(), 0);
+        assert.equal(await refreshMoments.isDisabled(), false);
+        await page.unroute('**/api/moments?*', failedRefresh);
+        await page.locator('.uni-tabbar__item').nth(0).click();
+        console.log('PASS: moments refresh rotates while pending and stops on success or failure');
         await page.locator('.conversation-row').filter({ hasText: titles[1] }).click();
         await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
         await page.waitForTimeout(300);
         console.log('PASS: clipboard draft/remove/explicit Enter send, top-right image close/Escape, tab cache reuse and realtime refresh while hidden');
         const holdingBackTears = '\u{1F979}';
-        const cdp = await page.context().newCDPSession(page);
-        await cdp.send('DOM.enable');
-        await cdp.send('CSS.enable');
-        async function checkColorEmoji(selector) {
-            await page.locator(selector).waitFor();
-            await page.waitForFunction(emoji => document.fonts.check('16px "IM Color Emoji"', emoji), holdingBackTears);
-            const { root } = await cdp.send('DOM.getDocument');
-            const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-            const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
-            assert(fonts.some(font => font.isCustomFont && /Noto Color Emoji/i.test(font.familyName) && font.glyphCount > 0),
-                `The expected glyph uses the shipped color font: ${JSON.stringify(fonts)}`);
+        async function assertPainted(samples) {
+            const counts = await application.evaluate(({ nativeImage }, items) => items.map(item => {
+                const picture = nativeImage.createFromBuffer(Buffer.from(item.png, 'base64'));
+                const pixels = picture.toBitmap();
+                let changed = 0;
+                for (let offset = 0; offset < pixels.length; offset += 4) {
+                    const difference = Math.max(Math.abs(pixels[offset] - pixels[0]), Math.abs(pixels[offset + 1] - pixels[1]), Math.abs(pixels[offset + 2] - pixels[2]));
+                    if (difference > 35) changed++;
+                }
+                return { emoji: item.emoji, changed };
+            }), samples);
+            for (const item of counts) assert(item.changed > 20, 'Emoji must paint actual pixels: ' + JSON.stringify(item));
+        }
+        async function emojiScreenshot(element) {
+            const assets = await element.locator('.emoji-asset').all();
+            for (const asset of assets) {
+                const image = asset.locator('img');
+                await image.waitFor({ state: 'attached' });
+                await image.evaluate(image => image.decode());
+            }
+            // Crop image glyphs themselves so a colored message bubble cannot satisfy the pixel check.
+            const target = assets.length === 1 ? assets[0] : element;
+            return (await target.screenshot()).toString('base64');
         }
         await page.locator('.emoji-btn').click();
-        const emojiButton = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item').filter({ hasText: holdingBackTears });
-        await emojiButton.waitFor();
-        await emojiButton.evaluate(button => { button.dataset.emojiVerification = 'picker'; });
-        await checkColorEmoji('[data-emoji-verification="picker"] uni-text > span');
+        const allEmoji = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item');
+        assert.equal(await allEmoji.count(), 96);
+        const samples = [];
+        for (const choice of await allEmoji.all()) {
+            const emoji = await choice.locator('.emoji-text').getAttribute('data-emoji-text');
+            samples.push({ emoji, png: await emojiScreenshot(choice) });
+        }
+        await assertPainted(samples);
+        const emojiButton = allEmoji.filter({ has: page.locator('[data-emoji-text="' + holdingBackTears + '"]') });
+        await emojiButton.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/emoji-picker-all-visible.png') });
         await emojiButton.click();
         assert.equal(await page.locator('.composer-input').inputValue(), holdingBackTears);
         await page.locator('.composer-input').press('Enter');
-        await page.locator('.bubble.mine').filter({ hasText: holdingBackTears }).waitFor();
+        const rawSelector = '.emoji-text[data-emoji-text="' + holdingBackTears + '"]';
+        const sentEmoji = page.locator('.bubble.mine').filter({ has: page.locator(rawSelector) });
+        await sentEmoji.waitFor();
         await send(sender, groups[1].id, holdingBackTears);
-        const receivedEmoji = page.locator('.bubble:not(.mine)').filter({ hasText: holdingBackTears });
+        const receivedEmoji = page.locator('.bubble:not(.mine)').filter({ has: page.locator(rawSelector) });
         await receivedEmoji.waitFor();
-        assert.equal(await receivedEmoji.innerText(), holdingBackTears);
-        const emojiBubbleSelector = '#' + await receivedEmoji.locator('..').locator('..').getAttribute('id') + ' .bubble uni-text > span';
-        await checkColorEmoji(emojiBubbleSelector);
+        for (const bubble of [sentEmoji, receivedEmoji]) {
+            await bubble.locator('.emoji-asset').waitFor();
+            await assertPainted([{ emoji: holdingBackTears, png: await emojiScreenshot(bubble) }]);
+        }
         await page.screenshot({ path: path.resolve(__dirname, '../../output/desktop/holding-back-tears-emoji.png') });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.locator('.conversation-row').filter({ hasText: titles[1] }).click();
         await page.locator('.message-stack-wrap:not(.initial-positioning)').waitFor();
-        assert.equal(await receivedEmoji.innerText(), holdingBackTears);
-        await checkColorEmoji(emojiBubbleSelector);
-        await cdp.detach();
-        console.log('PASS: U+1F979 selection, outgoing and incoming text, history, and actual color font rendering');
+        await receivedEmoji.waitFor();
+        await assertPainted([{ emoji: holdingBackTears, png: await emojiScreenshot(receivedEmoji) }]);
+        console.log('PASS: all 96 emoji paint pixels, U+1F979 selection/send/receive/history and native text input');
         await send(sender, groups[1].id, '😄👍');
         const shortReply = page.locator('.bubble:not(.mine)').filter({ hasText: /^😄👍$/ }); await shortReply.waitFor();
         assert.equal(await shortReply.textContent(), '😄👍');

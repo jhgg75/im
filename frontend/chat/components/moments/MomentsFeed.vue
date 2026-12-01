@@ -6,8 +6,8 @@
                 <view class="nav-start"><button v-if="showBack" class="icon-btn back-btn" aria-label="返回" @tap="goBack"><text class="back-icon" aria-hidden="true"></text></button></view>
                 <text class="headline page-title">{{ feedTitle }}</text>
                 <view class="nav-actions">
-                    <button v-if="desktop" class="icon-btn" aria-label="刷新朋友圈" :disabled="loading || refreshing" @tap="refreshTimeline(false)">
-                        <view class="refresh-icon" aria-hidden="true"></view>
+                    <button v-if="desktop" class="icon-btn" role="button" aria-label="刷新朋友圈" :aria-busy="loading || refreshing" :aria-disabled="loading || refreshing" :disabled="loading || refreshing" @tap="refreshTimeline(false)">
+                        <view class="refresh-icon" :class="{ rotating: loading || refreshing }" aria-hidden="true"></view>
                     </button>
                     <button v-if="!userId && !momentId" class="icon-btn" aria-label="朋友圈互动" :aria-expanded="showNotifications" @tap.stop="openNotifications">
                         <text class="notice-icon" aria-hidden="true"></text>
@@ -1183,6 +1183,9 @@ export default {
 .comment-outline { mask: url('/static/tabbar/chat.svg') center / contain no-repeat; -webkit-mask: url('/static/tabbar/chat.svg') center / contain no-repeat; }
 
 .refresh-icon { width: 18px; height: 18px; background: currentColor; mask: url('/static/icons/refresh.svg') center / contain no-repeat; -webkit-mask: url('/static/icons/refresh.svg') center / contain no-repeat; }
+.refresh-icon.rotating { animation: moment-refresh-rotate 0.8s linear infinite; }
+@keyframes moment-refresh-rotate { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .refresh-icon.rotating { animation: none; } }
 
 .popover-btn.liked {
     color: var(--wx-danger);

@@ -160,7 +160,7 @@
                                             class="mention-text"
                                             @tap.stop="openMentionMessages(part, item)"
                                         >{{ part.text }}</text>
-                                        <text v-else>{{ part.text }}</text>
+                                        <EmojiText v-else :text="part.text" />
                                     </block>
                                 </view>
                                 <button
@@ -436,17 +436,18 @@
                 </view>
                 <template v-else>
                 <text v-if="recentEmojis.length" class="emoji-section-label">最近使用</text>
-                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)">{{ emoji }}</button></view>
+                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
                 <text class="emoji-section-label">所有表情</text>
                 <view class="emoji-grid">
-                    <view
+                    <button
                         v-for="emoji in emojiList"
                         :key="emoji"
                         class="emoji-item"
+                        :aria-label="`插入表情 ${emoji}`"
                         @tap="insertEmoji(emoji)"
                     >
-                        <text>{{ emoji }}</text>
-                    </view>
+                        <EmojiText :text="emoji" />
+                    </button>
                 </view>
                 </template>
                 </scroll-view>
@@ -612,6 +613,7 @@
 <script>
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import EmojiText from '@/components/EmojiText.vue';
 // #ifdef H5
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 // #endif
@@ -631,6 +633,7 @@ export default {
     components: {
         ContextMenu,
         UiIcon,
+        EmojiText,
         // #ifdef H5
         UserProfilePopover, DesktopResizeHandle
         // #endif
