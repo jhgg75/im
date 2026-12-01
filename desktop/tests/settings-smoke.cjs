@@ -31,9 +31,11 @@ module.exports = async function verifySettings({ page, application, api, reader,
     const saved = await api(reader, '/api/users/me');
     assert.equal(saved.nickname, '账号设置验收');
     assert.equal(saved.email, reader.username + '@example.com');
-    const avatar = await page.evaluate(() => {
-        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
-        const context = canvas.getContext('2d'); context.fillStyle = '#23704c'; context.fillRect(0, 0, 64, 64);
+    const avatar = await page.evaluate(async () => {
+        const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 64;
+        const context = canvas.getContext('2d'); context.fillStyle = '#f3f3f3'; context.fillRect(0, 0, 128, 64);
+        const face = new Image(); face.src = '/static/emoji/wechat/000.png'; await face.decode();
+        context.drawImage(face, 32, 0, 64, 64);
         return canvas.toDataURL('image/png').split(',')[1];
     });
     await page.getByRole('button', { name: '编辑资料', exact: true }).click();
@@ -44,7 +46,16 @@ module.exports = async function verifySettings({ page, application, api, reader,
     await page.locator('.settings-avatar img').waitFor({ state: 'attached' });
     assert((await api(reader, '/api/users/me')).avatar);
     await page.locator('.settings-edit-avatar img').evaluate(image => image.decode());
-    await page.screenshot({path:path.resolve('output/desktop/settings-edit-avatar.png')});
+    for (const selector of ['.settings-avatar', '.settings-edit-avatar', '.rail-avatar']) {
+        const shape = await page.locator(selector).evaluate(element => {
+            const painted = [...element.querySelectorAll('div')].find(node => getComputedStyle(node).backgroundImage !== 'none');
+            const outer = element.getBoundingClientRect(), inner = painted?.getBoundingClientRect();
+            return { width: outer.width, height: outer.height, paintedWidth: inner?.width, paintedHeight: inner?.height, size: painted && getComputedStyle(painted).backgroundSize };
+        });
+        assert(Math.abs(shape.width - shape.height) < 1 && Math.abs(shape.width - shape.paintedWidth) < 1 && Math.abs(shape.height - shape.paintedHeight) < 1, `Avatar paint fills the entire square: ${selector} ${JSON.stringify(shape)}`);
+        assert.equal(shape.size, 'cover');
+    }
+    await page.locator('.rail-settings-dialog').screenshot({path:path.resolve('output/desktop/settings-edit-avatar.png')});
     await page.getByRole('button', { name: '取消编辑', exact: true }).click();
     await page.getByRole('tab', { name: '通用', exact: true }).click();
     const appearance = page.getByLabel('外观', { exact: true });
@@ -77,7 +88,7 @@ module.exports = async function verifySettings({ page, application, api, reader,
     const input = page.locator('.composer-input');
     await input.fill('快捷键验收');
     await input.press('Enter');
-    assert.equal(await input.inputValue(), '快捷键验收\n');
+    assert.equal(await input.evaluate(element => element.value), '快捷键验收\n');
     await input.press('Control+Enter');
     await page.locator('.bubble.mine').filter({ hasText: '快捷键验收' }).waitFor();
     await open();

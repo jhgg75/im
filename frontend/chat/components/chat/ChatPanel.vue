@@ -52,7 +52,6 @@
         <view
             class="message-scroll native-scroll"
             :class="{ restoring: historyRestoring || historyPreserveActive }"
-            @scroll="handleNativeScroll"
             @touchstart.passive="handleHistoryTouchStart"
             @touchmove.passive="handleHistoryTouchMove"
             @touchend.passive="handleHistoryTouchEnd"
@@ -467,7 +466,9 @@
                 </view>
                 <!-- #endif -->
                 <!-- #ifdef H5 -->
+                <ChatComposerInput v-if="isDesktopLayout" ref="draftInput" :value="draft" class="composer-input" :maxlength="1000" aria-label="发送消息" @input="handleDraftInput" @focus="handleInputFocus" @blur="handleInputBlur" @keydown.enter="handleComposerEnter" />
                 <component
+                    v-else
                     :is="'textarea'"
                     ref="draftInput"
                     :value="draft"
@@ -614,6 +615,9 @@
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
+// #ifdef H5
+import ChatComposerInput from './ChatComposerInput.vue';
+// #endif
 import { emojiList, canonicalEmoji } from '@/utils/emoji.js';
 import { desktopSendShortcut } from '@/utils/desktopPreferences.js';
 // #ifdef H5
@@ -636,6 +640,9 @@ export default {
         ContextMenu,
         UiIcon,
         EmojiText,
+        // #ifdef H5
+        ChatComposerInput,
+        // #endif
         // #ifdef H5
         UserProfilePopover, DesktopResizeHandle
         // #endif
@@ -921,6 +928,7 @@ export default {
         },
 
         historyTipText() {
+            if (this.isDesktopLayout) return '向上滚动查看更多消息';
             if (this.historyPullDistance >= 56) {
                 return '释放加载历史消息';
             }
@@ -1014,6 +1022,7 @@ export default {
         this.bindPopoverDismiss();
         this.bindKeyboardEvents();
         this.bindFileDrop();
+        this.bindHistoryScroll();
 
         this.initPage();
     },
@@ -1022,6 +1031,7 @@ export default {
         this.pendingImages.forEach(image => URL.revokeObjectURL(image.url));
         // #endif
         this.unbindFileDrop?.();
+        this.unbindHistoryScroll?.();
         this.filePicker?.remove();
         this.filePicker = null;
         this.disposed = true;
@@ -1074,6 +1084,23 @@ export default {
         }
     },
     methods: {
+        bindHistoryScroll() {
+            // #ifdef H5
+            // Uni-app's view event normalizes target; read native scroll metrics from the DOM.
+            const container = this.getH5ScrollContainer();
+            if (!container) return;
+            const scroll = event => this.handleNativeScroll(event);
+            const wheel = event => {
+                if (this.isDesktopLayout && this.active && event.deltaY < 0 && container.scrollTop <= 80 && !this.initialScrollPending && !this.shouldHoldHistoryPosition()) this.loadMore();
+            };
+            container.addEventListener('scroll', scroll, { passive: true });
+            container.addEventListener('wheel', wheel, { passive: true });
+            this.unbindHistoryScroll = () => {
+                container.removeEventListener('scroll', scroll);
+                container.removeEventListener('wheel', wheel);
+            };
+            // #endif
+        },
         bindFileDrop() {
             // #ifdef H5
             const root = this.$el;
@@ -1675,7 +1702,7 @@ export default {
 
         async loadMore() {
             const now = Date.now();
-            if (!this.hasMore || this.historyLoading || this.loadingMoreLocked || now - this.lastHistoryLoadAt < 360) {
+            if (this.disposed || !this.active || !this.hasMore || this.historyLoading || this.loadingMoreLocked || (!this.isDesktopLayout && now - this.lastHistoryLoadAt < 360)) {
                 this.historyRefresherTriggered = false;
                 return;
             }
@@ -2073,7 +2100,7 @@ export default {
 
             this.updateScrollMetrics(target.scrollHeight || 0, target.scrollTop || 0);
 
-            if (target.scrollTop <= 12 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
+            if (this.active && !this.initialScrollPending && target.scrollTop <= 80 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
                 this.loadMore();
             }
         },
@@ -3575,7 +3602,9 @@ export default {
         },
 
         insertEmoji(emoji) {
-            this.draft += emoji;
+            const editor = this.isDesktopLayout && this.$refs.draftInput;
+            if (editor?.insertText) editor.insertText(emoji);
+            else this.draft += emoji;
             this.recentEmojis = [emoji, ...this.recentEmojis.filter(value => value !== emoji)].slice(0, 10);
             uni.setStorageSync('recentEmojis:' + this.currentUserId, JSON.stringify(this.recentEmojis));
             // #ifdef H5
@@ -3588,8 +3617,10 @@ export default {
                 this.$nextTick(() => {
                     const textarea = this.$refs.draftInput;
                     textarea?.focus({ preventScroll: true });
-                    const cursor = this.draft.length;
-                    textarea?.setSelectionRange(cursor, cursor);
+                    if (!editor?.insertText) {
+                        const cursor = this.draft.length;
+                        textarea?.setSelectionRange(cursor, cursor);
+                    }
                 });
             }
             // #endif

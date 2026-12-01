@@ -105,7 +105,7 @@
                                 <view class="row-bottom">
                                     <view class="preview-line">
                                         <text v-if="item.hasUnreadMention" class="mention-alert">[有人@我]</text>
-                                        <EmojiText class="preview" :text="formatPreview(item)" />
+                                        <EmojiText class="preview" :text="formatPreview(item)" single-line />
                                     </view>
                                     <view v-if="item.isMuted" class="mute-indicator" role="img" aria-label="消息免打扰"></view>
                                     <text v-else-if="item.isPinned" class="status-tip">置顶</text>
@@ -1104,6 +1104,8 @@ export default {
 }
 
 .preview {
+    flex: 1;
+    min-width: 0;
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;

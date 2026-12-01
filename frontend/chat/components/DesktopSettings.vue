@@ -175,8 +175,9 @@ export default {
 .settings-section-title { display: block; padding-bottom: 12px; border-bottom: 1px solid var(--wx-line-soft); }
 .settings-section-gap { margin-top: 40px; }
 .settings-account-row { display: flex; align-items: center; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--wx-line-soft); }
-.settings-avatar-button { flex: 0 0 36px; width: 36px; height: 36px; overflow: hidden; padding: 0; border-radius: 6px; }
-.settings-avatar, .settings-avatar-placeholder { width: 100%; height: 100%; display: grid; place-items: center; background: var(--wx-accent-muted); color: var(--wx-brand-deep); }
+.settings-avatar-button { display: block; flex: 0 0 36px; width: 36px; height: 36px; overflow: hidden; padding: 0; border-radius: 6px; line-height: 0; }
+.settings-avatar { display: block; width: 100%; height: 100%; }
+.settings-avatar-placeholder { width: 100%; height: 100%; display: grid; place-items: center; background: var(--wx-accent-muted); color: var(--wx-brand-deep); }
 .settings-account-name { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 3px; }
 .settings-description { display: block; margin-top: 3px; color: var(--wx-text-3); font-size: 12px; line-height: 1.5; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 60px; padding: 12px 0; border-bottom: 1px solid var(--wx-line-soft); box-sizing: border-box; }
