@@ -19,6 +19,7 @@ module.exports = async function verifyImageViewer({ application, page, profile }
     assert.equal(await page.locator('#u-a-p').count(), 0, 'The chat page does not receive an overlay');
     assert.equal(await viewer.evaluate(() => typeof window.require), 'undefined');
     assert.equal(await viewer.evaluate(() => typeof window.imDesktop), 'undefined');
+    assert.equal(await viewer.getByRole('button', { name: '关闭图片', exact: true }).count(), 0, 'Only the system title bar provides a close button');
     const shape = await picture.evaluate(image => ({ naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight, width: image.getBoundingClientRect().width, height: image.getBoundingClientRect().height }));
     assert(shape.width <= shape.naturalWidth && shape.height <= shape.naturalHeight, 'Small images are not upscaled');
     assert(Math.abs(shape.width / shape.height - shape.naturalWidth / shape.naturalHeight) < .01);
@@ -36,12 +37,14 @@ module.exports = async function verifyImageViewer({ application, page, profile }
     await viewer.getByText('图片已保存', { exact: true }).waitFor();
     assert.deepEqual(await fs.readFile(target), expected, 'Saving preserves the original bytes');
     const closed = viewer.waitForEvent('close');
-    await viewer.getByRole('button', { name: '关闭图片', exact: true }).click();
+    const nativeWindow = await application.browserWindow(viewer);
+    assert.equal(await nativeWindow.evaluate(window => window.isClosable()), true);
+    await nativeWindow.evaluate(window => window.close());
     await closed;
     const reopened = application.waitForEvent('window');
     await page.locator('.message-image').last().click();
     const next = await reopened;
-    await next.locator('#close').waitFor();
+    await next.locator('.toolbar').waitFor();
     const escaped = next.waitForEvent('close');
     await next.keyboard.press('Escape').catch(error => { if (!next.isClosed()) throw error; });
     await escaped;

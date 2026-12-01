@@ -70,6 +70,8 @@ public class MomentAppService : ApplicationService, IMomentService
 
         var viewers = await _momentRepository.GetFeedViewerIdsAsync(currentUserId, cancellationToken);
         await _realtimeNotifier.SendToUsersAsync(viewers.Select(id => id.ToString()), "MomentFeedChanged", new { }, cancellationToken);
+        // Publishing also updates the author's other online device's feed badge.
+        await _realtimeNotifier.SendToUserAsync(currentUserId.ToString(), "MomentFeedChanged", new { }, cancellationToken);
 
         return MapMoment(detail, currentUserId);
     }
@@ -168,6 +170,13 @@ public class MomentAppService : ApplicationService, IMomentService
     {
         var latest = await _momentRepository.GetLatestFriendMomentAsync(currentUserId, cancellationToken);
         var seenThrough = await _userRepository.GetMomentsSeenThroughAsync(currentUserId, cancellationToken);
+        var latestOwnPublishedAt = await _momentRepository.GetLatestOwnMomentPublishedAtAsync(currentUserId, cancellationToken);
+        // A user's own newer post supersedes older feed dots, including posts made
+        // before this rule was introduced. Likes/comments remain independent.
+        if (latestOwnPublishedAt.HasValue && (!seenThrough.HasValue || latestOwnPublishedAt.Value > seenThrough.Value))
+        {
+            seenThrough = latestOwnPublishedAt;
+        }
         return new MomentStatsResponse
         {
             UnreadNotificationCount = await _momentRepository.GetUnreadNotificationCountAsync(currentUserId, cancellationToken),

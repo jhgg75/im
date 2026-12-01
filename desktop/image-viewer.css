@@ -10,7 +10,6 @@ button:disabled { opacity: .4; cursor: default; }
 .separator { width: 1px; height: 18px; margin: 0 5px; background: var(--hover); }
 .position, .scale { min-width: 40px; text-align: center; font-size: 12px; }
 #notice { margin-left: auto; font-size: 12px; }
-#close { margin-left: auto; font-size: 20px; line-height: 1; }
 .canvas { flex: 1; min-height: 0; overflow: auto; }
 .surface { display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; padding: 16px; }
 #picture { display: block; flex: none; max-width: none; max-height: none; object-fit: contain; image-rendering: auto; }

@@ -825,6 +825,13 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<DateTime?> GetLatestOwnMomentPublishedAtAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Moments.Where(moment => moment.UserId == userId && !moment.IsDeleted)
+            .Select(moment => (DateTime?)moment.CreatedAt).MaxAsync(cancellationToken);
+    }
+
     public async Task<Moment?> GetVisibleFriendMomentAsync(Guid viewerId, Guid momentId, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();

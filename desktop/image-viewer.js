@@ -38,7 +38,6 @@ document.querySelector('#zoom-out').onclick = () => zoom(.8);
 document.querySelector('#zoom-in').onclick = () => zoom(1.25);
 document.querySelector('#actual').onclick = () => { fitting = false; scale = 1; resize(); };
 document.querySelector('#fit').onclick = () => { fitting = true; resize(); };
-document.querySelector('#close').onclick = () => window.imImageViewer.close();
 document.querySelector('#save').onclick = async () => {
     if (saving || !selection || picture.hidden) return;
     saving = true;
