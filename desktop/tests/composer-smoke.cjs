@@ -51,6 +51,8 @@ module.exports = async function verifyComposer({ page }) {
     assert.equal(await value(), '组合输入[发呆]'); assert.equal(await input.locator('img').count(), 1);
     await input.press('Enter');
     await page.locator('.bubble.mine [data-emoji-text="组合输入[发呆]"] .emoji-asset').waitFor();
+    // SignalR can render the message before its HTTP response clears the draft.
+    await page.waitForFunction(() => document.querySelector('.composer-input').value === '');
     assert.equal(await value(), '');
     console.log('PASS: inline classic emoji, insertion at caret, atomic deletion, undo/redo, safe copy/cut/paste, multiline, length limit, IME and real send');
 };

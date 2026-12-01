@@ -388,7 +388,15 @@ const path = require('node:path');
             }
             // Crop image glyphs themselves so a colored message bubble cannot satisfy the pixel check.
             const target = assets.length === 1 ? assets[0] : element;
-            return (await target.screenshot()).toString('base64');
+            await target.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
+            const bounds = await target.boundingBox();
+            assert(bounds && bounds.width > 0 && bounds.height > 0, 'Emoji glyph has visible bounds');
+            // Capture the rendered pixels directly; locator screenshot stability polling
+            // can stall on the chat scroller while Windows composites a background window.
+            return testWindow.evaluate(async (window, bounds) => (await window.webContents.capturePage({
+                x: Math.floor(bounds.x), y: Math.floor(bounds.y),
+                width: Math.ceil(bounds.width), height: Math.ceil(bounds.height)
+            })).toPNG().toString('base64'), bounds);
         }
         await page.locator('.emoji-btn').click();
         const allEmoji = page.locator('.emoji-panel .emoji-grid:not(.recent-emoji-grid) .emoji-item');
