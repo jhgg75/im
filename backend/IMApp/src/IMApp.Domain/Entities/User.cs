@@ -15,6 +15,8 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public string Username { get; private set; } = string.Empty;
     public string PasswordHash { get; private set; } = string.Empty;
     public string Salt { get; private set; } = string.Empty;
+    public long? GitHubUserId { get; private set; }
+    public long? GiteeUserId { get; private set; }
     public string? Nickname { get; private set; }
     public string? Avatar { get; private set; }
     public PhoneNumber? PhoneNumber { get; private set; }
@@ -45,6 +47,23 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public ICollection<UserConversationSummary> ConversationSummaries { get; private set; } = new List<UserConversationSummary>();
     
     private User() { }
+
+    public void BindExternalIdentity(string provider, long providerUserId)
+    {
+        provider = ExternalLoginProvider.Normalize(provider);
+        if (providerUserId <= 0 || (provider == ExternalLoginProvider.GitHub ? GitHubUserId : GiteeUserId) is not null)
+        {
+            throw new InvalidOperationException("第三方身份无效或已绑定");
+        }
+        if (provider == ExternalLoginProvider.GitHub)
+        {
+            GitHubUserId = providerUserId;
+        }
+        else
+        {
+            GiteeUserId = providerUserId;
+        }
+    }
 
     public void MarkMomentsSeen(DateTime publishedAt)
     {

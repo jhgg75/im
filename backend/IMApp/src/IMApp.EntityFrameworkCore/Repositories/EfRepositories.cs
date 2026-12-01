@@ -74,6 +74,15 @@ public class SoftDeleteRepository<T> : Repository<T>, ISoftDeleteRepository<T> w
 
 public class UserRepository : SoftDeleteRepository<User>, IUserRepository
 {
+    public async Task<User?> GetByExternalIdIncludingDeletedAsync(string provider, long providerUserId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        var users = db.Users.IgnoreQueryFilters();
+        return Domain.Enums.ExternalLoginProvider.Normalize(provider) == Domain.Enums.ExternalLoginProvider.GitHub
+            ? await users.SingleOrDefaultAsync(user => user.GitHubUserId == providerUserId, cancellationToken)
+            : await users.SingleOrDefaultAsync(user => user.GiteeUserId == providerUserId, cancellationToken);
+    }
+
     public async Task<DateTime?> GetMomentsSeenThroughAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();

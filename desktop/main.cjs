@@ -90,7 +90,13 @@ function createChatWindow() {
     contents.on('page-title-updated', event => { event.preventDefault(); BrowserWindow.fromWebContents(contents)?.setTitle(''); });
     contents.setWindowOpenHandler(({ url }) => {
         // Only web links may leave the isolated IM window. Never launch custom protocols.
-        if (/^https:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
+        let oauthTrial = false;
+        try {
+            const target = new URL(url);
+            oauthTrial = isSameOrigin(url, activeOrigin) && target.protocol === 'http:' && !target.username && !target.password &&
+                /^\/api\/auth\/(github|gitee)\/authorize$/.test(target.pathname) && /^[\w-]{43}$/.test(target.searchParams.get('ticket') || '');
+        } catch { /* Non-web popup requests remain denied. */ }
+        if (/^https:\/\//i.test(url) || oauthTrial) shell.openExternal(url).catch(() => {});
         return { action: 'deny' };
     });
     for (const eventName of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {

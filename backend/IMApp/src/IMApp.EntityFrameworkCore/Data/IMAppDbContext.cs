@@ -92,6 +92,8 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
             entity.Property(x => x.PhoneNumber).HasConversion(phoneNumberConverter).HasMaxLength(20);
 
             entity.HasIndex(x => x.Username).IsUnique();
+            entity.HasIndex(x => x.GitHubUserId).IsUnique().HasFilter("[GitHubUserId] IS NOT NULL");
+            entity.HasIndex(x => x.GiteeUserId).IsUnique().HasFilter("[GiteeUserId] IS NOT NULL");
             entity.HasIndex(x => x.Email);
             entity.HasIndex(x => x.Status);
             entity.HasIndex(x => x.PhoneNumber).IsUnique();

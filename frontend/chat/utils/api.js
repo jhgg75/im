@@ -7,6 +7,22 @@ import { optimizeMomentImage } from './momentImageOptimizer.js';
 // #endif
 
 export const authApi = {
+    oauthStatus(provider) {
+        return request.get(`/api/auth/${provider}/status`, {}, { withAuth: false });
+    },
+
+    startOAuthLogin(provider) {
+        return request.post(`/api/auth/${provider}/start`, { clientType: getClientType() }, { withAuth: false });
+    },
+
+    pollOAuthLogin(provider, payload) {
+        return request.post(`/api/auth/${provider}/poll`, payload, { withAuth: false });
+    },
+
+    cancelOAuthLogin(provider, payload) {
+        return request.post(`/api/auth/${provider}/cancel`, payload, { withAuth: false });
+    },
+
     login(payload) {
         return request.post('/api/auth/login', { ...payload, clientType: getClientType() }, { withAuth: false });
     },

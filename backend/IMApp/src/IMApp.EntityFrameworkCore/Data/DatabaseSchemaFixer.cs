@@ -31,6 +31,12 @@ public static class DatabaseSchemaFixer
                     CREATE INDEX IX_UserFeedback_Status_CreatedAt ON UserFeedback (Status, CreatedAt);
                 END
                 IF COL_LENGTH(N'Users', N'SessionStamp') IS NULL ALTER TABLE [Users] ADD [SessionStamp] uniqueidentifier NULL;
+                IF COL_LENGTH(N'Users', N'GitHubUserId') IS NULL ALTER TABLE [Users] ADD [GitHubUserId] bigint NULL;
+                IF COL_LENGTH(N'Users', N'GiteeUserId') IS NULL ALTER TABLE [Users] ADD [GiteeUserId] bigint NULL;
+                IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Users_GitHubUserId' AND object_id = OBJECT_ID(N'Users'))
+                    EXEC(N'CREATE UNIQUE INDEX [IX_Users_GitHubUserId] ON [Users] ([GitHubUserId]) WHERE [GitHubUserId] IS NOT NULL;');
+                IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Users_GiteeUserId' AND object_id = OBJECT_ID(N'Users'))
+                    EXEC(N'CREATE UNIQUE INDEX [IX_Users_GiteeUserId] ON [Users] ([GiteeUserId]) WHERE [GiteeUserId] IS NOT NULL;');
                 IF COL_LENGTH(N'Users', N'MomentsSeenThrough') IS NULL ALTER TABLE [Users] ADD [MomentsSeenThrough] datetime2 NULL;
                 IF COL_LENGTH(N'Users', N'PcSessionId') IS NULL ALTER TABLE [Users] ADD [PcSessionId] uniqueidentifier NULL;
                 IF COL_LENGTH(N'Users', N'MobileSessionId') IS NULL ALTER TABLE [Users] ADD [MobileSessionId] uniqueidentifier NULL;
@@ -54,6 +60,10 @@ public static class DatabaseSchemaFixer
         }
 
         await AddColumnIfMissingAsync(dbContext, "Users", "SessionStamp", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Users", "GitHubUserId", "INTEGER NULL", cancellationToken);
+        await dbContext.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Users_GitHubUserId ON Users (GitHubUserId) WHERE GitHubUserId IS NOT NULL;", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Users", "GiteeUserId", "INTEGER NULL", cancellationToken);
+        await dbContext.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Users_GiteeUserId ON Users (GiteeUserId) WHERE GiteeUserId IS NOT NULL;", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Users", "MomentsSeenThrough", "TEXT NULL", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Users", "PcSessionId", "TEXT NULL", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Users", "MobileSessionId", "TEXT NULL", cancellationToken);

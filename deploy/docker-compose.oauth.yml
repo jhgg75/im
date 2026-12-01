@@ -1,0 +1,11 @@
+# Append when upgrading an existing deployment whose original Compose predates OAuth.
+# Load .env and .oauth.env explicitly; never put the secret in this file.
+services:
+  api:
+    environment:
+      OAuth__GitHub__ClientId: ${OAuth__GitHub__ClientId:?Set GitHub Client ID}
+      OAuth__GitHub__ClientSecret: ${OAuth__GitHub__ClientSecret:?Set GitHub Client Secret}
+      OAuth__GitHub__CallbackUrl: ${OAuth__GitHub__CallbackUrl:?Set GitHub callback URL}
+      OAuth__Gitee__ClientId: ${OAuth__Gitee__ClientId:?Set Gitee ClientId}
+      OAuth__Gitee__ClientSecret: ${OAuth__Gitee__ClientSecret:?Set Gitee ClientSecret}
+      OAuth__Gitee__CallbackUrl: ${OAuth__Gitee__CallbackUrl:?Set Gitee CallbackUrl}

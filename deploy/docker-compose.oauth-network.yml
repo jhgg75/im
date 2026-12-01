@@ -1,0 +1,11 @@
+# Optional deployment-only workaround for a failed regional GitHub DNS answer.
+# Set IM_GITHUB_IPV4 to a freshly verified official address in the private env file.
+# The application still requests github.com over HTTPS with normal certificate checks.
+services:
+  api:
+    extra_hosts:
+      - "github.com:${IM_GITHUB_IPV4:?Set verified GitHub address}"
+networks:
+  imapp:
+    driver_opts:
+      com.docker.network.driver.mtu: "${IM_DOCKER_MTU:-1280}"

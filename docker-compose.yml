@@ -18,6 +18,12 @@ services:
       Jwt__Issuer: IMApp
       Jwt__Audience: IMAppClient
       Jwt__ExpireHours: 168
+      OAuth__GitHub__ClientId: ${OAuth__GitHub__ClientId:-}
+      OAuth__GitHub__ClientSecret: ${OAuth__GitHub__ClientSecret:-}
+      OAuth__GitHub__CallbackUrl: ${OAuth__GitHub__CallbackUrl:-}
+      OAuth__Gitee__ClientId: ${OAuth__Gitee__ClientId:-}
+      OAuth__Gitee__ClientSecret: ${OAuth__Gitee__ClientSecret:-}
+      OAuth__Gitee__CallbackUrl: ${OAuth__Gitee__CallbackUrl:-}
     volumes:
       - imapp-data:/app/data
       - imapp-uploads:/app/wwwroot/uploads

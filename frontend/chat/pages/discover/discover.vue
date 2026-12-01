@@ -318,8 +318,8 @@ export default {
     margin: 0;
     padding: 0 18px;
     border-radius: 0;
-    color: var(--wx-on-brand);
-    background: var(--wx-brand);
+    color: var(--wx-conversation-selected-title);
+    background: var(--wx-conversation-selected);
     font-size: 14px;
     font-weight: 400;
     line-height: 1.4;

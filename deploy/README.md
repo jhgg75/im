@@ -24,3 +24,11 @@ docker compose --env-file .env -p imapp-current -f deploy/docker-compose.http.ym
 服务器下载 SDK 受阻时，可以在开发机完成 `dotnet publish -c Release` 和业务验收，再上传发布产物。使用 `Dockerfile.api-artifact` 构建 `imapp-current-api:artifact`，并在上面的 Compose 命令追加 `-f deploy/docker-compose.api-artifact.yml`。发布包的 `api/` 只包含运行程序集、依赖、运行时配置和已核对的 `appsettings.json`，不包含本地数据库、上传、日志或开发密钥。
 
 该 Dockerfile 默认使用官方 ASP.NET 8 运行镜像；`IM_API_RUNTIME_IMAGE` 构建参数可指定已核实版本的可信现有运行镜像。它清理的 `/app` 仅属于新镜像构建层。上传后先校验 SHA-256，再构建和切换服务。现有 Web 镜像可以沿用同一次源码构建产生的镜像。
+
+来自Windows归档的Web产物可能带有仅所有者可读的权限。构建静态站点镜像时，应将 `/usr/share/nginx/html` 中目录设为755、文件设为644，避免Nginx工作进程返回403；修复必须进入镜像层，不能只修改运行中的容器。
+
+## 第三方登录的出站网络
+
+先检查容器内对 `github.com` 和 `api.github.com` 的TLS连接，不能仅凭浏览器访问成功判断。如果服务器默认DNS解析不可达，可在私有 `.oauth.env` 设置 `IM_GITHUB_IPV4` 为经可信DNS和GitHub官方 `/meta` 地址范围核验、且正常通过TLS校验的主站地址，并追加 `-f deploy/docker-compose.oauth-network.yml`。此覆盖只作用于IM API容器，未关闭证书校验；固定地址需在失效时重新核验更新，不应写入源码。
+
+若默认1500 MTU导致.NET容器的GitHub握手超时，而独立1280 MTU网络可以正常响应，该覆盖也可将IM网络MTU设为1280（可用 `IM_DOCKER_MTU` 调整）。需先确认该网络只连接IM容器，再在保留数据卷的情况下重建网络。不要使用 `down -v`；其他项目网络不受此覆盖影响。

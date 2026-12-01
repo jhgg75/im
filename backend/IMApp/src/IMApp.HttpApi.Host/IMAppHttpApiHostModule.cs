@@ -57,6 +57,15 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddSingleton<IIdentityService>(provider => provider.GetRequiredService<JwtIdentityService>());
         services.AddSingleton<IAdministrationTokenIssuer>(provider => provider.GetRequiredService<JwtIdentityService>());
         services.AddSingleton<ICacheService, MemoryCacheService>();
+        services.AddSingleton<IMApp.HttpApi.Host.OAuth.OAuthLoginFlows>();
+        services.AddSingleton<IMApp.HttpApi.Host.OAuth.ExternalOAuthClient>();
+        services.AddTransient<IMApp.Application.Services.IExternalLoginService, IMApp.HttpApi.Host.OAuth.ExternalLoginService>();
+        services.AddHttpClient("ExternalOAuth", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.MaxResponseContentBufferSize = 256 * 1024;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("IMApp-OAuth/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<ApiExceptionFilter>();
         services.AddControllers(options =>
             {

@@ -75,6 +75,12 @@ dotnet run --project backend/IMApp/src/IMApp.DbMigrator
 
 ## PC 与移动端登录
 
+GitHub 与 Gitee OAuth 2.0 支持登录页一键授权，首次授权自动注册独立 IM 账号，再次授权登录同一账号。以“平台+稳定用户ID”识别账号，不按同名/邮箱合并账号，也不跨平台自动绑定。后续登录保留用户在 IM 修改过的昵称和头像。已封禁或删除的账号不能借助第三方登录重新注册。
+
+在 OAuth App 中分别登记精确回调 `<IM根地址>/api/auth/github/callback` 与 `<IM根地址>/api/auth/gitee/callback`，关闭回调通配符。GitHub不申请仓库、私有邮箱或组织权限；Gitee只保留必选的 `user_info`。服务端私有配置分别设置 `OAuth__GitHub__ClientId/ClientSecret/CallbackUrl` 和 `OAuth__Gitee__ClientId/ClientSecret/CallbackUrl`，某平台缺配置仅关闭该平台按钮。Docker将六项写入权限600、已被Git忽略的 `.oauth.env`，运行Compose时追加 `--env-file .oauth.env`；升级旧Compose还需追加 `-f deploy/docker-compose.oauth.yml`。本机开发直接设置同名环境变量。密钥不能放入前端、安装包、构建参数、源码或公开运行配置。
+
+两种授权都校验随机state、浏览器HttpOnly/SameSite关联Cookie和10分钟有效的一次性交接；GitHub额外校验S256 PKCE，Gitee使用服务端机密客户端的authorization_code流程。第三方Token只用于本次读取身份，不持久化；IM登录结果通过原发起端持有的单独随机凭据兑换，不放入回调URL。Web在新标签页授权，弹窗受阻时支持当前页授权后“返回IM”；Windows安装版使用系统浏览器，授权完成自动进入IM。HTTP试用沿用已配置的单一Origin限制，正常部署使用HTTPS。
+
 聊天登录和注册请求支持 `clientType`，取值为 `pc` 或 `mobile`，默认 `pc`。一个账号可以同时保持一个 PC 登录和一个移动登录，同类端的新登录替换旧端。旧端会收到退出提示，其 HTTP、刷新令牌及实时连接都会失效；退出只影响当前端。浏览器根据实际设备标识选择登录类型，窗口宽度只决定界面布局。升级前备份已有数据库；兼容升级新增两个可空会话字段，旧格式聊天令牌需要重新登录一次。
 
 PC 与移动端共用业务规则，允许不同界面交互。免打扰保留真实消息、红点及条数预览，但不计入汇总未读角标。

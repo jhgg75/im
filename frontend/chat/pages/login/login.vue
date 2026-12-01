@@ -37,7 +37,7 @@
             <text class="option-link" @click="showPassword = !showPassword">{{ showPassword ? '隐藏密码' : '显示密码' }}</text>
         </view>
 
-        <button class="submit-btn" :disabled="loading || !canSubmit" @click="handleLogin">
+        <button class="submit-btn" :disabled="loading || oauthLoading || !canSubmit" @click="handleLogin">
             <text>{{ loading ? '登录中...' : '登录' }}</text>
         </button>
 
@@ -46,16 +46,17 @@
                 <text>其他登录方式</text>
             </view>
             <view class="oauth-buttons">
-                <button class="oauth-icon-btn github-btn" aria-label="GitHub 登录" @click="handleThirdPartyLogin('GitHub')">
+                <button class="oauth-icon-btn github-btn" aria-label="GitHub 登录" :disabled="loading || oauthLoading || !providersEnabled.github" @click="handleThirdPartyLogin('GitHub')">
                     <image class="oauth-icon" src="/static/oauth/github.svg" mode="aspectFit" />
-                    <text>GitHub</text>
+                    <text>{{ oauthLoading && oauthProvider === 'github' ? '等待授权…' : 'GitHub' }}</text>
                 </button>
-                <button class="oauth-icon-btn gitee-btn" aria-label="Gitee 登录" @click="handleThirdPartyLogin('Gitee')">
+                <button class="oauth-icon-btn gitee-btn" aria-label="Gitee 登录" :disabled="loading || oauthLoading || !providersEnabled.gitee" @click="handleThirdPartyLogin('Gitee')">
                     <image class="oauth-icon" src="/static/oauth/gitee.svg" mode="aspectFit" />
-                    <text>Gitee</text>
+                    <text>{{ oauthLoading && oauthProvider === 'gitee' ? '等待授权…' : 'Gitee' }}</text>
                 </button>
             </view>
-            <text class="oauth-status">第三方登录暂未接入，请使用账号密码登录</text>
+            <text class="oauth-status">{{ oauthLoading ? `请在浏览器完成 ${oauthProvider === 'github' ? 'GitHub' : 'Gitee'} 授权，完成后将自动登录` : providersEnabled.github || providersEnabled.gitee ? '首次使用第三方授权将自动注册 IM 账号' : '第三方登录暂不可用，请使用账号密码登录' }}</text>
+            <button v-if="oauthLoading" class="oauth-cancel" @click="cancelOAuthLogin">取消授权登录</button>
         </view>
         <view class="register-row">
             <text class="muted">还没有账号？</text>
@@ -68,7 +69,8 @@
 <script>
 import signalr from '@/utils/signalr.js';
 import { authApi, userApi } from '@/utils/api.js';
-import { getDefaultBaseUrl, setBaseUrl, setRefreshToken, setToken, setUserInfo, shouldUseStoredBaseUrl, showToast } from '@/utils/request.js';
+import { clearAuth, getDefaultBaseUrl, setBaseUrl, setRefreshToken, setToken, setUserInfo, shouldUseStoredBaseUrl, showToast } from '@/utils/request.js';
+import { forgetOAuthFlow, openOAuthAuthorization, pendingOAuthFlow, prepareOAuthWindow, rememberOAuthFlow } from '@/utils/oauthLogin.js';
 
 export default {
     data() {
@@ -81,7 +83,10 @@ export default {
             notice: '',
             showPassword: false,
             rememberMe: true,
-            loading: false
+            loading: false,
+            providersEnabled: { github: false, gitee: false },
+            oauthProvider: 'github',
+            oauthLoading: false
         };
     },
     computed: {
@@ -106,10 +111,28 @@ export default {
             uni.removeStorageSync('serverBaseUrl');
             this.serverBaseUrl = getDefaultBaseUrl();
         }
+        setBaseUrl(this.serverBaseUrl);
+        for (const provider of ['github', 'gitee']) {
+            authApi.oauthStatus(provider).then(result => { this.providersEnabled[provider] = !!result.enabled; }).catch(() => { this.providersEnabled[provider] = false; });
+        }
+        const pending = pendingOAuthFlow();
+        if (pending) {
+            this.oauthFlow = pending;
+            this.oauthProvider = pending.provider;
+            this.oauthLoading = true;
+            this.pollOAuthLogin();
+        }
+    },
+    onShow() {
+        if (this.oauthLoading && !this.oauthPolling) this.pollOAuthLogin();
+    },
+    onUnload() {
+        clearTimeout(this.oauthTimer);
+        this.oauthStopped = true;
     },
     methods: {
         async handleLogin() {
-            if (!this.canSubmit || this.loading) {
+            if (!this.canSubmit || this.loading || this.oauthLoading) {
                 return;
             }
 
@@ -123,24 +146,7 @@ export default {
                     password: this.form.password
                 });
 
-                setToken(result.token);
-                setRefreshToken(result.refreshToken);
-
-                const currentUser = await userApi.getCurrent();
-                setUserInfo(currentUser);
-
-                if (this.rememberMe) {
-                    uni.setStorageSync('loginAccount', this.form.username);
-                } else {
-                    uni.removeStorageSync('loginAccount');
-                }
-
-                await signalr.start();
-                showToast('登录成功', 'success');
-
-                uni.switchTab({
-                    url: '/pages/index/index'
-                });
+                await this.completeLogin(result);
             } catch (error) {
                 console.error('登录失败', error);
                 this.notice = error.message || '登录失败';
@@ -150,13 +156,103 @@ export default {
         },
 
         goRegister() {
+            if (this.oauthLoading || this.loading) return;
             uni.navigateTo({
                 url: '/pages/register/register'
             });
         },
 
-        handleThirdPartyLogin(provider) {
-            showToast(`${provider} 登录尚未配置，请使用账号密码登录`);
+        async completeLogin(result) {
+            setToken(result.token);
+            setRefreshToken(result.refreshToken);
+            try {
+                setUserInfo(await userApi.getCurrent());
+                if (this.rememberMe) uni.setStorageSync('loginAccount', result.username);
+                else uni.removeStorageSync('loginAccount');
+                await signalr.start();
+                showToast('登录成功', 'success');
+                uni.switchTab({ url: '/pages/index/index' });
+            } catch (error) {
+                clearAuth();
+                throw error;
+            }
+        },
+
+        async handleThirdPartyLogin(provider) {
+            provider = provider.toLowerCase();
+            if (!['github', 'gitee'].includes(provider)) return;
+            if (this.loading || this.oauthLoading || !this.providersEnabled[provider]) return;
+            this.oauthProvider = provider;
+            const popup = prepareOAuthWindow();
+            this.oauthPopup = popup;
+            this.oauthLoading = true;
+            this.notice = '';
+            this.oauthStopped = false;
+            const attempt = this.oauthAttempt = (this.oauthAttempt || 0) + 1;
+            try {
+                const flow = await authApi.startOAuthLogin(provider);
+                if (this.oauthStopped || attempt !== this.oauthAttempt) {
+                    await authApi.cancelOAuthLogin(flow.provider, { ticket: flow.ticket, secret: flow.secret });
+                    return;
+                }
+                this.oauthFlow = flow;
+                rememberOAuthFlow(flow);
+                openOAuthAuthorization(flow, popup);
+                this.pollOAuthLogin();
+            } catch (error) {
+                popup?.close();
+                if (attempt !== this.oauthAttempt) return;
+                this.notice = error.message || '第三方登录未能启动';
+                await this.cancelOAuthLogin();
+            }
+        },
+
+        async pollOAuthLogin() {
+            clearTimeout(this.oauthTimer);
+            if (!this.oauthFlow || this.oauthStopped || this.oauthPolling) return;
+            const flow = this.oauthFlow;
+            this.oauthPolling = true;
+            try {
+                if (Date.parse(flow.expiresAt) <= Date.now()) throw Error('授权已过期，请重新登录');
+                const result = await authApi.pollOAuthLogin(flow.provider, { ticket: flow.ticket, secret: flow.secret });
+                if (this.oauthStopped || this.oauthFlow !== flow) return;
+                if (result.status === 'completed') {
+                    forgetOAuthFlow();
+                    this.oauthPopup?.close();
+                    await this.completeLogin(result.login);
+                    this.oauthFlow = null;
+                    this.oauthLoading = false;
+                } else if (result.status === 'failed') {
+                    throw Error(result.message || '授权未完成，请重新尝试');
+                } else {
+                    this.oauthTimer = setTimeout(() => this.pollOAuthLogin(), 2000);
+                }
+            } catch (error) {
+                if (!this.oauthStopped && this.oauthFlow === flow) {
+                    this.notice = error.message || '第三方登录失败，请重新尝试';
+                    forgetOAuthFlow();
+                    this.oauthLoading = false;
+                    this.oauthFlow = null;
+                    this.oauthPopup?.close();
+                }
+            } finally {
+                this.oauthPolling = false;
+            }
+        },
+
+        async cancelOAuthLogin() {
+            this.oauthAttempt = (this.oauthAttempt || 0) + 1;
+            clearTimeout(this.oauthTimer);
+            const flow = this.oauthFlow;
+            this.oauthFlow = null;
+            this.oauthStopped = true;
+            this.oauthLoading = false;
+            forgetOAuthFlow();
+            this.oauthPopup?.close();
+            if (flow) {
+                try { await authApi.cancelOAuthLogin(flow.provider, { ticket: flow.ticket, secret: flow.secret }); }
+                catch { /* The handoff may already have expired or been consumed. */ }
+            }
         }
     }
 };

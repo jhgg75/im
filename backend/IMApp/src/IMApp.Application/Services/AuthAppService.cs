@@ -41,6 +41,36 @@ public class AuthAppService : ApplicationService, IAuthService
         }
 
         EnsureAvailable(user);
+        return await StartSessionAsync(user, platform, cancellationToken);
+    }
+
+    public virtual async Task<LoginResponse> LoginWithExternalAsync(string provider, long providerUserId, string nickname, string? avatar, string clientType, CancellationToken cancellationToken = default)
+    {
+        provider = ExternalLoginProvider.Normalize(provider);
+        var platform = ClientPlatform.Normalize(clientType);
+        if (providerUserId <= 0)
+        {
+            throw new ArgumentException("第三方身份无效");
+        }
+        var user = await _userRepository.GetByExternalIdIncludingDeletedAsync(provider, providerUserId, cancellationToken);
+        if (user is null)
+        {
+            // A stable provider ID owns the account. Never link by username or email.
+            // The random local password is never returned or used by the OAuth client.
+            var salt = _identityService.GenerateSalt();
+            var password = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
+            var prefix = provider == ExternalLoginProvider.GitHub ? "gh" : "gt";
+            var username = $"{prefix}_{providerUserId}_{Guid.NewGuid():N}"[..32];
+            user = User.Create(username, _identityService.HashPassword(password, salt), salt, nickname, avatar);
+            user.BindExternalIdentity(provider, providerUserId);
+            await _userRepository.AddAsync(user, cancellationToken);
+        }
+        EnsureAvailable(user);
+        return await StartSessionAsync(user, platform, cancellationToken);
+    }
+
+    private async Task<LoginResponse> StartSessionAsync(User user, string platform, CancellationToken cancellationToken)
+    {
         var previousSession = user.GetClientSessionId(platform);
         var sessionId = user.StartClientSession(platform);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
@@ -134,6 +164,10 @@ public class AuthAppService : ApplicationService, IAuthService
 
     private static void EnsureAvailable(User user)
     {
+        if (user.IsDeleted)
+        {
+            throw new ForbiddenException("该账号已删除，无法登录");
+        }
         if (!user.IsSuspendedAt(DateTime.UtcNow))
         {
             return;

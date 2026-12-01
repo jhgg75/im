@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["优化图片预览资源加载，增加失败重试与窗口恢复。", "压缩新上传的朋友圈静态大图，保留透明区域和动图。", "新增独立更新进度与更新说明窗口。", "移除外层意见反馈入口，补齐标题栏背景接缝。"],
+  "desktopReleaseNotes": ["支持 GitHub 和 Gitee 一键登录，首次授权自动注册 IM 账号。", "通过系统浏览器授权，沿用 PC 和移动端会话规则。", "朋友圈选中颜色与会话列表保持一致。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
