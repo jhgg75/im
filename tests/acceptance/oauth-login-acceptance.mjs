@@ -36,6 +36,8 @@ const provider = createServer(async (req, res) => {
         if (!code || form.get('client_secret') !== password || (github && code.challenge !== createHash('sha256').update(form.get('code_verifier') || '').digest('base64url')) || form.get('grant_type') !== 'authorization_code') {
             res.end(JSON.stringify({ error: 'bad_verification_code' })); return;
         }
+        if (code.profile.tokenFailure === 'disconnect') { req.socket.destroy(); return; }
+        if (code.profile.tokenFailure === 'invalid-json') { res.end('<untrusted provider body>'); return; }
         const token = randomBytes(20).toString('hex'); codes.set(token, code);
         res.end(JSON.stringify({ access_token: token })); return;
     }
@@ -179,7 +181,9 @@ try {
     });
     await check('authorization and session results are single use', async () => {
         assert.equal((await request(`/api/auth/${providerName}/poll`, { ticket: first.ticket, secret: first.secret })).status, 403);
-        const count = exchanges; await fetch(firstResult.callback, { headers: { Cookie: firstResult.cookie } }); assert.equal(exchanges, count);
+        const count = exchanges;
+        const repeated = await fetch(firstResult.callback);
+        assert.match(await repeated.text(), /授权完成/); assert.equal(exchanges, count);
     });
     await check('same numeric ID or nickname from another provider cannot claim an existing account', async () => {
         const other = await begin('pc', providerName === 'github' ? 'gitee' : 'github');
@@ -216,6 +220,17 @@ try {
         await fetch(base + `/api/auth/${providerName}/callback?code=bad&state=` + bad.ticket, { headers: { Cookie: redirect.headers.get('set-cookie').split(';')[0] } });
         assert.equal((await poll(bad)).status, 'failed');
         const invalid = await begin('pc'); await finish(invalid, profile(0)); assert.equal((await poll(invalid)).status, 'failed');
+    });
+    await check('provider connection and response failures are explained consistently without claiming cancellation', async () => {
+        for (const [failure, pattern] of [['disconnect', /无法连接.*授权服务/], ['invalid-json', /授权服务返回异常/]]) {
+            const flow = await begin('pc');
+            const result = await finish(flow, { ...profile(9021003), tokenFailure: failure });
+            const polled = await poll(flow);
+            assert.equal(polled.status, 'failed'); assert.match(polled.message, pattern);
+            const decoded = result.html.replace(/&#x([0-9A-F]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+            assert.match(decoded, pattern); assert(!decoded.includes('已取消')); assert(!decoded.includes('untrusted provider body'));
+            const count = exchanges; await fetch(result.callback); assert.equal(exchanges, count);
+        }
     });
     await check('concurrent first PC/mobile authorizations create one identity with two valid sessions', async () => {
         const p = await begin('pc'), m = await begin('mobile'); await finish(p, profile(9021002)); await finish(m, profile(9021002));

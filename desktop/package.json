@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["修复第三方授权完成后无法唤醒 IM 客户端的问题。", "桌面授权返回客户端，网页授权继续返回网页。", "支持托盘恢复和客户端退出后的授权回跳。"],
+  "desktopReleaseNotes": ["修复 GitHub 登录因服务端出站地址失效而失败的问题。", "授权结果区分网络异常与用户取消，重复打开成功回调不再误报失败。", "服务端定期检查并恢复经过官方地址范围和 TLS 验证的 GitHub 路由。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

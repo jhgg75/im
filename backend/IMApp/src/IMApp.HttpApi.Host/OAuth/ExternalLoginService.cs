@@ -8,7 +8,7 @@ using Volo.Abp.Uow;
 
 namespace IMApp.HttpApi.Host.OAuth;
 
-public sealed class ExternalLoginService(OAuthLoginFlows flows, ExternalOAuthClient oauth, IAuthService auth, IUnitOfWorkManager unitOfWork) : IExternalLoginService
+public sealed class ExternalLoginService(OAuthLoginFlows flows, ExternalOAuthClient oauth, IAuthService auth, IUnitOfWorkManager unitOfWork, ILogger<ExternalLoginService> logger) : IExternalLoginService
 {
     public bool IsEnabled(string provider) => oauth.IsEnabled(provider);
 
@@ -53,19 +53,31 @@ public sealed class ExternalLoginService(OAuthLoginFlows flows, ExternalOAuthCli
         }
     }
 
-    public async Task<bool> CallbackAsync(string provider, string? code, string? state, string? error, string? correlation, CancellationToken cancellationToken)
+    public async Task<OAuthLoginCallbackResponse> CallbackAsync(string provider, string? code, string? state, string? error, string? correlation, CancellationToken cancellationToken)
     {
         var flow = flows.Find(provider, state);
-        if (flow is null || correlation is null)
+        if (flow is null)
         {
-            return false;
+            return new OAuthLoginCallbackResponse { Message = "授权链接已失效，请从 IM 重新发起登录。" };
         }
         lock (flow.Gate)
         {
-            if (flow.Status != "pending" || flow.Correlation is null ||
+            if (flow.Status is "authorized" or "redeeming" or "consumed")
+            {
+                return new OAuthLoginCallbackResponse { Completed = true };
+            }
+            if (flow.Status is "failed" or "cancelled")
+            {
+                return new OAuthLoginCallbackResponse { Message = flow.Error ?? "已取消第三方授权，请从 IM 重新发起登录。" };
+            }
+            if (flow.Status == "processing")
+            {
+                return new OAuthLoginCallbackResponse { Message = "授权正在处理中，请返回 IM 等待结果。" };
+            }
+            if (flow.Status != "pending" || correlation is null || flow.Correlation is null ||
                 !CryptographicOperations.FixedTimeEquals(OAuthLoginFlows.Hash(correlation), OAuthLoginFlows.Hash(flow.Correlation)))
             {
-                return false;
+                return new OAuthLoginCallbackResponse { Message = "授权浏览器验证失败，请从 IM 重新发起登录。" };
             }
             flow.Status = "processing";
         }
@@ -84,24 +96,35 @@ public sealed class ExternalLoginService(OAuthLoginFlows flows, ExternalOAuthCli
             {
                 if (flow.Status != "processing" || flow.ExpiresAt <= DateTime.UtcNow)
                 {
-                    return false;
+                    return new OAuthLoginCallbackResponse { Message = "授权已取消或失效，请从 IM 重新发起登录。" };
                 }
                 flow.Profile = profile;
                 flow.Status = "authorized";
             }
-            return true;
+            return new OAuthLoginCallbackResponse { Completed = true };
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
+            var label = ExternalLoginProvider.DisplayName(provider);
+            var message = exception switch
+            {
+                OperationCanceledException => $"连接 {label} 授权服务超时，请稍后重新授权。",
+                HttpRequestException => $"无法连接 {label} 授权服务，请稍后重新授权。",
+                System.Text.Json.JsonException => $"{label} 授权服务返回异常，请稍后重新授权。",
+                _ => exception.Message
+            };
+            // Do not log exceptions or request bodies: they can include codes, tokens or provider responses.
+            logger.LogWarning("OAuth callback failed for {Provider}: {FailureType}, transport {TransportError}",
+                provider, exception.GetType().Name, (exception as HttpRequestException)?.HttpRequestError.ToString() ?? "none");
             lock (flow.Gate)
             {
                 if (flow.Status == "processing")
                 {
                     flow.Status = "failed";
-                    flow.Error = exception is InvalidOperationException ? exception.Message : "第三方服务暂时无法连接，请稍后重新登录";
+                    flow.Error = message;
                 }
+                return new OAuthLoginCallbackResponse { Message = flow.Error ?? "授权已取消，请从 IM 重新发起登录。" };
             }
-            return false;
         }
     }
 

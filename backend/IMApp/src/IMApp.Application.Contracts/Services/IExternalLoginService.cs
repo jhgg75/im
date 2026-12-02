@@ -9,7 +9,7 @@ public interface IExternalLoginService
     OAuthLoginStartResponse Start(string provider, OAuthLoginStartRequest request);
     string GetReturnTarget(string provider, string? ticket);
     string BeginAuthorization(string provider, string ticket, Action<string> setCorrelation);
-    Task<bool> CallbackAsync(string provider, string? code, string? state, string? error, string? correlation, CancellationToken cancellationToken);
+    Task<OAuthLoginCallbackResponse> CallbackAsync(string provider, string? code, string? state, string? error, string? correlation, CancellationToken cancellationToken);
     Task<OAuthLoginPollResponse> PollAsync(string provider, OAuthLoginPollRequest request, CancellationToken cancellationToken);
     void Cancel(string provider, OAuthLoginPollRequest request);
 }

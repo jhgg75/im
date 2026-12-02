@@ -32,3 +32,7 @@ docker compose --env-file .env -p imapp-current -f deploy/docker-compose.http.ym
 先检查容器内对 `github.com` 和 `api.github.com` 的TLS连接，不能仅凭浏览器访问成功判断。如果服务器默认DNS解析不可达，可在私有 `.oauth.env` 设置 `IM_GITHUB_IPV4` 为经可信DNS和GitHub官方 `/meta` 地址范围核验、且正常通过TLS校验的主站地址，并追加 `-f deploy/docker-compose.oauth-network.yml`。此覆盖只作用于IM API容器，未关闭证书校验；固定地址需在失效时重新核验更新，不应写入源码。
 
 若默认1500 MTU导致.NET容器的GitHub握手超时，而独立1280 MTU网络可以正常响应，该覆盖也可将IM网络MTU设为1280（可用 `IM_DOCKER_MTU` 调整）。需先确认该网络只连接IM容器，再在保留数据卷的情况下重建网络。不要使用 `down -v`；其他项目网络不受此覆盖影响。
+
+使用固定GitHub路由时，运行 `python3 deploy/refresh-github-route.py --project-dir /实际部署目录` 检查和恢复。脚本仅在当前地址失效时解析替代地址，限定为GitHub官方 `/meta` 公布的主站IPv4范围，并使用原域名验证TLS与HTTP响应；不可达时保留原配置。恢复只更新私有配置中的 `IM_GITHUB_IPV4` 和IM API容器现有的独立hosts条目，不重启API，也不触及其他项目。`python3 deploy/test-github-route.py` 验证地址边界和配置保留规则。
+
+Linux部署可通过systemd的oneshot服务每两分钟运行该脚本，设置 `TimeoutStartSec=90`、`UMask=0077`，并使用项目的绝对目录。网络、官方元数据或容器不可用时，只记录失败类别，下一次自动重试；不在日志中打印OAuth密钥、授权码或令牌。
