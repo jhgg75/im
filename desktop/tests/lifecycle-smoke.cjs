@@ -8,18 +8,13 @@ const path = require('node:path');
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     const executable = process.env.IM_DESKTOP_TEST_EXECUTABLE;
+    if (!executable) env.IM_DESKTOP_SERVER_URL = process.env.IM_DESKTOP_TEST_SERVER_URL || 'http://localhost:3000';
     const application = await electron.launch({ executablePath: executable || require('electron'),
         args: [...(executable ? [] : [path.resolve(__dirname, '..')]), `--user-data-dir=${profile}`], env });
     let exited = false;
     try {
         const connection = await application.firstWindow();
         let page = connection;
-        if (!executable) {
-            await connection.locator('#server').fill(process.env.IM_DESKTOP_TEST_SERVER_URL || 'http://localhost:3000');
-            const next = application.waitForEvent('window');
-            await connection.getByRole('button', { name: '连接', exact: true }).click();
-            page = await next;
-        }
         await page.getByText('欢迎回来', { exact: true }).waitFor();
         const state = await application.evaluate(({ app, Menu, BrowserWindow }) => ({
             tray: !process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')(app.getAppPath()).getTray().isDestroyed(), menu: Menu.getApplicationMenu(),
@@ -29,7 +24,7 @@ const path = require('node:path');
         assert.equal(state.tray, true);
         assert.equal(state.menu, null);
         assert.equal(state.visible, false);
-        assert(state.actions.includes('退出 IM') && state.actions.includes('连接服务器…'));
+        assert(state.actions.includes('退出 IM') && !state.actions.includes('连接服务器…'));
         const nativeWindow = await application.browserWindow(page);
         await nativeWindow.evaluate(window => window.close());
         assert.equal(await nativeWindow.evaluate(window => window.isVisible()), false);

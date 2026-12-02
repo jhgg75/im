@@ -68,15 +68,11 @@ const { _electron: electron } = require('playwright');
 
         const profile = await fs.mkdtemp(path.resolve('.dbg/moments-badge-ui-'));
         const serverUrl = process.env.IM_DESKTOP_TEST_SERVER_URL || base;
-        await fs.writeFile(path.join(profile, 'connection.json'), JSON.stringify({ serverUrl }));
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
         const executable = process.env.IM_DESKTOP_TEST_EXECUTABLE;
+        if (!executable) env.IM_DESKTOP_SERVER_URL = serverUrl;
         application = await electron.launch({ executablePath: executable || require('electron'), args: [...(executable ? [] : [path.resolve(__dirname, '..')]), '--user-data-dir=' + profile], env });
         let page = await application.firstWindow();
-        if (!executable) {
-            await page.locator('#server').fill(serverUrl); const next = application.waitForEvent('window');
-            await page.getByRole('button', { name: '连接', exact: true }).click(); page = await next;
-        }
         await page.getByText('欢迎回来', { exact: true }).waitFor();
         if (process.env.IM_DESKTOP_TEST_SERVER_URL) {
             await page.addInitScript(baseUrl => { window.__IMAPP_CONFIG__ = { baseUrl, allowInsecureHttp: true }; }, base); await page.reload();

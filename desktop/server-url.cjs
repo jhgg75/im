@@ -19,4 +19,13 @@ function isSameOrigin(value, origin) {
     try { return new URL(value).origin === origin; } catch { return false; }
 }
 
-module.exports = { normalizeServerUrl, isSameOrigin };
+function configuredServer(config, developmentEnvironment) {
+    const development = !!developmentEnvironment;
+    const serverUrl = developmentEnvironment?.IM_DESKTOP_SERVER_URL || config.serverUrl;
+    if (!serverUrl) throw new Error('客户端服务配置缺失，请重新安装客户端或联系管理员');
+    const allowInsecureHttp = developmentEnvironment?.IM_DESKTOP_ALLOW_HTTP === undefined
+        ? config.allowInsecureHttp === true : developmentEnvironment.IM_DESKTOP_ALLOW_HTTP === 'true';
+    return { ...config, serverUrl: normalizeServerUrl(serverUrl, development, allowInsecureHttp), allowInsecureHttp };
+}
+
+module.exports = { normalizeServerUrl, isSameOrigin, configuredServer };

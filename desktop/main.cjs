@@ -2,7 +2,7 @@ const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { normalizeServerUrl, isSameOrigin } = require('./server-url.cjs');
+const { configuredServer, isSameOrigin } = require('./server-url.cjs');
 const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
@@ -44,23 +44,21 @@ let localChatCache;
 let trayActionTimer;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
-const configPath = () => path.join(app.getPath('userData'), 'connection.json');
-
 function readConfiguration() {
     let packaged = {};
-    if (app.isPackaged) {
-        try { packaged = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-config.json'), 'utf8')); } catch { /* Unconfigured build. */ }
-    }
-    try {
-        return { ...packaged, serverUrl: JSON.parse(fs.readFileSync(configPath(), 'utf8')).serverUrl || packaged.serverUrl };
-    } catch { return packaged; }
+    try { packaged = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-config.json'), 'utf8')); } catch { /* Missing configuration is shown without offering a server editor. */ }
+    return packaged;
+}
+
+function serverConfiguration() {
+    return configuredServer(readConfiguration(), app.isPackaged ? undefined : process.env);
 }
 
 function showConnection(error = '') {
     connectionError = error;
     if (connectionWindow && !connectionWindow.isDestroyed()) { restoreWindow(connectionWindow); return; }
     connectionWindow = new BrowserWindow({
-        width: 520, height: 530, resizable: false, title: '连接 IM', autoHideMenuBar: true, icon: path.join(__dirname, 'assets/icon.ico'),
+        width: 520, height: 410, resizable: false, title: 'IM', autoHideMenuBar: true, icon: path.join(__dirname, 'assets/icon.ico'),
         backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#f5f5f5',
         webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true }
     });
@@ -153,8 +151,7 @@ function createTray() {
     tray.setToolTip(productName);
     const menu = Menu.buildFromTemplate([
         { label: `打开 ${productName}`, click: () => restoreWindow() },
-        { label: '连接服务器…', click: () => showConnection() },
-        { label: '重新加载', click: () => { if (activeOrigin) connect(activeOrigin); } },
+        { label: '重新加载', click: () => connect() },
         { label: `检查更新（${app.getVersion()}）`, id: 'check-updates', click: () => desktopUpdater?.check({ manual: true }) },
         { label: `关于 ${productName}`, click: () => dialog.showMessageBox({ type: 'info', title: `关于 ${productName}`, message: `${productName} ${app.getVersion()}` }) },
         { type: 'separator' },
@@ -253,14 +250,15 @@ function requestAttention(sender, preview) {
     }, 600);
 }
 
-async function connect(value) {
+async function connect() {
     localChatCache?.reset();
     if (connecting) return { error: '正在连接，请稍候' };
     let origin;
-    try { origin = normalizeServerUrl(value, !app.isPackaged, readConfiguration().allowInsecureHttp === true); } catch (error) { return { error: error.message }; }
+    try { origin = serverConfiguration().serverUrl; }
+    catch (error) { showConnection(error.message); return { error: error.message }; }
     connecting = true;
     try {
-        // Changing sites closes the old page before any new origin is trusted.
+        // A new build may migrate the service origin; it is never selected by the renderer.
         if (window && activeOrigin !== origin) {
             imageViewer?.close();
             stopAttention();
@@ -277,8 +275,6 @@ async function connect(value) {
         entryUrl.searchParams.set('desktop', app.getVersion());
         entryUrl.searchParams.set('launch', String(Date.now()));
         await window.loadURL(entryUrl.href);
-        fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-        fs.writeFileSync(configPath(), JSON.stringify({ serverUrl: origin }));
         window.show();
         window.focus();
         desktopUpdater?.schedule();
@@ -287,14 +283,15 @@ async function connect(value) {
         return { ok: true };
     } catch {
         if (window && !window.isVisible()) { window.destroy(); window = null; }
-        const error = '连接失败，请检查服务器地址、网络和 HTTPS 证书后重试';
+        const error = '暂时无法连接 IM，请检查网络后重试';
         showConnection(error);
         return { error };
     } finally { connecting = false; }
 }
 
 function trustedConnectionSender(event) {
-    return connectionWindow && event.sender === connectionWindow.webContents && event.senderFrame?.url === connectionUrl;
+    return connectionWindow && event.sender === connectionWindow.webContents &&
+        event.senderFrame === connectionWindow.webContents.mainFrame && event.senderFrame.url === connectionUrl;
 }
 
 function trustedChatSender(event) {
@@ -427,21 +424,20 @@ else {
         });
         ipcMain.handle('connection:read', event => {
             if (!trustedConnectionSender(event)) throw new Error('无效请求');
-            const config = readConfiguration();
-            return { serverUrl: config.serverUrl || '', allowInsecureHttp: config.allowInsecureHttp === true, error: connectionError };
+            let canRetry = true;
+            try { serverConfiguration(); } catch { canRetry = false; }
+            return { canRetry, error: connectionError };
         });
-        ipcMain.handle('connection:open', (event, value) => {
+        ipcMain.handle('connection:retry', event => {
             if (!trustedConnectionSender(event)) throw new Error('无效请求');
-            return connect(value);
+            return connect();
         });
-        const config = readConfiguration();
-        if (config.serverUrl) await connect(config.serverUrl);
-        else showConnection();
+        await connect();
         const launch = pendingOAuthLaunch || process.argv.find(value => /^imapp:/i.test(value));
         pendingOAuthLaunch = null;
         if (launch) await handleOAuthLaunch(launch);
     });
-    // Window replacement while switching servers must not terminate the application.
+    // A connection retry replacing a window must not terminate the application.
     app.on('window-all-closed', quitIfFinished);
 }
 

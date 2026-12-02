@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["修复 GitHub 登录因服务端出站地址失效而失败的问题。", "授权结果区分网络异常与用户取消，重复打开成功回调不再误报失败。", "服务端定期检查并恢复经过官方地址范围和 TLS 验证的 GitHub 路由。"],
+  "desktopReleaseNotes": ["移除服务器地址填写界面和托盘切换服务器入口。", "安装版固定连接服务站点，旧本地地址配置和运行环境覆盖不再生效。", "连接失败仅提供重新连接，不再允许提交任意服务器地址。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

@@ -37,18 +37,11 @@ const path = require('node:path');
     const profile = await fs.mkdtemp(path.resolve(__dirname, '../../.dbg/layout-smoke-'));
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
     const executable = process.env.IM_DESKTOP_TEST_EXECUTABLE;
-    if (executable && process.env.IM_DESKTOP_TEST_SERVER_URL) {
-        await fs.writeFile(path.join(profile, 'connection.json'), JSON.stringify({ serverUrl: process.env.IM_DESKTOP_TEST_SERVER_URL }));
-    }
+    if (!executable) env.IM_DESKTOP_SERVER_URL = process.env.IM_DESKTOP_TEST_SERVER_URL || 'http://localhost:3000';
     const application = await electron.launch({ executablePath: executable || require('electron'), args: [...(executable ? [] : [path.resolve(__dirname, '..')]), `--user-data-dir=${profile}`], env });
     try {
         const connection = await application.firstWindow();
         let page = connection;
-        if (!executable) {
-            await connection.locator('#server').fill(process.env.IM_DESKTOP_TEST_SERVER_URL || 'http://localhost:3000');
-            const next = application.waitForEvent('window');
-            await connection.getByRole('button', { name: '连接', exact: true }).click(); page = await next;
-        }
         if (!executable || process.env.IM_DESKTOP_TEST_SERVER_URL) {
             await page.getByText('欢迎回来', { exact: true }).waitFor();
             await page.addInitScript(baseUrl => { window.__IMAPP_CONFIG__ = { baseUrl, allowInsecureHttp: new URL(baseUrl).protocol === 'http:' }; }, base);

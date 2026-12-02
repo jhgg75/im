@@ -4,22 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-  <title>连接 IM</title>
+  <title>IM</title>
   <link rel="stylesheet" href="connection.css">
 </head>
 <body>
   <main>
     <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#07c160"/><path d="M17 19h30v22H29l-9 7v-7h-3z" fill="white"/><circle cx="25" cy="30" r="2" fill="#07c160"/><circle cx="32" cy="30" r="2" fill="#07c160"/><circle cx="39" cy="30" r="2" fill="#07c160"/></svg>
-    <h1>连接 IM</h1>
-    <p>连接你的服务器，开始聊天。</p>
+    <h1>暂时无法连接</h1>
+    <p>请检查网络连接后重试。</p>
     <form id="connection-form">
-      <label for="server">服务器地址</label>
-      <input id="server" name="server" type="url" placeholder="https://你的服务器地址" autocomplete="url" required autofocus aria-describedby="hint error">
-      <span id="hint">使用服务器的 HTTPS 根地址。</span>
       <div id="error" role="alert" aria-live="polite"></div>
-      <button id="connect" type="submit">连接</button>
+      <button id="connect" type="submit">重新连接</button>
     </form>
-    <footer>聊天记录与账号由服务器统一管理</footer>
   </main>
   <script src="connection.js"></script>
 </body>
