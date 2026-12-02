@@ -1,8 +1,9 @@
 const heading=document.querySelector('#heading'),description=document.querySelector('#description'),primary=document.querySelector('#primary'),secondary=document.querySelector('#secondary'),notes=document.querySelector('#notes'),error=document.querySelector('#error');
 let primaryAction='check',secondaryAction='close',busy=false;
 function render(state){
+ document.documentElement.dataset.imTheme=state.theme==='dark'?'dark':'light';
  const status=state.status,version=state.availableVersion||state.version||'';document.body.classList.toggle('release-notes',status==='release-notes');
- heading.textContent=status==='downloading'||status==='installing'?'正在更新…':status==='checking'?'正在检查更新…':status==='current'?'当前已是最新版本':status==='error'?'更新未完成':status==='release-notes'?'IM '+version:'Windows IM '+version;
+ heading.textContent=status==='downloading'||status==='installing'?'正在更新…':status==='checking'?'正在检查更新…':status==='current'?'当前已是最新版本':status==='error'?'更新未完成':'IM '+version;
  description.textContent=status==='available'?'发现新版本，下载后可继续聊天':status==='downloaded'?'更新已准备就绪，重启后生效':status==='installed'?'已更新到最新版本':status==='current'?'IM '+state.version:status==='downloading'?'正在下载更新…':status==='installing'?'正在准备重启…':'';
  notes.hidden=!['available','release-notes'].includes(status);notes.textContent=state.notes||'';error.textContent=state.error||'';
  document.querySelector('#progress-wrap').hidden=!['downloading','installing'].includes(status);const percent=Math.max(0,Math.min(100,Number(state.percent)||0));document.querySelector('#progress').value=percent;document.querySelector('#percent').textContent=status==='installing'?'':percent+'%';

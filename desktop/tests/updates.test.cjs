@@ -84,3 +84,19 @@ test('The custom update window receives verified state, cancellation is recovera
     updater.downloadUpdate = async () => [file]; await manager.download(); assert.equal(manager.state().status, 'downloaded');
     await manager.install(); assert.equal(installs, 1); assert.deepEqual(recorded, [{ version:manifest.version,notes:manifest.releaseNotes }]);
 });
+
+test('Presentation failure never falls back to a native download or restart confirmation', async () => {
+    const dialogs = [], updater = new EventEmitter();
+    updater.setFeedURL = () => {};
+    updater.checkForUpdates = async () => ({ updateInfo: info(manifest) });
+    updater.downloadUpdate = () => assert.fail('A failed UI must not download');
+    const manager = createDesktopUpdater({ app: { isPackaged: true, getVersion: () => '1.0.11' },
+        dialog: { showMessageBox: async (...args) => { dialogs.push(args.at(-1)); return { response: 0 }; } },
+        net: { fetch: async () => Response.json({ success: true, data: envelope(manifest) }) }, updater,
+        getOrigin: () => 'https://im.example', getPublicKey: () => publicPem, getWindow: () => null, beforeInstall: () => assert.fail('Must not install'),
+        ui: { update: () => {}, show: async () => { throw Error('Simulated unavailable presentation'); } } });
+    await manager.check({ manual: true });
+    assert.equal(manager.state().status, 'error');
+    assert(dialogs.every(dialog => dialog.type === 'error' && dialog.buttons.join() === '关闭'));
+    manager.dispose();
+});

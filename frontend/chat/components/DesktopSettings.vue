@@ -55,6 +55,7 @@
                 <text v-else-if="updateState.status === 'downloading'" class="settings-description rail-update-status" role="status">正在下载 {{ updateState.percent || 0 }}%</text>
                 <text v-else-if="updateState.status === 'current'" class="settings-description rail-update-status" role="status">当前已是最新可用版本</text>
                 <text v-else-if="updateState.status === 'error'" class="settings-error" role="alert">{{ updateState.error }}</text>
+                <text v-if="updateSupported && !integratedUpdatesSupported" class="settings-description rail-legacy-update-hint">当前客户端使用旧版更新窗口，完成本次升级后将使用 IM 内置更新提示。</text>
                 <view class="settings-row"><text>使用帮助</text><button class="settings-small-button" role="button" tabindex="0" :aria-expanded="showHelp" @tap="showHelp = !showHelp">{{ showHelp ? '收起帮助' : '查看帮助' }}</button></view>
                 <view v-if="showHelp" class="settings-help"><text>在通讯录中搜索并添加好友，也可发起群聊。</text><text>文件可拖入聊天区，确认后发送；粘贴图片后点击发送。</text><text>电脑端和移动端可同时登录，同类设备的新登录会替换旧登录。</text><text>关闭电脑客户端会收起到托盘，在托盘菜单中可退出程序。</text></view>
                 <view class="settings-about-footer"><button class="settings-text-button" role="button" tabindex="0" @tap="$emit('feedback')">意见反馈</button><text>IM 即时通讯</text></view>
@@ -95,6 +96,7 @@ export default {
         themePreference() { return appearancePreference.value; },
         fontSize() { return desktopFontSize.value; },
         sendShortcut() { return desktopSendShortcut.value; },
+        integratedUpdatesSupported() { return typeof window !== 'undefined' && typeof window.imDesktop?.updateUI?.ready === 'function'; },
         cacheSupported() { return typeof window !== 'undefined' && !!window.imDesktop?.chatCache; }
     },
     watch: { busy(value) { this.$emit('busy-change', value); } },
@@ -215,7 +217,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--wx-brand);
 .settings-avatar-field { align-items: center; }
 .settings-edit-avatar { flex: 0 0 48px; width: 48px; height: 48px; border-radius: 6px; overflow: hidden; }
 .settings-change-avatar { margin: 0 0 0 auto; }
-.settings-save { margin-left: auto; }
+.settings-save { margin-left: auto; background: var(--wx-conversation-selected); color: var(--wx-conversation-selected-title); }
+.settings-save:hover { background: var(--wx-conversation-selected); }
 .settings-error { display: block; margin: 9px 0; color: var(--wx-danger); font-size: 12px; line-height: 1.6; }
 .settings-error button { margin-left: 10px; }
 .settings-status { display: block; margin-top: 10px; color: var(--wx-brand-deep); font-size: 12px; }

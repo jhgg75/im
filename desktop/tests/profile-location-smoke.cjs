@@ -67,6 +67,12 @@ const { _electron: electron } = require('playwright');
             await page.getByLabel('外观', { exact: true }).selectOption(theme); await page.locator('.rail-dialog-close').click();
             await page.locator('.uni-tabbar__item').nth(0).click(); await page.locator('.conversation-row').first().click();
             const selected = await page.locator('.conversation-row.selected').evaluate(element => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element.querySelector('.name')).color }));
+            await settings(); await page.getByRole('button', { name: '编辑资料', exact: true }).click();
+            const save = page.locator('.settings-save'); await save.hover();
+            const saveColors = await save.evaluate(element => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element).color }));
+            assert.deepEqual(saveColors, selected, theme + ' profile save button matches the conversation selection, including hover');
+            await page.screenshot({ path: path.resolve('output/desktop/profile-save-' + theme + '-1.0.26.png') });
+            await page.locator('.rail-dialog-close').click();
             await page.locator('.uni-tabbar__item').nth(2).click();
             const button = page.locator('.empty-publish-action'); await button.waitFor();
             const actual = await button.evaluate(element => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element).color }));
@@ -78,7 +84,7 @@ const { _electron: electron } = require('playwright');
             await page.screenshot({ path: path.resolve('output/desktop/profile-location-' + theme + '-1.0.25.png') });
             await card.locator('.profile-close').click();
         }
-        console.log('PASS: light/dark publish button colors exactly match conversation selection; profile card stays inside the window');
+        console.log('PASS: light/dark publish and profile save button colors exactly match conversation selection; profile card stays inside the window');
     } finally {
         await application.evaluate(async ({ app, clipboard }) => { if (app.qaClipboardSnapshot) await clipboard.write(app.qaClipboardSnapshot); }).catch(() => {});
         await application.close();

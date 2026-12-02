@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.25",
+  "version": "1.0.26",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["用户资料卡和设置中的账号支持点击复制。", "个人资料可编辑国家或地区、所在地区，并在个人详情中展示。", "朋友圈发表动态按钮使用与会话选中项一致的主题颜色。"],
+  "desktopReleaseNotes": ["检查更新、下载进度及重启更新使用 IM 内置提示，跟随浅色和深色外观。", "个人资料保存按钮与会话选中项使用相同颜色，悬停时保持一致。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
@@ -30,6 +30,7 @@
       "oauth-return.cjs",
       "updates.cjs",
       "update-window.cjs",
+      "update-presenter.cjs",
       "preload.cjs",
       "chat-preload.cjs",
       "local-chat-cache.cjs",

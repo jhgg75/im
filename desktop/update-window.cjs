@@ -8,10 +8,11 @@ function createUpdateWindow({ getUpdater, getMainWindow, onStart }) {
     const file = path.join(root, 'update-window.html'), url = pathToFileURL(file).href;
     const receipt = path.join(app.getPath('userData'), 'installed-release.json');
     let window, opening, displayState, showingRelease = false, releaseAcknowledged = false;
+    const snapshot = () => ({ ...displayState, theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' });
     const trusted = event => window && !window.isDestroyed() && event.sender === window.webContents &&
         event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === url;
     async function acknowledgeRelease() { showingRelease = false; releaseAcknowledged = true; await fs.rm(receipt, { force: true }); }
-    ipcMain.handle('update-window:state', event => trusted(event) ? displayState : null);
+    ipcMain.handle('update-window:state', event => trusted(event) ? snapshot() : null);
     ipcMain.handle('update-window:action', async (event, action) => {
         if (!trusted(event)) throw Error('无效请求');
         const manager = getUpdater();
@@ -28,7 +29,7 @@ function createUpdateWindow({ getUpdater, getMainWindow, onStart }) {
     function update(state, force = false) {
         if (showingRelease && !force) return;
         displayState = { ...state };
-        if (window && !window.isDestroyed()) window.webContents.send('update-window:state', displayState);
+        if (window && !window.isDestroyed()) window.webContents.send('update-window:state', snapshot());
     }
     async function show(state) {
         update(state, showingRelease);
@@ -36,12 +37,22 @@ function createUpdateWindow({ getUpdater, getMainWindow, onStart }) {
         if (window && !window.isDestroyed()) { window.show(); window.focus(); return; }
         opening = (async () => {
             const parent = getMainWindow();
+            const surface = () => nativeTheme.shouldUseDarkColors ? '#2b2b2c' : '#fafafa';
+            const overlay = () => ({ color: surface(), symbolColor: nativeTheme.shouldUseDarkColors ? '#b4b4b8' : '#666666', height: 32 });
             window = new BrowserWindow({ width: 550, height: 410, resizable: false, maximizable: false, show: false,
-                title: '新版本', autoHideMenuBar: true, backgroundColor: '#f7f7f7',
+                title: '软件更新', autoHideMenuBar: true, backgroundColor: surface(),
                 ...(parent && !parent.isDestroyed() ? { parent } : {}),
-                ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color:'#f7f7f7',symbolColor:'#777',height:32 } } : {}),
+                ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: overlay() } : {}),
                 webPreferences: { preload:path.join(root,'update-window-preload.cjs'),partition:'im-update-window',nodeIntegration:false,contextIsolation:true,sandbox:true } });
             const created = window; created.setMenu(null);
+            const syncTheme = () => {
+                if (created.isDestroyed()) return;
+                created.setBackgroundColor(surface());
+                if (process.platform === 'win32') created.setTitleBarOverlay(overlay());
+                created.webContents.send('update-window:state', snapshot());
+            };
+            nativeTheme.on('updated', syncTheme);
+            created.once('closed', () => nativeTheme.removeListener('updated', syncTheme));
             created.webContents.setWindowOpenHandler(() => ({ action:'deny' }));
             created.webContents.on('will-navigate', event => event.preventDefault());
             created.on('closed', () => { if (window === created) { window = null; if (showingRelease) acknowledgeRelease().catch(()=>{}); } });

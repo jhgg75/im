@@ -8,6 +8,7 @@ const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
 const { createDesktopChatCache } = require('./local-chat-cache.cjs');
 const { createUpdateWindow } = require('./update-window.cjs');
+const { createUpdatePresenter } = require('./update-presenter.cjs');
 const { scheme: oauthScheme, createOAuthReturn } = require('./oauth-return.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
@@ -152,7 +153,7 @@ function createTray() {
     const menu = Menu.buildFromTemplate([
         { label: `打开 ${productName}`, click: () => restoreWindow() },
         { label: '重新加载', click: () => connect() },
-        { label: `检查更新（${app.getVersion()}）`, id: 'check-updates', click: () => desktopUpdater?.check({ manual: true }) },
+        { label: `检查更新（${app.getVersion()}）`, id: 'check-updates', click: () => { restoreWindow(); void desktopUpdater?.check({ manual: true }); } },
         { label: `关于 ${productName}`, click: () => dialog.showMessageBox({ type: 'info', title: `关于 ${productName}`, message: `${productName} ${app.getVersion()}` }) },
         { type: 'separator' },
         { label: `退出 ${productName}`, click: () => app.quit() }
@@ -329,7 +330,8 @@ else {
         createTray();
         imageViewer = createImageViewer({ getOrigin: () => activeOrigin });
         const { autoUpdater } = require('electron-updater');
-        updateWindow = createUpdateWindow({ getUpdater: () => desktopUpdater, getMainWindow: () => window, onStart: () => restoreWindow() });
+        updateWindow = createUpdatePresenter({ ipcMain, getWindow: () => window, getUpdater: () => desktopUpdater, trusted: trustedChatSender,
+            fallback: createUpdateWindow({ getUpdater: () => desktopUpdater, getMainWindow: () => window, onStart: () => restoreWindow() }) });
         desktopUpdater = createDesktopUpdater({ app, dialog, net, updater: autoUpdater,
             ui: updateWindow,
             getOrigin: () => activeOrigin, getPublicKey: () => readConfiguration().updatePublicKey || '', getWindow: () => window,
@@ -420,6 +422,7 @@ else {
         ipcMain.on('chat:close-image-viewer', event => { if (trustedChatSender(event)) imageViewer?.close(); });
         ipcMain.handle('chat:check-updates', event => {
             if (!trustedChatSender(event)) throw new Error('无效请求');
+            restoreWindow();
             return desktopUpdater?.check({ manual: true });
         });
         ipcMain.handle('connection:read', event => {

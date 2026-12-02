@@ -40,7 +40,7 @@ async function hashFile(file) {
 }
 
 function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicKey, getWindow, beforeInstall, ui, onState = () => {} }) {
-    let status = 'idle', approved, pendingFile, checking = false, prompting = false, startTimer;
+    let status = 'idle', approved, pendingFile, checking = false, startTimer;
     let state = { status, version: app.getVersion() };
     let activeDownload;
     updater.autoDownload = false;
@@ -73,16 +73,16 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
     });
 
     async function check({ manual = false, prompt = true } = {}) {
-        if (checking || status === 'downloading' || prompting) return state;
+        if (checking || status === 'downloading') return state;
         if (status === 'downloaded' && approved?.origin === getOrigin()) {
             if (prompt) await offerRestart(); return state;
         }
         const origin = getOrigin(), publicKey = getPublicKey();
         if (!app.isPackaged || !origin || !publicKey) {
-            if (manual) await message({ type: 'info', title: '检查更新', message: !publicKey ? '此安装包尚未配置更新验证信息，请安装支持更新的版本' : '连接服务器后可检查更新', buttons: ['确定'] });
+            if (manual) await fail(Error(!publicKey ? '此安装包尚未配置更新验证信息，请安装支持更新的版本' : '连接服务器后可检查更新'), true);
             return state;
         }
-        checking = true; approved = undefined; pendingFile = undefined; setState({ status: 'checking', error: '' });
+        checking = true; approved = undefined; pendingFile = undefined; setState({ status: 'checking', error: '', availableVersion: undefined, notes: '', percent: undefined });
         if (manual) await showUI();
         try {
             const response = await net.fetch(new URL('/api/desktop-updates/windows-x64/latest', origin).href,
@@ -101,23 +101,15 @@ function createDesktopUpdater({ app, dialog, net, updater, getOrigin, getPublicK
             if (getOrigin() !== origin) { setState({ status: 'idle' }); return state; }
             approved = manifest; setState({ status: 'available', availableVersion: manifest.version, notes: manifest.releaseNotes });
             if (prompt) {
-                if (await showUI()) return state;
-                prompting = true;
-                try {
-                    const choice = await message({ type: 'info', title: '发现新版本', message: `${app.getName()} ${manifest.version} 可更新`,
-                        detail: manifest.releaseNotes + '\n\n点击下载后可继续聊天，下载完成后由你选择重启更新。', buttons: ['下载更新', '稍后'], defaultId: 0, cancelId: 1 });
-                    if (choice.response === 0) { checking = false; await download(); }
-                } finally { prompting = false; }
+                if (!await showUI()) throw Error('更新界面无法打开，请重新检查更新');
             }
         } catch (error) { await fail(error, manual); }
         finally { checking = false; }
         return state;
     }
-    async function current() { if (!await showUI()) await message({ type: 'info', title: '检查更新', message: `当前版本 ${app.getVersion()}，暂无可用更新`, buttons: ['确定'] }); }
+    async function current() { if (!await showUI()) throw Error('更新界面无法打开，请重新检查更新'); }
     async function offerRestart() {
-        if (await showUI()) return;
-        const choice = await message({ type: 'info', title: '更新已就绪', message: `${approved.version} 已下载`, detail: '聊天记录和登录配置会保留。保存当前工作后，点击重启更新。', buttons: ['重启并更新', '稍后'], defaultId: 0, cancelId: 1 });
-        if (choice.response === 0) await install();
+        if (!await showUI()) throw Error('更新界面无法打开，请重新检查更新');
     }
     async function download({ prompt = true } = {}) {
         if (status !== 'available' || !approved || checking || approved.origin !== getOrigin()) return state;

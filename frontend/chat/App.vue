@@ -9,6 +9,9 @@ import { conversationApi, momentApi } from './utils/api.js';
 import { syncTabBarBadges } from './utils/tabbar.js';
 import { resetDesktopCacheSession } from './utils/desktopCache.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
+// #ifdef H5
+import { initializeDesktopUpdates } from './utils/desktopUpdates.js';
+// #endif
 
 export default {
     onLaunch() {
@@ -18,6 +21,7 @@ export default {
         initializeAppearance();
         initializeDesktopPreferences();
         // #ifdef H5
+        this.stopDesktopUpdates = initializeDesktopUpdates();
         this.stopTrayActions = window.imDesktop?.onTrayAction?.(this.handleDesktopTrayAction);
         if (typeof document !== 'undefined' && (!document.title || document.title === 'undefined')) {
             document.title = 'IM即时通讯';
@@ -49,6 +53,7 @@ export default {
 
     onUnload() {
         this.stopTrayActions?.();
+        this.stopDesktopUpdates?.();
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
