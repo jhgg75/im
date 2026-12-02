@@ -18,7 +18,16 @@ public sealed class ExternalLoginService(OAuthLoginFlows flows, ExternalOAuthCli
         {
             throw new InvalidOperationException("第三方登录尚未配置，请使用账号密码登录");
         }
-        var flow = flows.Create(ExternalLoginProvider.Normalize(provider), ClientPlatform.Normalize(request.ClientType));
+        if (request.ReturnTarget is not ("web" or "desktop"))
+        {
+            throw new ArgumentException("授权返回入口只支持 web 或 desktop");
+        }
+        var platform = ClientPlatform.Normalize(request.ClientType);
+        if (request.ReturnTarget == "desktop" && platform != ClientPlatform.Pc)
+        {
+            throw new ArgumentException("桌面回跳仅支持电脑端登录");
+        }
+        var flow = flows.Create(ExternalLoginProvider.Normalize(provider), platform, request.ReturnTarget);
         return new OAuthLoginStartResponse
         {
             Provider = provider,
@@ -26,6 +35,8 @@ public sealed class ExternalLoginService(OAuthLoginFlows flows, ExternalOAuthCli
             Ticket = flow.Ticket, Secret = flow.TakeSecret(), ExpiresAt = flow.ExpiresAt
         };
     }
+
+    public string GetReturnTarget(string provider, string? ticket) => flows.Find(provider, ticket)?.ReturnTarget ?? "web";
 
     public string BeginAuthorization(string provider, string ticket, Action<string> setCorrelation)
     {

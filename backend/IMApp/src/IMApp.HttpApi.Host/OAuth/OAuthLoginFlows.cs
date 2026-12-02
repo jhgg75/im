@@ -12,7 +12,7 @@ public sealed class OAuthLoginFlows
     private readonly object _gate = new();
     public SemaphoreSlim RedemptionGate { get; } = new(1, 1);
 
-    public Flow Create(string provider, string platform)
+    public Flow Create(string provider, string platform, string returnTarget)
     {
         lock (_gate)
         {
@@ -24,7 +24,7 @@ public sealed class OAuthLoginFlows
             {
                 throw new InvalidOperationException("登录请求较多，请稍后再试");
             }
-            var flow = new Flow(provider, platform);
+            var flow = new Flow(provider, platform, returnTarget);
             _flows.Add(flow.Ticket, flow);
             return flow;
         }
@@ -56,8 +56,9 @@ public sealed class OAuthLoginFlows
     public static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
     public static string Challenge(string value) => Convert.ToBase64String(Hash(value)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    public sealed class Flow(string provider, string platform)
+    public sealed class Flow(string provider, string platform, string returnTarget)
     {
+        public string ReturnTarget { get; } = returnTarget;
         public string Provider { get; } = provider;
         public string Ticket { get; } = RandomToken();
         public string Secret { get; private set; } = RandomToken();

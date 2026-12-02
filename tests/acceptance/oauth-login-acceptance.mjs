@@ -139,6 +139,19 @@ try {
         assert.equal(response.status, 200); assert.equal(JSON.parse(text).data.enabled, true); assert(!text.includes(password));
     });
     await check('invalid client type cannot start authorization', async () => assert.equal((await request(`/api/auth/${providerName}/start`, { clientType: 'extra' })).status, 400));
+    await check('invalid or mobile desktop-return targets cannot start authorization', async () => {
+        assert.equal((await request(`/api/auth/${providerName}/start`, { clientType: 'pc', returnTarget: 'imapp://evil' })).status, 400);
+        assert.equal((await request(`/api/auth/${providerName}/start`, { clientType: 'mobile', returnTarget: 'desktop' })).status, 400);
+    });
+    await check('callback return follows the initiating surface and contains no login secrets', async () => {
+        const web = await begin('pc'); const result = await finish(web, profile(9021050));
+        assert.match(result.html, /href="\/#\/pages\/login\/login"/); assert(!result.html.includes('imapp://'));
+        const desktop = await api(`/api/auth/${providerName}/start`, { clientType: 'pc', returnTarget: 'desktop' });
+        const completed = await finish(desktop, profile(9021051));
+        assert.match(completed.html, new RegExp('imapp://oauth/complete\\?provider=' + providerName + '&amp;ticket=' + desktop.ticket));
+        assert(!completed.html.includes(desktop.secret)); assert(!completed.html.includes('access_token'));
+        assert.equal((await poll(desktop)).status, 'completed');
+    });
     const first = await begin('pc');
     await check('provider-mixed tickets cannot be polled, cancelled or exchanged', async () => {
         const other = providerName === 'github' ? 'gitee' : 'github';
@@ -153,8 +166,9 @@ try {
         assert.equal((await poll(first)).status, 'pending');
     });
     await check('forged state and missing browser correlation never exchange a provider code', async () => {
+        const before = exchanges;
         await fetch(base + `/api/auth/${providerName}/callback?state=` + first.ticket + '&code=forged');
-        assert.equal(exchanges, 0); assert.equal((await poll(first)).status, 'pending');
+        assert.equal(exchanges, before); assert.equal((await poll(first)).status, 'pending');
     });
     let firstResult, pc;
     await check(providerName + ' authorization uses the provider protocol and creates one IM account', async () => {
@@ -219,7 +233,7 @@ try {
         assert.equal(db3.prepare(`SELECT COUNT(*) AS count FROM Users WHERE ${identityColumn} = ?`).get(9021001).count, 1); db3.close();
     });
     if (process.env.IM_TEST_OAUTH_UI === 'true') {
-        for (const script of ['desktop/tests/oauth-login-smoke.cjs', 'tests/acceptance/oauth-web-login-smoke.mjs']) {
+        for (const script of ['desktop/tests/oauth-login-smoke.cjs', 'desktop/tests/oauth-return-coldstart-smoke.cjs', 'tests/acceptance/oauth-web-login-smoke.mjs']) {
             nextProfile = profile(script.startsWith('desktop') ? 9022001 : 9022002, 'GitHub界面验收');
             const test = spawn(process.execPath, [script], { env: { ...process.env, IM_TEST_API_URL: base }, stdio: 'inherit', windowsHide: true });
             const code = await new Promise(done => test.once('exit', done)); assert.equal(code, 0, script);

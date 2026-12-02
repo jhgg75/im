@@ -2,6 +2,8 @@
 
 ## GitHub / Gitee OAuth 2.0
 
+桌面回跳验收同时覆盖托盘实例唤醒、无效链接拒绝、DPAPI加密交接以及退出客户端后凭回跳参数恢复登录；回调页分别检查网页返回链接与桌面 `imapp://` 链接。Windows安装器注册可另设 `IM_NSIS_COMPILER` 后运行 `node desktop/tests/oauth-protocol-installer.cjs`，使用独立临时协议验证路径含空格时的引号和卸载所有权判断，不覆盖用户的IM协议。
+
 先构建API，再设置 `IM_TEST_API_DLL` 为构建的 `IMApp.HttpApi.Host.dll` 并执行 `node tests/acceptance/oauth-login-acceptance.mjs`。可额外设置 `IM_TEST_LEGACY_API_DLL` 为旧版API程序集，验证已有数据库升级后账号及会话保留。该脚本自行启动隔离SQLite/API和本地GitHub模拟端，不读取真实GitHub密钥或连接公网数据库。覆盖state、PKCE、浏览器关联Cookie、一次性兑换、错误和取消、首次注册、同名隔离、跨端会话、刷新退出、并发注册和封禁/删除边界。设置 `IM_TEST_OAUTH_PROVIDER=github` 或 `gitee` 分别运行两种平台；额外设置 `IM_TEST_OAUTH_UI=true`、`IM_DESKTOP_TEST_EXECUTABLE` 为本次安装版EXE、`PLAYWRIGHT_BROWSERS_PATH` 为独立测试浏览器目录，可验证桌面自动登录、Web弹窗、移动浏览器回跳和深浅主题选中颜色。模拟端地址只在显式Testing环境允许，并强制loopback；生产始终使用对应平台官方端点。
 
 使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。

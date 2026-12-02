@@ -8,6 +8,16 @@ contextBridge.exposeInMainWorld('imDesktop', {
     canReadMessages: () => ipcRenderer.invoke('chat:can-read'),
     getUpdateState: () => ipcRenderer.invoke('chat:update-state'),
     checkForUpdates: () => ipcRenderer.invoke('chat:check-updates'),
+    oauthReturn: {
+        register: flow => ipcRenderer.invoke('chat:oauth-register', flow),
+        pending: () => ipcRenderer.invoke('chat:oauth-pending'),
+        clear: flow => ipcRenderer.invoke('chat:oauth-clear', flow),
+        onWake: callback => {
+            const listener = (_event, value) => callback(value);
+            ipcRenderer.on('chat:oauth-return', listener);
+            return () => ipcRenderer.removeListener('chat:oauth-return', listener);
+        }
+    },
     previewImages: selection => ipcRenderer.invoke('chat:preview-images', selection),
     closeImageViewer: () => ipcRenderer.send('chat:close-image-viewer'),
     chatCache: {

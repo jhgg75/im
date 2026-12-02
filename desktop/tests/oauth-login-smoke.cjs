@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { _electron: electron } = require('playwright');
+const { spawn } = require('node:child_process');
 
 (async () => {
     const base = process.env.IM_TEST_API_URL;
@@ -33,10 +34,31 @@ const providerName=process.env.IM_TEST_OAUTH_PROVIDER||'github',label=providerNa
         const redirect = await fetch(url, { redirect: 'manual' });
         assert.equal(redirect.status, 302); const cookie = redirect.headers.get('set-cookie').split(';')[0];
         const authorized = await fetch(redirect.headers.get('location'), { redirect: 'manual' });
-        await fetch(authorized.headers.get('location'), { headers: { Cookie: cookie } });
+        const window = await application.browserWindow(page);
+        await window.evaluate(window => window.hide());
+        const result = await fetch(authorized.headers.get('location'), { headers: { Cookie: cookie } });
+        const html = await result.text();
+        const returnLink = html.match(/href="(imapp:[^"]+)"/)?.[1].replaceAll('&amp;', '&');
+        assert(returnLink, 'Desktop authorization must return a native application link');
         await page.locator('.conversation-pane').waitFor();
+        assert(await window.evaluate(window => window.isVisible()), 'Successful desktop OAuth restores the client');
+        async function invokeReturn(link) {
+            const child = spawn(process.env.IM_DESKTOP_TEST_EXECUTABLE || path.resolve('output/desktop/win-unpacked/IM.exe'), ['--user-data-dir=' + profile, link], { env, windowsHide: true, stdio: 'ignore' });
+            const code = await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => { child.kill(); reject(Error('OAuth return secondary process did not exit')); }, 10000);
+                child.once('exit', code => { clearTimeout(timer); resolve(code); });
+            });
+            assert.equal(code, 0);
+        }
+        await window.evaluate(window => window.hide());
+        await invokeReturn(returnLink.replace(/ticket=[\w-]+/, 'ticket=' + 'x'.repeat(43)));
+        assert.equal(await window.evaluate(window => window.isVisible()), false, 'Unmatched return must not wake the app');
+        await invokeReturn(returnLink);
+        for (let attempt = 0; attempt < 30 && !await window.evaluate(window => window.isVisible()); attempt++) await page.waitForTimeout(50);
+        assert(await window.evaluate(window => window.isVisible()), 'Matching return must restore the existing tray instance');
+        assert.equal(new URL(page.url()).origin, base);
         assert.equal(await page.evaluate(() => sessionStorage.getItem('im-oauth-login-flow')), null);
-        console.log('PASS: packaged EXE GitHub button opens the system-browser handoff and automatically logs in without a password');
+        console.log('PASS: packaged EXE authorization restores the client; matching native return wakes the existing instance and unmatched tickets are ignored');
         const token = await page.evaluate(() => localStorage.getItem('token'));
         const current = await (await fetch(base + '/api/users/me', { headers: { Authorization: 'Bearer ' + token } })).json(); assert(current.success);
         const conversation = await (await fetch(base + '/api/conversations/private', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ targetUserId: current.data.id }) })).json();

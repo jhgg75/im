@@ -94,7 +94,7 @@ export default {
             return this.form.username.length >= 3 && this.form.password.length >= 6;
         }
     },
-    onLoad() {
+    async onLoad() {
         this.notice = uni.getStorageSync('chat-session-notice') || '';
         uni.removeStorageSync('chat-session-notice');
         const savedAccount = uni.getStorageSync('loginAccount');
@@ -115,7 +115,16 @@ export default {
         for (const provider of ['github', 'gitee']) {
             authApi.oauthStatus(provider).then(result => { this.providersEnabled[provider] = !!result.enabled; }).catch(() => { this.providersEnabled[provider] = false; });
         }
-        const pending = pendingOAuthFlow();
+        let pending = pendingOAuthFlow();
+        // #ifdef H5
+        this.stopOAuthWake = window.imDesktop?.oauthReturn?.onWake(action => {
+            if (this.oauthFlow?.ticket === action.ticket && this.oauthFlow?.provider === action.provider && !this.oauthPolling) this.pollOAuthLogin();
+        });
+        if (!pending && window.imDesktop?.oauthReturn) {
+            try { pending = await window.imDesktop.oauthReturn.pending(); }
+            catch { this.notice = '未能恢复之前的授权，请重新登录'; }
+        }
+        // #endif
         if (pending) {
             this.oauthFlow = pending;
             this.oauthProvider = pending.provider;
@@ -127,6 +136,7 @@ export default {
         if (this.oauthLoading && !this.oauthPolling) this.pollOAuthLogin();
     },
     onUnload() {
+        this.stopOAuthWake?.();
         clearTimeout(this.oauthTimer);
         this.oauthStopped = true;
     },
@@ -197,6 +207,10 @@ export default {
                 }
                 this.oauthFlow = flow;
                 rememberOAuthFlow(flow);
+                // #ifdef H5
+                if (window.imDesktop?.oauthReturn) await window.imDesktop.oauthReturn.register(flow);
+                // #endif
+                if (this.oauthStopped || attempt !== this.oauthAttempt) return;
                 openOAuthAuthorization(flow, popup);
                 this.pollOAuthLogin();
             } catch (error) {
@@ -219,6 +233,9 @@ export default {
                 if (result.status === 'completed') {
                     forgetOAuthFlow();
                     this.oauthPopup?.close();
+                    // #ifdef H5
+                    await window.imDesktop?.oauthReturn?.clear({ provider: flow.provider, ticket: flow.ticket, completed: true });
+                    // #endif
                     await this.completeLogin(result.login);
                     this.oauthFlow = null;
                     this.oauthLoading = false;
@@ -231,6 +248,9 @@ export default {
                 if (!this.oauthStopped && this.oauthFlow === flow) {
                     this.notice = error.message || '第三方登录失败，请重新尝试';
                     forgetOAuthFlow();
+                    // #ifdef H5
+                    window.imDesktop?.oauthReturn?.clear({ provider: flow.provider, ticket: flow.ticket, completed: true }).catch(() => {});
+                    // #endif
                     this.oauthLoading = false;
                     this.oauthFlow = null;
                     this.oauthPopup?.close();
@@ -250,6 +270,9 @@ export default {
             forgetOAuthFlow();
             this.oauthPopup?.close();
             if (flow) {
+                // #ifdef H5
+                await window.imDesktop?.oauthReturn?.clear({ provider: flow.provider, ticket: flow.ticket });
+                // #endif
                 try { await authApi.cancelOAuthLogin(flow.provider, { ticket: flow.ticket, secret: flow.secret }); }
                 catch { /* The handoff may already have expired or been consumed. */ }
             }

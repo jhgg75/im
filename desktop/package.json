@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["支持 GitHub 和 Gitee 一键登录，首次授权自动注册 IM 账号。", "通过系统浏览器授权，沿用 PC 和移动端会话规则。", "朋友圈选中颜色与会话列表保持一致。"],
+  "desktopReleaseNotes": ["修复第三方授权完成后无法唤醒 IM 客户端的问题。", "桌面授权返回客户端，网页授权继续返回网页。", "支持托盘恢复和客户端退出后的授权回跳。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
@@ -21,11 +21,13 @@
     "appId": "com.imapp.desktop",
     "productName": "IM",
     "asar": true,
+    "protocols": [{ "name": "IM 登录", "schemes": ["imapp"] }],
     "directories": {
       "output": "../output/desktop"
     },
     "files": [
       "main.cjs",
+      "oauth-return.cjs",
       "updates.cjs",
       "update-window.cjs",
       "preload.cjs",

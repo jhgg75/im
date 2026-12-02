@@ -8,6 +8,7 @@ const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
 const { createDesktopChatCache } = require('./local-chat-cache.cjs');
 const { createUpdateWindow } = require('./update-window.cjs');
+const { scheme: oauthScheme, createOAuthReturn } = require('./oauth-return.cjs');
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
@@ -37,6 +38,8 @@ let pendingTrayAction;
 let desktopUpdater;
 let updateWindow;
 let imageViewer;
+let oauthReturn;
+let pendingOAuthLaunch;
 let localChatCache;
 let trayActionTimer;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
@@ -299,16 +302,30 @@ function trustedChatSender(event) {
         isSameOrigin(event.senderFrame.url, activeOrigin);
 }
 
+async function handleOAuthLaunch(value) {
+    if (!oauthReturn || !activeOrigin) { pendingOAuthLaunch = value; return; }
+    const action = await oauthReturn.accept(value);
+    if (!action) return;
+    restoreWindow();
+    window?.webContents.send('chat:oauth-return', action);
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
     app.setAppUserModelId(desktopAppId);
-    app.on('second-instance', () => {
-        restoreWindow();
+    app.on('second-instance', (_event, argv) => {
+        const link = argv.find(value => /^imapp:/i.test(value));
+        if (link) handleOAuthLaunch(link).catch(() => {});
+        else restoreWindow();
     });
+    app.on('open-url', (event, value) => { event.preventDefault(); handleOAuthLaunch(value).catch(() => {}); });
     app.on('before-quit', () => { quitting = true; });
     app.on('will-quit', () => { clearTimeout(trayActionTimer); updateWindow?.close(); trayNotice?.destroy(); stopAttention(); tray?.destroy(); tray = null; });
     app.on('activate', () => restoreWindow());
     app.whenReady().then(async () => {
+        // Isolated review profiles must never replace the user's installed protocol handler.
+        if (app.isPackaged && !process.argv.some(value => value.startsWith('--user-data-dir'))) app.setAsDefaultProtocolClient(oauthScheme);
+        oauthReturn = createOAuthReturn({ file: path.join(app.getPath('userData'), 'pending-oauth.dat'), safeStorage, getOrigin: () => activeOrigin });
         localChatCache = createDesktopChatCache({ root: path.join(app.getPath('userData'), 'chat-cache'), safeStorage,
             fetch: (...args) => net.fetch(...args), getOrigin: () => activeOrigin, nativeImage });
         Menu.setApplicationMenu(null);
@@ -369,6 +386,19 @@ else {
             }
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
+        ipcMain.handle('chat:oauth-register', (event, flow) => {
+            if (!trustedChatSender(event)) throw Error('无效授权请求');
+            return oauthReturn.register(flow);
+        });
+        ipcMain.handle('chat:oauth-pending', event => {
+            if (!trustedChatSender(event)) throw Error('无效授权请求');
+            return oauthReturn.pending();
+        });
+        ipcMain.handle('chat:oauth-clear', async (event, flow) => {
+            if (!trustedChatSender(event)) throw Error('无效授权请求');
+            await oauthReturn.clear(flow);
+            if (flow?.completed === true) restoreWindow();
+        });
         ipcMain.handle('chat:update-state', event => {
             if (!trustedChatSender(event)) throw new Error('无效请求');
             return desktopUpdater?.state();
@@ -407,6 +437,9 @@ else {
         const config = readConfiguration();
         if (config.serverUrl) await connect(config.serverUrl);
         else showConnection();
+        const launch = pendingOAuthLaunch || process.argv.find(value => /^imapp:/i.test(value));
+        pendingOAuthLaunch = null;
+        if (launch) await handleOAuthLaunch(launch);
     });
     // Window replacement while switching servers must not terminate the application.
     app.on('window-all-closed', quitIfFinished);

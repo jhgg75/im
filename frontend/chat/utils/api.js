@@ -12,7 +12,11 @@ export const authApi = {
     },
 
     startOAuthLogin(provider) {
-        return request.post(`/api/auth/${provider}/start`, { clientType: getClientType() }, { withAuth: false });
+        let returnTarget = 'web';
+        // #ifdef H5
+        if (window.imDesktop?.oauthReturn) returnTarget = 'desktop';
+        // #endif
+        return request.post(`/api/auth/${provider}/start`, { clientType: getClientType(), returnTarget }, { withAuth: false });
     },
 
     pollOAuthLogin(provider, payload) {
