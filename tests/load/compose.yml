@@ -1,0 +1,51 @@
+services:
+  api:
+    image: ${IM_LOAD_API_IMAGE:?Set the reviewed API image}
+    container_name: imapp-load-api
+    cpus: ${IM_LOAD_API_CPUS:-1.5}
+    mem_limit: ${IM_LOAD_API_MEMORY:-768m}
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      nofile: {soft: 32768, hard: 32768}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      DatabaseProvider: SQLite
+      ConnectionStrings__DefaultConnection: Data Source=/app/data/IMDatabase.db
+      Jwt__Key: ${IM_LOAD_JWT_KEY:?Set independent test key}
+      Jwt__Issuer: IMApp
+      Jwt__Audience: IMAppClient
+      ChatEncryption__Key: ${IM_LOAD_ENCRYPTION_KEY:?Set independent test key}
+      ChatEncryption__MediaPath: /app/data/message-media
+      Networking__InsecureHttpOrigin: http://api:8080
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./uploads:/app/wwwroot/uploads
+    networks: [isolated]
+  runner:
+    profiles: [runner]
+    build: .
+    image: imapp-load-runner:local
+    cpus: ${IM_LOAD_CLIENT_CPUS:-0.75}
+    mem_limit: ${IM_LOAD_CLIENT_MEMORY:-768m}
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      nofile: {soft: 32768, hard: 32768}
+    environment:
+      IM_LOAD_BASE_URL: http://api:8080
+    volumes:
+      - ./state:/work
+      - ./data:/data
+    networks: [isolated]
+networks:
+  isolated:
+    internal: true

@@ -1,0 +1,6 @@
+.env
+data/
+logs/
+uploads/
+state/
+__pycache__/
