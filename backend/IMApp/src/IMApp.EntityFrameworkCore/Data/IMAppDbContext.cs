@@ -89,6 +89,8 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
             entity.Property(x => x.Nickname).HasMaxLength(100);
             entity.Property(x => x.Avatar).HasColumnType("TEXT");
             entity.Property(x => x.Email).HasMaxLength(100);
+            entity.Property(x => x.Country).HasMaxLength(IMApp.Domain.UserProfileLimits.CountryMaxLength);
+            entity.Property(x => x.Region).HasMaxLength(IMApp.Domain.UserProfileLimits.RegionMaxLength);
             entity.Property(x => x.PhoneNumber).HasConversion(phoneNumberConverter).HasMaxLength(20);
 
             entity.HasIndex(x => x.Username).IsUnique();

@@ -66,7 +66,7 @@
                 <view v-else class="desktop-detail-content">
                     <view class="detail-profile">
                         <view class="directory-avatar detail-avatar"><GroupAvatar v-if="selectedDirectoryType === 'group'" :members="selectedDirectoryItem.avatarMembers || []" :label="directoryPerson.name" /><image v-else-if="directoryPerson.avatar" :src="directoryPerson.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(directoryPerson.name) }}</text></view>
-                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text class="detail-account">{{ selectedDirectoryType === 'group' ? '群聊' : `账号：${directoryPerson.username || '-'}` }}</text></view>
+                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text v-if="selectedDirectoryType === 'group'" class="detail-account">群聊</text><CopyableAccount v-else :account="directoryPerson.username || ''" /></view>
                     </view>
                     <template v-if="selectedDirectoryType === 'request'">
                         <view class="detail-info-row"><text class="detail-label">申请类型</text><text>{{ selectedDirectoryItem.received ? '收到的申请' : '我发出的申请' }}</text></view>
@@ -89,6 +89,9 @@
                     </template>
                     <template v-else>
                         <view class="detail-info-row"><text class="detail-label">昵称</text><text>{{ selectedDirectoryItem.nickname || selectedDirectoryItem.username }}</text></view>
+                        <view v-if="loadingContactProfile" class="detail-info-row"><text class="detail-label">地区</text><text>加载中…</text></view>
+                        <view v-else-if="contactProfileError" class="detail-info-row" role="alert"><button class="detail-alias" @tap="selectContact(selectedDirectoryItem)">{{ contactProfileError }}，点击重试</button></view>
+                        <view v-else-if="selectedContactRegion" class="detail-info-row"><text class="detail-label">地区</text><text>{{ selectedContactRegion }}</text></view>
                         <view class="detail-info-row"><text class="detail-label">备注</text><button class="detail-alias" @tap="editSelectedAlias">{{ selectedDirectoryItem.alias || '设置备注' }}</button></view>
                         <view class="detail-actions"><button class="detail-primary" :disabled="startingChat" @tap="startPrivateChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>{{ startingChat ? '正在打开...' : '发消息' }}</text></button></view>
                     </template>
@@ -213,8 +216,10 @@ import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
+import CopyableAccount from '@/components/CopyableAccount.vue';
 // #endif
-import { contactApi, conversationApi, friendRequestApi } from '@/utils/api.js';
+import { contactApi, conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
+import { formatProfileRegion } from '@/utils/userProfile.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
 import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
@@ -223,7 +228,7 @@ import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
     // #ifdef H5
-    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar },
+    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar, CopyableAccount },
     // #endif
     data() {
         return {
@@ -251,6 +256,8 @@ export default {
             loadingGroupDetail: false,
             groupDetailError: '',
             groupDetailRequest: 0,
+            loadingContactProfile: false,
+            contactProfileError: '',
             pendingReceivedCount: 0,
             loadingContacts: false,
             showAliasSheet: false,
@@ -261,6 +268,7 @@ export default {
         };
     },
     computed: {
+        selectedContactRegion() { return formatProfileRegion(this.selectedDirectoryItem || {}); },
         filteredContacts() {
             return this.visibleContacts
                 .filter((item) => this.matchesKeyword(item.alias, item.nickname, item.username))
@@ -386,10 +394,20 @@ export default {
         toggleSection(section) {
             this.expandedSections[section] = !this.expandedSections[section];
         },
-        selectContact(item) {
-            this.groupDetailRequest += 1;
+        async selectContact(item) {
+            const version = ++this.groupDetailRequest;
             this.selectedDirectoryType = 'contact';
             this.selectedDirectoryItem = item;
+            this.loadingContactProfile = true;
+            this.contactProfileError = '';
+            try {
+                const profile = await userApi.getProfileCard(item.contactUserId || item.userId || item.id);
+                if (version === this.groupDetailRequest) this.selectedDirectoryItem = { ...this.selectedDirectoryItem, country: profile.country, region: profile.region };
+            } catch (error) {
+                if (version === this.groupDetailRequest) this.contactProfileError = error.message || '地区资料加载失败';
+            } finally {
+                if (version === this.groupDetailRequest) this.loadingContactProfile = false;
+            }
         },
         selectRequest(item) {
             this.groupDetailRequest += 1;

@@ -7,7 +7,7 @@
             <template v-else>
                 <view class="profile-card-heading">
                     <view class="profile-card-avatar"><image v-if="profile.avatar" :src="profile.avatar" mode="aspectFill" /><text v-else>{{ initial }}</text></view>
-                    <view class="profile-card-identity"><text class="profile-card-name">{{ displayName }}</text><text class="profile-card-account">账号：{{ profile.username }}</text><text v-if="profile.alias && profile.nickname" class="profile-card-account">昵称：{{ profile.nickname }}</text></view>
+                    <view class="profile-card-identity"><text class="profile-card-name">{{ displayName }}</text><CopyableAccount :account="profile.username || ''" /><text v-if="profile.alias && profile.nickname" class="profile-card-account">昵称：{{ profile.nickname }}</text><text v-if="profileRegion" class="profile-card-account profile-card-region">地区：{{ profileRegion }}</text></view>
                 </view>
                 <view v-if="profile.isFriend" class="profile-card-section">
                     <text class="profile-card-label">朋友资料</text>
@@ -39,13 +39,15 @@
 
 <script>
 import UiIcon from '@/components/UiIcon.vue';
+import CopyableAccount from '@/components/CopyableAccount.vue';
+import { formatProfileRegion } from '@/utils/userProfile.js';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import { contactApi, conversationApi, momentApi, userApi } from '@/utils/api.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 import { parseAppDate } from '@/utils/time.js';
 
 export default {
-    components: { UiIcon, AddFriendDialog },
+    components: { UiIcon, AddFriendDialog, CopyableAccount },
     props: {
         userId: { type: String, required: true },
         user: { type: Object, default: () => ({}) },
@@ -59,6 +61,7 @@ export default {
     computed: {
         displayName() { return this.profile.alias || this.profile.nickname || this.profile.username || '用户'; },
         initial() { return Array.from(this.displayName)[0]?.toUpperCase(); },
+        profileRegion() { return formatProfileRegion(this.profile); },
         thumbnails() { return this.moments.flatMap(moment => moment.images || []).slice(0, 4); },
         momentPreview() { return this.momentsError ? '动态暂时无法加载' : this.moments[0]?.content || '暂无可见动态'; },
         friendSince() {
@@ -178,6 +181,7 @@ export default {
 .profile-card-identity { min-width: 0; padding-top: 1px; }
 .profile-card-name { display: block; margin-bottom: 7px; overflow-wrap: anywhere; font-size: 16px; line-height: 1.4; }
 .profile-card-account { display: block; overflow-wrap: anywhere; color: var(--wx-text-2); font-size: 12px; line-height: 1.5; }
+.profile-card-region { margin-top: 6px; }
 .profile-card-section { padding: 17px 0 10px; border-top: 1px solid var(--wx-line-soft); }
 .profile-card-label { flex: 0 0 68px; color: var(--wx-text-2); font-size: 13px; line-height: 1.5; text-align: left; }
 .profile-card-row { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 30px; margin: 0; padding: 3px 0; line-height: 1.5; }

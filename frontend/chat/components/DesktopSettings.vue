@@ -13,7 +13,7 @@
                         <image v-if="profile.avatar" class="settings-avatar" :src="profile.avatar" mode="aspectFill" />
                         <text v-else class="settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text>
                     </button>
-                    <view class="settings-account-name"><text>{{ profile.nickname || profile.username }}</text><text class="settings-description">{{ profile.username }}</text></view>
+                    <view class="settings-account-name"><text>{{ profile.nickname || profile.username }}</text><CopyableAccount :account="profile.username || ''" label="" /></view>
                     <button class="settings-small-button rail-logout" role="button" tabindex="0" :disabled="busy || loggingOut" @tap="$emit('logout')">{{ loggingOut ? '退出中…' : '退出登录' }}</button>
                 </view>
                 <view v-if="profileError" class="settings-error" role="alert">{{ profileError }}<button class="settings-text-button" role="button" tabindex="0" @tap="loadCurrentProfile">重新加载</button></view>
@@ -22,12 +22,16 @@
                     <view class="settings-field settings-avatar-field"><text>头像</text><image v-if="profile.avatar" class="settings-edit-avatar" :src="profile.avatar" mode="aspectFill" /><text v-else class="settings-edit-avatar settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text><button class="settings-small-button settings-change-avatar" role="button" tabindex="0" :disabled="busy" @tap="chooseAvatar"><UiIcon name="image" /><text>{{ avatarUploading ? '上传中…' : '更换头像' }}</text></button></view>
                     <label class="settings-field"><text>昵称</text><input v-model="form.nickname" aria-label="昵称" maxlength="64" :disabled="busy" /></label>
                     <label class="settings-field"><text>邮箱</text><input v-model="form.email" aria-label="邮箱" maxlength="100" :disabled="busy" /></label>
+                    <label class="settings-field settings-location-field"><text>国家或地区</text><input v-model="form.country" aria-label="国家或地区" placeholder="例如：中国" maxlength="64" :disabled="busy" /></label>
+                    <label class="settings-field settings-location-field"><text>所在地区</text><input v-model="form.region" aria-label="所在地区" placeholder="例如：浙江 杭州" maxlength="100" :disabled="busy" /></label>
                     <text v-if="formError" class="settings-error" role="alert">{{ formError }}</text>
                     <button class="settings-small-button settings-save" role="button" tabindex="0" :disabled="busy" @tap="saveProfile"><UiIcon name="check" /><text>{{ profileSaving ? '保存中…' : '保存' }}</text></button>
                 </view>
                 <template v-else>
                     <view class="settings-row"><text>邮箱</text><text class="settings-value">{{ profile.email || '未设置' }}</text></view>
                     <view v-if="profile.phoneNumber" class="settings-row"><text>手机号</text><text class="settings-value">{{ profile.phoneNumber }}</text></view>
+                    <view class="settings-row"><text>国家或地区</text><text class="settings-value">{{ profile.country || '未设置' }}</text></view>
+                    <view class="settings-row"><text>所在地区</text><text class="settings-value">{{ profile.region || '未设置' }}</text></view>
                 </template>
                 <text v-if="avatarUploading" class="settings-status" role="status">头像上传中…</text>
                 <text v-else-if="savedMessage" class="settings-status" role="status">{{ savedMessage }}</text>
@@ -61,6 +65,7 @@
 
 <script>
 import UiIcon from '@/components/UiIcon.vue';
+import CopyableAccount from '@/components/CopyableAccount.vue';
 import { userApi } from '@/utils/api.js';
 import { setUserInfo } from '@/utils/request.js';
 import { emailValidationError } from '@/utils/registrationValidation.js';
@@ -69,7 +74,7 @@ import { desktopFontSize, desktopSendShortcut, setDesktopFontSize, setDesktopSen
 import { clearLocalChatCache } from '@/utils/desktopCache.js';
 
 export default {
-    components: { UiIcon },
+    components: { UiIcon, CopyableAccount },
     props: {
         profile: { type: Object, required: true },
         updateState: { type: Object, required: true },
@@ -81,7 +86,7 @@ export default {
     data() {
         return {
             tabs: [{ id: 'account', label: '账号设置', icon: 'person' }, { id: 'general', label: '通用', icon: 'settings' }, { id: 'about', label: '关于 IM', icon: 'info' }],
-            activeTab: 'account', editingProfile: false, form: { nickname: '', email: '' }, formError: '', clearingCache: false, cacheMessage: '',
+            activeTab: 'account', editingProfile: false, form: { nickname: '', email: '', country: '', region: '' }, formError: '', clearingCache: false, cacheMessage: '',
             profileLoading: false, profileSaving: false, avatarUploading: false, profileError: '', savedMessage: '', showHelp: false
         };
     },
@@ -122,7 +127,7 @@ export default {
             } finally { this.profileLoading = false; }
         },
         beginEdit() {
-            this.form = { nickname: this.profile.nickname || this.profile.username, email: this.profile.email || '' };
+            this.form = { nickname: this.profile.nickname || this.profile.username, email: this.profile.email || '', country: this.profile.country || '', region: this.profile.region || '' };
             this.formError = '';
             this.savedMessage = '';
             this.editingProfile = true;
@@ -139,7 +144,7 @@ export default {
             if (!nickname) { this.formError = '请输入昵称'; return; }
             this.profileSaving = true;
             try {
-                const profile = await userApi.updateProfile({ nickname, email: this.form.email.trim() });
+                const profile = await userApi.updateProfile({ nickname, email: this.form.email.trim(), country: this.form.country.trim(), region: this.form.region.trim() });
                 if (this.disposed) return;
                 setUserInfo(profile);
                 this.editingProfile = false;
@@ -205,6 +210,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--wx-brand);
 .settings-profile-form { padding: 14px 0; border-bottom: 1px solid var(--wx-line-soft); }
 .settings-field { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; font-size: 13px; }
 .settings-field > text { flex: 0 0 30px; }
+.settings-location-field > text { flex-basis: 70px; }
 .settings-field > input { flex: 1; min-width: 0; height: 32px; padding: 0 9px; border: 1px solid var(--wx-line); border-radius: 4px; background: var(--wx-input); }
 .settings-avatar-field { align-items: center; }
 .settings-edit-avatar { flex: 0 0 48px; width: 48px; height: 48px; border-radius: 6px; overflow: hidden; }

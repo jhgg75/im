@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.24",
+  "version": "1.0.25",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["移除服务器地址填写界面和托盘切换服务器入口。", "安装版固定连接服务站点，旧本地地址配置和运行环境覆盖不再生效。", "连接失败仅提供重新连接，不再允许提交任意服务器地址。"],
+  "desktopReleaseNotes": ["用户资料卡和设置中的账号支持点击复制。", "个人资料可编辑国家或地区、所在地区，并在个人详情中展示。", "朋友圈发表动态按钮使用与会话选中项一致的主题颜色。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

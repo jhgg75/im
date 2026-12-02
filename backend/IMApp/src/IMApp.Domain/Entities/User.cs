@@ -21,6 +21,8 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public string? Avatar { get; private set; }
     public PhoneNumber? PhoneNumber { get; private set; }
     public string? Email { get; private set; }
+    public string? Country { get; private set; }
+    public string? Region { get; private set; }
     public UserStatus Status { get; private set; } = UserStatus.Offline;
     public DateTime? LastSeenAt { get; private set; }
     public DateTime? MomentsSeenThrough { get; private set; }
@@ -140,9 +142,11 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
         return user;
     }
     
-    public void UpdateProfile(string? nickname, string? avatar, PhoneNumber? phoneNumber, string? email)
+    public void UpdateProfile(string? nickname, string? avatar, PhoneNumber? phoneNumber, string? email, string? country = null, string? region = null)
     {
         var normalizedEmail = EmailAddress.Normalize(email);
+        var normalizedCountry = NormalizeLocation(country, UserProfileLimits.CountryMaxLength, "国家或地区");
+        var normalizedRegion = NormalizeLocation(region, UserProfileLimits.RegionMaxLength, "所在地区");
         if (!string.IsNullOrWhiteSpace(nickname))
             Nickname = nickname;
         
@@ -154,9 +158,36 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
         
         if (normalizedEmail != null)
             Email = normalizedEmail;
+
+        if (country != null)
+        {
+            Country = normalizedCountry;
+        }
+        if (region != null)
+        {
+            Region = normalizedRegion;
+        }
         
         UpdatedAt = DateTime.UtcNow;
         AddDomainEvent(new Events.UserProfileUpdatedEvent(Id));
+    }
+
+    private static string? NormalizeLocation(string? value, int maxLength, string label)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+        if (value.Any(char.IsControl))
+        {
+            throw new ArgumentException($"{label}不能包含换行或控制字符");
+        }
+        var normalized = value.Trim();
+        if (normalized.Length > maxLength)
+        {
+            throw new ArgumentException($"{label}不能超过 {maxLength} 个字符");
+        }
+        return normalized.Length == 0 ? null : normalized;
     }
     
     public void UpdatePassword(string newPasswordHash, string newSalt)

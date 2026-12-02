@@ -12,7 +12,7 @@ const outputDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../../
 const outputFile = resolve(outputDirectory, 'profile-card-selfchat-acceptance.json');
 const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY9DrDv8PAAQLAhAQCAgPAAAAAElFTkSuQmCC', 'base64');
 const report = { checks: [], testUsers: [], fixtureGroups: [], selfConversationId: null };
-const allowedCardFields = new Set(['id', 'username', 'nickname', 'avatar', 'isSelf', 'isFriend', 'contactId', 'alias', 'extraInfo', 'friendSince', 'commonGroupCount']);
+const allowedCardFields = new Set(['id', 'username', 'nickname', 'avatar', 'country', 'region', 'isSelf', 'isFriend', 'contactId', 'alias', 'extraInfo', 'friendSince', 'commonGroupCount']);
 function assert(condition, message) { if (!condition) throw new Error(message); }
 async function request(actor, path, method = 'GET', body) {
     return fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + actor.token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30000) });

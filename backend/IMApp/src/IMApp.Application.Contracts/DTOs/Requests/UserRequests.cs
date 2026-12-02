@@ -1,17 +1,6 @@
 namespace IMApp.Application.DTOs.Requests;
 
 /// <summary>
-/// 更新用户资料请求
-/// </summary>
-public class UpdateProfileRequest
-{
-    public string? Nickname { get; set; }
-    public string? Avatar { get; set; }
-    public string? PhoneNumber { get; set; }
-    public string? Email { get; set; }
-}
-
-/// <summary>
 /// 更新用户状态请求
 /// </summary>
 public class UpdateStatusRequest

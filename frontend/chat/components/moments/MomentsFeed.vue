@@ -84,7 +84,7 @@
                 <view v-else-if="timelineError" class="empty-state"><text>{{ timelineError }}</text><button class="empty-action" @tap="refreshTimeline(false)">重新加载</button></view>
                 <view v-else-if="!moments.length" class="empty-state">
                     <text>暂无动态</text>
-                    <button v-if="canPublishHere" class="empty-action" :disabled="publishingMoment" @click="openCompose()">发表动态</button>
+                    <button v-if="canPublishHere" class="empty-action empty-publish-action" :disabled="publishingMoment" @click="openCompose()">发表动态</button>
                 </view>
 
                 <view v-for="item in moments" :id="momentElementId(item.id)" :key="item.id" class="moment-row" :class="{ 'moment-highlighted': desktop && highlightedMomentId === item.id }">
@@ -1440,5 +1440,6 @@ export default {
     .unread-dot { width: 7px; height: 7px; margin-left: 8px; }
     .notification-empty, .empty-state, .load-state { padding: 28px 12px; font-size: 12px; }
     .empty-action { margin-top: 15px; }
+    .empty-publish-action { background: var(--wx-conversation-selected); color: var(--wx-conversation-selected-title); }
 }
 </style>

@@ -1,5 +1,9 @@
 # IM API 验收
 
+## 国家地区资料与账号复制
+
+设置 `IM_TEST_LEGACY_API_DLL` 为升级前API、`IM_TEST_API_DLL` 为本次API，然后运行 `node tests/acceptance/profile-location-acceptance.mjs`。使用隔离SQLite验证追加列、旧账号与会话保留、部分更新兼容、输入校验、访问边界、重启持久化和清空字段。实际EXE设置 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_TEST_API_URL` 后运行 `node desktop/tests/profile-location-smoke.cjs`，验证真实保存、刷新、完整账号复制、无页面滚动及浅深主题按钮颜色；脚本会创建两名专用验收用户并恢复剪贴板内容。
+
 ## GitHub / Gitee OAuth 2.0
 
 桌面回跳验收同时覆盖托盘实例唤醒、无效链接拒绝、DPAPI加密交接以及退出客户端后凭回跳参数恢复登录；回调页分别检查网页返回链接与桌面 `imapp://` 链接。Windows安装器注册可另设 `IM_NSIS_COMPILER` 后运行 `node desktop/tests/oauth-protocol-installer.cjs`，使用独立临时协议验证路径含空格时的引号和卸载所有权判断，不覆盖用户的IM协议。

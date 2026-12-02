@@ -64,6 +64,8 @@ public class UserAppService : ApplicationService, IUserService
             Nickname = user.Nickname,
             Avatar = user.Avatar,
             IsSelf = isSelf,
+            Country = user.Country,
+            Region = user.Region,
             IsFriend = isFriend,
             ContactId = isFriend ? contact?.Id : null,
             Alias = isFriend ? contact?.Alias : null,
@@ -98,6 +100,8 @@ public class UserAppService : ApplicationService, IUserService
             Avatar = user.Avatar,
             PhoneNumber = user.PhoneNumber?.Value,
             Email = user.Email,
+            Country = user.Country,
+            Region = user.Region,
             Status = (int)user.Status,
             LastSeenAt = user.LastSeenAt,
             CreatedAt = user.CreatedAt,
@@ -112,7 +116,7 @@ public class UserAppService : ApplicationService, IUserService
             ?? throw new InvalidOperationException("用户不存在");
 
         var phone = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : PhoneNumber.Create(request.PhoneNumber);
-        user.UpdateProfile(request.Nickname, request.Avatar, phone, request.Email);
+        user.UpdateProfile(request.Nickname, request.Avatar, phone, request.Email, request.Country, request.Region);
 
         await _userRepository.UpdateAsync(user, cancellationToken);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
@@ -167,6 +171,8 @@ public class UserAppService : ApplicationService, IUserService
             Avatar = user.Avatar,
             PhoneNumber = user.PhoneNumber?.Value,
             Email = user.Email,
+            Country = user.Country,
+            Region = user.Region,
             Status = (int)user.Status,
             LastSeenAt = user.LastSeenAt,
             CreatedAt = user.CreatedAt
