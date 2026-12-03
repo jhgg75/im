@@ -20,7 +20,8 @@
                     <text>添加手机联系人</text>
                 </view>
 
-                <view v-if="loading" class="empty-card">正在加载...</view>
+                <LoadingSkeleton v-if="loading && !receivedRequests.length && !sentRequests.length" label="正在加载好友申请" :rows="5" />
+                <view v-else-if="requestsError" class="empty-card" role="alert"><text>{{ requestsError }}</text><button @tap="loadRequests">重新加载</button></view>
                 <view v-else-if="!receivedRequests.length && !sentRequests.length" class="empty-card">暂时没有新的好友动态</view>
 
                 <view v-if="receivedRequests.length" class="section-title">收到的申请</view>
@@ -71,6 +72,7 @@ export default {
         return {
             statusBarHeight: 0,
             loading: false,
+            requestsError: '',
             requestLoadingId: '',
             receivedRequests: [],
             sentRequests: []
@@ -85,12 +87,14 @@ export default {
     methods: {
         async loadRequests() {
             this.loading = true;
+            this.requestsError = '';
             try {
                 const data = await friendRequestApi.getMine();
                 this.receivedRequests = data?.receivedRequests || [];
                 this.sentRequests = data?.sentRequests || [];
                 syncTabBarBadges({ pendingFriendCount: data?.totalPendingReceived || 0 });
             } catch (error) {
+                this.requestsError = error.message || '加载好友申请失败';
                 showToast(error.message || '加载失败');
             } finally {
                 this.loading = false;

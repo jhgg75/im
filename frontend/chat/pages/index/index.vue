@@ -37,8 +37,10 @@
                 :refresher-triggered="refreshing"
                 @refresherrefresh="refreshList"
             >
-                <view v-if="loading && !conversationsLoaded" class="empty-wrap">
-                    <text class="muted">正在加载会话...</text>
+                <LoadingSkeleton v-if="loading && !conversationsLoaded" label="正在加载会话列表" :rows="7" />
+
+                <view v-else-if="conversationsError && !conversations.length" class="empty-wrap" role="alert">
+                    <text class="muted">{{ conversationsError }}</text><button class="contacts-link" @click="loadConversations">重新加载</button>
                 </view>
 
                 <view v-else-if="!conversations.length" class="empty-wrap">
@@ -212,6 +214,7 @@ export default {
             conversationsLoaded: false,
             cacheOwner: '',
             loading: false,
+            conversationsError: '',
             refreshing: false,
             conversationRefreshTimer: null,
             conversationRefreshStartedAt: 0,
@@ -431,6 +434,7 @@ export default {
             }
 
             this.loading = true;
+            this.conversationsError = '';
             const ownerAtStart = this.cacheOwner;
             const cacheRevision = conversationCache.revision;
             const openRevisionAtStart = this.conversationOpenRevision;
@@ -470,6 +474,7 @@ export default {
                 conversationCache.dirty = conversationCache.revision !== cacheRevision;
             } catch (error) {
                 console.error('加载会话失败', error);
+                this.conversationsError = error.message || '加载会话失败';
                 showToast(error.message || '加载会话失败');
             } finally {
                 this.loading = false;

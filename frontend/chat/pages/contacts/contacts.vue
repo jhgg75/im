@@ -19,7 +19,7 @@
                         </button>
                         <view v-if="isSectionExpanded('friends')" class="directory-group-content">
                             <button class="directory-tool" @tap="openAddFriendPage"><view class="directory-button-icon icon-user-plus" aria-hidden="true"></view><text>添加朋友</text></button>
-                            <view v-if="loadingRequests" class="directory-state">正在加载好友申请...</view>
+                            <LoadingSkeleton v-if="loadingRequests && !filteredRequests.length" label="正在加载好友申请" :rows="3" dense />
                             <button v-else-if="requestsError" class="directory-retry" @tap="loadFriendRequests">{{ requestsError }}，点击重试</button>
                             <view v-else-if="!filteredRequests.length" class="directory-state">{{ keyword ? '没有匹配的好友申请' : '暂无好友申请' }}</view>
                             <button v-for="item in filteredRequests" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'request' }" @tap="selectRequest(item)">
@@ -35,7 +35,7 @@
                         </button>
                         <view v-if="isSectionExpanded('groups')" class="directory-group-content">
                             <button class="directory-tool" @tap="openCreateGroupPage"><view class="directory-button-icon icon-group-chat" aria-hidden="true"></view><text>发起群聊</text></button>
-                            <view v-if="loadingGroups" class="directory-state">正在加载群聊...</view>
+                            <LoadingSkeleton v-if="loadingGroups && !filteredGroups.length" label="正在加载群聊" :rows="3" dense />
                             <button v-else-if="groupsError" class="directory-retry" @tap="loadGroups">{{ groupsError }}，点击重试</button>
                             <view v-else-if="!filteredGroups.length" class="directory-state">{{ keyword ? '没有匹配的群聊' : '暂无群聊' }}</view>
                             <button v-for="item in filteredGroups" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'group' }" @tap="selectGroup(item)">
@@ -50,7 +50,7 @@
                             <text>联系人</text><text class="directory-count">{{ visibleContacts.length }}</text>
                         </button>
                         <view v-if="isSectionExpanded('contacts')" class="directory-group-content">
-                            <view v-if="loadingContacts" class="directory-state">正在加载联系人...</view>
+                            <LoadingSkeleton v-if="loadingContacts && !filteredContacts.length" label="正在加载联系人" :rows="5" dense />
                             <button v-else-if="contactsError" class="directory-retry" @tap="loadContacts">{{ contactsError }}，点击重试</button>
                             <view v-else-if="!filteredContacts.length" class="directory-state">{{ keyword ? '没有匹配的联系人' : '暂无联系人' }}</view>
                             <button v-for="item in filteredContacts" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'contact' }" @tap="selectContact(item)">
@@ -78,7 +78,7 @@
                         </view>
                     </template>
                     <template v-else-if="selectedDirectoryType === 'group'">
-                        <view v-if="loadingGroupDetail" class="detail-loading">正在加载群信息...</view>
+                        <LoadingSkeleton v-if="loadingGroupDetail" variant="form" :rows="3" label="正在加载群信息" />
                         <button v-else-if="groupDetailError" class="directory-retry" @tap="selectGroup(selectedDirectoryItem)">{{ groupDetailError }}，点击重试</button>
                         <template v-else-if="groupDetail">
                             <view class="detail-info-row"><text class="detail-label">群成员</text><text>{{ groupDetail.memberCount }} 人</text></view>
@@ -89,7 +89,7 @@
                     </template>
                     <template v-else>
                         <view class="detail-info-row"><text class="detail-label">昵称</text><text>{{ selectedDirectoryItem.nickname || selectedDirectoryItem.username }}</text></view>
-                        <view v-if="loadingContactProfile" class="detail-info-row"><text class="detail-label">地区</text><text>加载中…</text></view>
+                        <view v-if="loadingContactProfile" class="detail-info-row"><text class="detail-label">地区</text><LoadingSkeleton variant="inline" label="正在加载地区资料" :rows="1" /></view>
                         <view v-else-if="contactProfileError" class="detail-info-row" role="alert"><button class="detail-alias" @tap="selectContact(selectedDirectoryItem)">{{ contactProfileError }}，点击重试</button></view>
                         <view v-else-if="selectedContactRegion" class="detail-info-row"><text class="detail-label">地区</text><text>{{ selectedContactRegion }}</text></view>
                         <view class="detail-info-row"><text class="detail-label">备注</text><button class="detail-alias" @tap="editSelectedAlias">{{ selectedDirectoryItem.alias || '设置备注' }}</button></view>
@@ -128,9 +128,7 @@
                         </button>
                     </view>
 
-                    <view v-if="loadingContacts && !visibleContacts.length" class="empty-card">
-                        <text>正在加载通讯录...</text>
-                    </view>
+                    <LoadingSkeleton v-if="loadingContacts && !visibleContacts.length" label="正在加载通讯录" :rows="7" />
                     <view v-else-if="contactsError" class="empty-card"><text>{{ contactsError }}</text><button class="empty-action" @tap="loadContacts">重新加载</button></view>
                     <view v-else-if="!visibleContacts.length" class="empty-card">
                         <text class="empty-title">{{ keyword ? '没有匹配的联系人' : '通讯录还是空的' }}</text>

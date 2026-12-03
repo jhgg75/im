@@ -26,7 +26,7 @@
 
         <scroll-view class="content-scroll" scroll-y>
             <view class="scroll-content">
-                <view v-if="searching" class="empty-card">搜索中...</view>
+                <LoadingSkeleton v-if="searching && !searchResults.length" label="正在搜索用户" :rows="5" />
                 <view v-else-if="searched && !searchResults.length" class="empty-card">没有找到相关用户</view>
                 <view v-if="searchResults.length" class="result-list">
                     <view

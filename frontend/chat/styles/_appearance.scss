@@ -22,6 +22,7 @@ page,
     --wx-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.05);
     --wx-pressed: #e5e5e5;
     --wx-input: #f4f4f4;
+    --wx-skeleton: #e1e3e5;
     --wx-link: #23704c;
     --wx-overlay: rgba(0, 0, 0, 0.34);
     --wx-accent-muted: #e1f2e8;
@@ -48,7 +49,8 @@ page,
 }
 
 .im-theme-dark,
-html[data-im-theme='dark'] {
+html[data-im-theme='dark'],
+html[data-im-theme='dark'] page {
     color-scheme: dark;
     --wx-bg: #1e1e1f;
     --wx-card: #2b2b2c;
@@ -66,6 +68,7 @@ html[data-im-theme='dark'] {
     --wx-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.18);
     --wx-pressed: #39393a;
     --wx-input: #39393a;
+    --wx-skeleton: #3a3a3c;
     --wx-link: #9cbbde;
     --wx-overlay: rgba(0, 0, 0, 0.62);
     --wx-accent-muted: #294238;
@@ -122,7 +125,8 @@ html[data-im-theme='dark'] {
     }
 
     .im-theme-dark,
-    html[data-im-theme='dark'] {
+    html[data-im-theme='dark'],
+    html[data-im-theme='dark'] page {
         --wx-rail: #252526;
     }
 }

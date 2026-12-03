@@ -127,6 +127,9 @@
     visibility: hidden;
 }
 
+.message-load-error { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 20px; color: var(--wx-text-2); font-size: 13px; }
+.message-load-error .message-retry { margin: 0; padding: 6px 16px; border-radius: 5px; background: var(--wx-input); color: var(--wx-text); font-size: 13px; line-height: 20px; }
+
 .message-list {
     display: flex;
     flex-direction: column;

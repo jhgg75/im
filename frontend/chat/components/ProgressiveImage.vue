@@ -71,8 +71,10 @@ export default {
 .progressive-content { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 180ms ease-out; }
 .is-loaded .progressive-content { opacity: 1; }
 .progressive-placeholder, .progressive-retry { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; margin: 0; padding: 8px; border: 0; border-radius: 0; background: transparent; color: var(--wx-text-3); font-size: 12px; line-height: 1.4; }
+.progressive-placeholder { background: var(--wx-skeleton); animation: im-image-skeleton-pulse 1.6s ease-in-out infinite; }
+@keyframes im-image-skeleton-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 .progressive-picture-mark { width: 25px; height: 19px; border: 1px solid currentColor; border-radius: 2px; opacity: .55; }
 .progressive-retry { width: 100%; height: 100%; cursor: pointer; }
 .progressive-retry:after { border: 0; }
-@media (prefers-reduced-motion: reduce) { .progressive-content { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .progressive-content { transition: none; } .progressive-placeholder { animation: none; } }
 </style>

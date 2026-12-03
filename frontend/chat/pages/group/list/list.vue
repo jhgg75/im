@@ -32,7 +32,8 @@
                     </view>
                 </view>
 
-                <view v-if="loading" class="empty-card">正在加载群聊...</view>
+                <LoadingSkeleton v-if="loading && !groups.length" label="正在加载群聊" :rows="6" />
+                <view v-else-if="loadError && !groups.length" class="empty-card" role="alert"><text>{{ loadError }}</text><button @tap="loadGroups">重新加载</button></view>
                 <view v-else-if="!filteredGroups.length" class="empty-card">{{ keyword ? '没有找到相关群聊' : '暂无群聊' }}</view>
 
                 <view v-else class="group-list">
@@ -69,6 +70,7 @@ export default {
             keyword: '',
             searchFocused: false,
             groups: [],
+            loadError: '',
             pageVisible: false,
             loading: false
         };
@@ -116,11 +118,13 @@ export default {
         },
         async loadGroups() {
             this.loading = true;
+            this.loadError = '';
             try {
                 const data = await conversationApi.getMine();
                 this.groups = (data || []).filter((item) => Number(item.type) === 2);
             } catch (error) {
                 console.error('加载群聊失败', error);
+                this.loadError = error.message || '加载群聊失败';
                 showToast(error.message || '加载群聊失败');
             } finally {
                 this.loading = false;

@@ -13,7 +13,7 @@
                 </view>
                 <scroll-view class="dialog-results" scroll-y>
                     <text v-if="error" class="dialog-notice" role="alert">{{ error }}</text>
-                    <text v-else-if="searching" class="dialog-notice">正在搜索...</text>
+                    <LoadingSkeleton v-else-if="searching && !searchResults.length" label="正在搜索用户" :rows="4" />
                     <text v-else-if="searched && !searchResults.length" class="dialog-notice">没有找到相关用户</text>
                     <text v-else-if="!searched" class="dialog-notice">搜索朋友的账号或昵称</text>
                     <view v-for="person in searchResults" :key="person.id" class="dialog-person">

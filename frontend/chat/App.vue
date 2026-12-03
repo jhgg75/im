@@ -153,6 +153,7 @@ export default {
 <style lang="scss">
 @use './styles/appearance';
 @use './styles/mobile-pages';
+@use './styles/page-loading';
 
 page,
 .im-theme-light,

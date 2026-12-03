@@ -75,9 +75,13 @@
             @refresherrefresh="loadMore"
             >
         <!-- #endif -->
-            <view class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
+            <LoadingSkeleton v-if="historyLoading && !messages.length" class="message-loading-skeleton" variant="messages" :rows="5" label="正在加载聊天消息" />
+            <view v-if="historyError && !messages.length" class="message-load-error" role="alert">
+                <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">重新加载</button>
+            </view>
+            <view v-show="messages.length || (!historyLoading && !historyError)" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
                 <view
-                    v-if="historyLoading || hasMore"
+                    v-if="messages.length && (historyLoading || hasMore)"
                     class="history-tip"
                     :class="{ active: historyPullDistance >= 56, loading: historyLoading }"
                     :style="historyTipStyle"
@@ -85,7 +89,8 @@
                     <view class="history-spinner" :style="historySpinnerStyle">
                         <text class="history-spinner-dot"></text>
                     </view>
-                    <text>{{ historyLoading ? '正在加载消息...' : historyTipText }}</text>
+                    <LoadingSkeleton v-if="historyLoading" variant="inline" :rows="1" label="正在加载历史消息" />
+                    <text v-else>{{ historyTipText }}</text>
                 </view>
                 <view class="message-list">
                     <template v-for="(item, index) in messages" :key="item.id">
@@ -182,7 +187,7 @@
                         </view>
                     </template>
 
-                    <view v-if="!messages.length && !historyLoading" class="empty-card">
+                    <view v-if="!messages.length && !historyLoading && !historyError" class="empty-card">
                         <text class="empty-text">发一条消息，开始今天的对话吧</text>
                     </view>
 
@@ -216,7 +221,7 @@
                     <text class="detail-close" @tap="closeMentionResults">关闭</text>
                 </view>
                 <scroll-view class="mention-result-list" scroll-y>
-                    <view v-if="mentionResultLoading" class="history-tip">正在查找消息...</view>
+                    <LoadingSkeleton v-if="mentionResultLoading" label="正在查找聊天消息" :rows="4" />
                     <view v-else-if="!mentionResults.length" class="history-tip">没有找到相关消息</view>
                     <block v-else>
                         <view
@@ -551,7 +556,7 @@
 
         <FavoriteCollectionDialog v-if="showFavoritesModal" :items="allFavorites" :loading="favoritesLoading" :busy="sending" :target-title="chatTitle" @close="closeFavoritesModal" @send="sendFavoriteToCurrent" @tags="updateFavoriteTags" @delete="deleteFavoriteItems" @used="markFavoritesUsed" />
 
-        <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? '添加群成员' : '邀请好友发起群聊'" :supplied-contacts="contactsCache" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @confirm-members="confirmDesktopInvite" />
+        <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? '添加群成员' : '邀请好友发起群聊'" :supplied-contacts="contactsCache" :supplied-contacts-loading="inviteContactsLoading" :supplied-contacts-error="inviteContactsError" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @retry-contacts="loadInviteContacts" @confirm-members="confirmDesktopInvite" />
         <view v-if="showAddMemberSheet && !isDesktopLayout" class="add-member-overlay" @tap="closeAddMemberSheet">
             <view class="add-member-sheet" @tap.stop>
                 <view class="detail-sheet-head">
@@ -584,9 +589,11 @@
                             <text class="add-member-sub ellipsis">@{{ contact.username }}</text>
                         </view>
                     </view>
-                    <view v-if="!addMemberCandidates.length" class="history-tip">没有可添加的好友</view>
+                    <LoadingSkeleton v-if="inviteContactsLoading && !contactsCache.length" label="正在加载联系人" :rows="4" />
+                    <view v-else-if="inviteContactsError" class="message-load-error" role="alert"><text>{{ inviteContactsError }}</text><button @tap="loadInviteContacts">重新加载</button></view>
+                    <view v-else-if="!addMemberCandidates.length" class="history-tip">没有可添加的好友</view>
                 </scroll-view>
-                <button class="detail-primary-btn" :disabled="selectedAddMemberIds.length < addMemberMinimum || addingMembers" @tap="submitAddMembers">
+                <button class="detail-primary-btn" :disabled="selectedAddMemberIds.length < addMemberMinimum || addingMembers || inviteContactsLoading || !!inviteContactsError" @tap="submitAddMembers">
                     {{ addingMembers ? '添加中...' : `完成（${selectedAddMemberIds.length}）` }}
                 </button>
             </view>
@@ -666,6 +673,7 @@ export default {
             dropError: '',
             downloadingFileId: '',
             historyLoading: false,
+            historyError: '',
             historyEpoch: 0,
             hasMore: true,
             beforeSequence: null,
@@ -713,6 +721,9 @@ export default {
             detailRefreshTimer: null,
             chatUnavailable: false,
             contactsCache: [],
+            inviteContactsLoading: false,
+            inviteContactsError: '',
+            inviteContactsRevision: 0,
             currentContact: null,
             privateAlias: '',
             showMentionPanel: false,
@@ -1646,6 +1657,7 @@ export default {
             const shouldPreservePosition = preservePosition && this.messages.length > 0;
             let nativeScrollState = null;
             this.historyLoading = true;
+            this.historyError = '';
             if (shouldPreservePosition) {
                 this.beginHistoryPreserve();
             }
@@ -1690,6 +1702,7 @@ export default {
                 }
             } catch (error) {
                 console.error('加载历史消息失败', error);
+                if (!this.disposed && epoch === this.historyEpoch) this.historyError = error.message || '加载消息失败';
                 showToast(error.message || '加载消息失败');
             } finally {
                 if (shouldPreservePosition && !nativeScrollState && epoch === this.historyEpoch) nativeScrollState = this.captureNativeScrollState();
@@ -3207,30 +3220,39 @@ export default {
         },
 
         async openAddMemberSheet() {
-            const conversationId = this.conversationId;
             if (!this.isGroupConversation && !this.privateChatUser.userId) {
                 showToast('正在加载会话资料，请稍后重试');
                 return;
             }
-            try {
-                if (!this.contactsCache.length) {
-                    this.contactsCache = await contactApi.getMine();
-                }
+            this.selectedAddMemberIds = this.isGroupConversation || this.isSelfConversation ? [] : [this.privateChatUser.userId].filter(id => typeof id === 'string' && id && id !== this.currentUserId);
+            this.addMemberKeyword = '';
+            this.addedMemberIds = [];
+            this.showAddMemberSheet = true;
+            if (!this.contactsCache.length) await this.loadInviteContacts();
+        },
 
-                if (this.disposed || conversationId !== this.conversationId) return;
-                this.selectedAddMemberIds = this.isGroupConversation || this.isSelfConversation ? [] : [this.privateChatUser.userId].filter(id => typeof id === 'string' && id && id !== this.currentUserId);
-                this.addMemberKeyword = '';
-                this.addedMemberIds = [];
-                this.showAddMemberSheet = true;
+        async loadInviteContacts() {
+            if (this.inviteContactsLoading) return;
+            const request = ++this.inviteContactsRevision;
+            this.inviteContactsLoading = true;
+            this.inviteContactsError = '';
+            try {
+                const contacts = await contactApi.getMine();
+                if (this.disposed || request !== this.inviteContactsRevision) return;
+                this.contactsCache = contacts || [];
             } catch (error) {
-                console.error('加载好友列表失败', error);
-                showToast(error.message || '加载好友失败');
+                if (!this.disposed && request === this.inviteContactsRevision) this.inviteContactsError = error.message || '加载好友失败';
+            } finally {
+                if (request === this.inviteContactsRevision) this.inviteContactsLoading = false;
             }
         },
 
         closeAddMemberSheet() {
             if (this.addingMembers) return;
             this.showAddMemberSheet = false;
+            this.inviteContactsRevision += 1;
+            this.inviteContactsLoading = false;
+            this.inviteContactsError = '';
             this.selectedAddMemberIds = [];
             this.addMemberKeyword = '';
         },
@@ -3258,7 +3280,7 @@ export default {
 
         async submitAddMembers() {
             const selectedIds = [...new Set(this.selectedAddMemberIds.filter(id => typeof id === 'string' && id && id !== this.currentUserId))];
-            if (selectedIds.length < this.addMemberMinimum || this.addingMembers) {
+            if (selectedIds.length < this.addMemberMinimum || this.addingMembers || this.inviteContactsLoading || this.inviteContactsError) {
                 return;
             }
 

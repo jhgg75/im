@@ -11,7 +11,8 @@
         </view>
 
         <view class="content">
-            <button class="profile-card" :disabled="avatarUploading" aria-label="更换头像" @click="chooseAvatar">
+            <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" label="正在加载个人资料" />
+            <button v-else class="profile-card" :disabled="avatarUploading" aria-label="更换头像" @click="chooseAvatar">
                 <view class="avatar" aria-hidden="true">
                     <image v-if="profile.avatar" class="avatar-image" :src="profile.avatar" mode="aspectFill" />
                     <text v-else>{{ getAvatarText(profile.nickname || profile.username) }}</text>
@@ -65,6 +66,7 @@ export default {
             desktopRedirecting: false,
             stopWebLayout: null,
             profile: {},
+            profileLoading: false,
             avatarUploading: false
         };
     },
@@ -111,12 +113,15 @@ export default {
         },
 
         async bootstrap() {
+            this.profileLoading = true;
             try {
                 const current = await userApi.getCurrent();
                 this.profile = current;
                 setUserInfo(current);
             } catch (error) {
                 console.error('加载当前用户失败', error);
+            } finally {
+                this.profileLoading = false;
             }
         },
 

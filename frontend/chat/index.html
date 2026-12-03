@@ -4,6 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
     <meta name="theme-color" content="#f7f9fd" />
+    <script>
+        // Restore the saved appearance before Vue and page CSS finish loading.
+        (function () {
+            var preference;
+            try {
+                var saved = localStorage.getItem('im-appearance');
+                try { saved = JSON.parse(saved); } catch (_) {}
+                preference = saved && typeof saved === 'object' ? saved.data : saved;
+            } catch (_) {}
+            var dark = preference === 'dark' || preference === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            document.documentElement.dataset.imTheme = dark ? 'dark' : 'light';
+        })();
+    </script>
+    <style>
+        html { --im-boot-bg: #fafafa; --im-boot-fill: #e1e3e5; color-scheme: light; }
+        @media (max-width: 859px) { html { --im-boot-bg: #ededed; } }
+        html[data-im-theme='dark'] { --im-boot-bg: #1e1e1f; --im-boot-fill: #3a3a3c; color-scheme: dark; }
+        html, body, #app { margin: 0; min-height: 100%; background: var(--wx-bg, var(--im-boot-bg)); }
+        #app:empty::before { content: ''; display: block; width: min(480px, calc(100% - 40px)); height: 280px; margin: 72px auto 0; background: linear-gradient(var(--im-boot-fill),var(--im-boot-fill)) 0 0 / 36px 36px, linear-gradient(var(--im-boot-fill),var(--im-boot-fill)) 50px 4px / 36% 11px, linear-gradient(var(--im-boot-fill),var(--im-boot-fill)) 50px 24px / 62% 9px, linear-gradient(var(--im-boot-fill),var(--im-boot-fill)) 0 72px / 36px 36px, linear-gradient(var(--im-boot-fill),var(--im-boot-fill)) 50px 76px / 46% 11px, linear-gradient(var(--im-boot-fill),var(--im-boot-fill)) 50px 96px / 54% 9px; background-repeat: no-repeat; }
+    </style>
     <title>IM 即时通讯</title>
 </head>
 <body>

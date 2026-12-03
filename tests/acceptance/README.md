@@ -101,6 +101,10 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 `node desktop/tests/chat-stability-smoke.cjs` 需要先构建 H5，并安装聊天端和桌面端依赖。脚本使用独立 API、临时数据库、同源测试代理和隔离 Electron 配置，验证慢请求期间继续滚动及收消息时的历史锚点、分页后滚轮不被延迟写入覆盖、窄屏长昵称表情气泡，以及浅色/深色的会话、消息、收藏、设置和聊天操作菜单。它还验证收到邀请时旧目录响应不会覆盖新结果，以及在线、离线解散后的只读展示与群目录过滤。诊断截图和日志保存在 `.dbg/chat-stability-*`。
 
+## 页面骨架屏与主题过渡
+
+构建 H5 后运行 `node desktop/tests/loading-skeleton-smoke.cjs`。脚本启动临时 SQLite API、同源代理和独立 Electron 配置，创建本次专用账号及数据，分别暂停首屏模块、懒加载页面和业务接口，检查深浅色启动、通讯录各分组、首次消息、朋友圈与缓存刷新、选择和资料弹窗、群邀请的加载取消边界、接口失败重试及空消息状态。还覆盖窄屏群列表、好友申请和聊天消息，以及页面模块失败后的主题与重试。截图和诊断仅写入被 Git 忽略的 `.dbg/loading-skeleton-*`，不操作正式客户端和线上账号。
+
 ## 客户端版本与升级验收
 
 `node tests/acceptance/desktop-releases-acceptance.mjs` 使用临时 SQLite 数据库，验证旧库升级、管理员权限、上传与大小边界、版本顺序、不可变发布、撤回、签名、Range 和差分 blockmap 路径，以及重启后的密钥与记录保留。`IM_TEST_HOST_DLL` 可指定当前发布的 Host。设置 `IM_RELEASE_UI_SCRIPT=desktop/tests/admin-releases-smoke.cjs` 可在同一隔离流程中验收后台真实上传与发布页面。SQL Server 的同等迁移尚需在对应环境验证。

@@ -28,7 +28,8 @@
             <view class="scroll-content member-scroll-content">
                 <view class="section-caption">选择联系人</view>
 
-                <view v-if="loading" class="empty-card">正在加载通讯录...</view>
+                <LoadingSkeleton v-if="loading && !contacts.length" label="正在加载通讯录" :rows="6" />
+                <view v-else-if="loadError && !contacts.length" class="empty-card" role="alert"><text>{{ loadError }}</text><button @tap="loadContacts">重新加载</button></view>
                 <view v-else-if="!contactSections.length" class="empty-card">没有可选择的好友</view>
                 <view v-else class="member-list">
                     <view v-for="section in contactSections" :key="section.letter" class="contact-section">
@@ -84,6 +85,7 @@ export default {
             stopWebLayout: null,
             currentUserId: '',
             loading: false,
+            loadError: '',
             creating: false,
             contacts: [],
             keyword: '',
@@ -167,9 +169,11 @@ export default {
         async loadContacts() {
             if (this.loading) return;
             this.loading = true;
+            this.loadError = '';
             try {
                 this.contacts = await contactApi.getMine();
             } catch (error) {
+                this.loadError = error.message || '加载联系人失败';
                 showToast(error.message || '加载联系人失败');
             } finally {
                 this.loading = false;

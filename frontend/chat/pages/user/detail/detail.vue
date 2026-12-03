@@ -7,7 +7,8 @@
         </view>
 
         <view class="detail-content">
-            <view class="profile-card">
+            <LoadingSkeleton v-if="!profileReady && !profileError && !user.username" variant="profile" :rows="1" label="正在加载用户资料" />
+            <view v-else class="profile-card">
                 <view class="avatar">
                     <image v-if="user.avatar" class="avatar-image" :src="user.avatar" mode="aspectFill" />
                     <text v-else>{{ getAvatarText(displayName) }}</text>
@@ -32,12 +33,12 @@
 
             <view v-if="profileError" class="loading-tip" role="alert">{{ profileError }}<button @tap="syncContactProfile">重新加载</button></view>
 
-            <view v-if="isSelf" class="self-tip">个人资料</view>
+            <LoadingSkeleton v-if="!profileReady && targetUserId && !isSelf && !profileError" variant="form" :rows="2" label="正在加载用户关系" />
+            <view v-else-if="isSelf" class="self-tip">个人资料</view>
             <button v-else-if="isFriend" class="primary-btn" :loading="startingChat" @tap="startPrivateChat">发消息</button>
             <button v-else-if="hasPendingRequest" class="disabled-btn" disabled>已发送申请</button>
             <button v-else-if="targetUserId" class="primary-btn" @tap="goAddFriendPage">添加到通讯录</button>
 
-            <view v-if="!profileReady && targetUserId && !isSelf" class="loading-tip">正在同步关系...</view>
             <view v-if="isSelf" class="info-list self-list">
                 <view class="info-row">
                     <text class="label">账号</text>

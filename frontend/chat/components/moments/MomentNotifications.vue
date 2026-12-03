@@ -12,7 +12,7 @@
             </view>
         </view>
         <scroll-view class="notification-float-list" scroll-y>
-            <view v-if="loading && !items.length" class="notification-float-state">正在加载互动...</view>
+            <LoadingSkeleton v-if="loading && !items.length" label="正在加载朋友圈互动" :rows="4" />
             <view v-else-if="error" class="notification-float-state"><text>{{ error }}</text><button class="notification-retry" @tap="$emit('refresh')">重新加载</button></view>
             <view v-else-if="!items.length" class="notification-float-state">暂无互动消息</view>
             <button v-for="item in items" :key="item.id" class="notification-event" :class="{ unread: !item.isRead, locating: locatingId === item.id }" :disabled="!!locatingId" @tap="$emit('select', item)">
@@ -33,7 +33,7 @@
                 <view v-if="!item.isRead" class="notification-unread-dot" aria-label="未读"></view>
             </button>
             <view v-if="items.length && !error" class="notification-pagination">
-                <text v-if="loadingMore">加载中...</text>
+                <LoadingSkeleton v-if="loadingMore" variant="inline" :rows="1" label="正在加载更多互动" />
                 <button v-else-if="moreError" :disabled="loading" @tap="$emit('load-more')">{{ moreError }}，点击重试</button>
                 <button v-else-if="hasMore" :disabled="loading" @tap="$emit('load-more')">加载更多</button>
                 <text v-else>已显示全部互动消息</text>

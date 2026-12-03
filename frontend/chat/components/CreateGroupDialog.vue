@@ -12,7 +12,7 @@
                         <view class="group-section-chevron" :class="{ expanded: sectionExpanded('groups') }" aria-hidden="true"></view><text>选择一个已有群</text>
                     </button>
                     <view v-if="!selectMembersOnly && sectionExpanded('groups')" class="group-dialog-section">
-                        <text v-if="loadingGroups" class="group-list-state">正在加载群聊...</text>
+                        <LoadingSkeleton v-if="loadingGroups && !groups.length" label="正在加载群聊" :rows="3" dense />
                         <button v-else-if="groupsError" class="group-list-retry" role="button" tabindex="0" @tap="loadGroups">{{ groupsError }}，点击重试</button>
                         <text v-else-if="!filteredGroups.length" class="group-list-state">{{ keyword ? '没有匹配的群聊' : '暂无已加入的群聊' }}</text>
                         <button v-for="group in filteredGroups" :key="group.id" class="group-person-row" :class="{ selected: selectedGroupId === group.id }" role="radio" tabindex="0" :aria-checked="selectedGroupId === group.id" :disabled="submitting" @tap="selectGroup(group)">
@@ -26,8 +26,8 @@
                         <view class="group-section-chevron" :class="{ expanded: sectionExpanded('contacts') }" aria-hidden="true"></view><text>联系人</text>
                     </button>
                     <view v-if="sectionExpanded('contacts')" class="group-dialog-section">
-                        <text v-if="loadingContacts" class="group-list-state">正在加载联系人...</text>
-                        <button v-else-if="contactsError" class="group-list-retry" role="button" tabindex="0" @tap="loadContacts">{{ contactsError }}，点击重试</button>
+                        <LoadingSkeleton v-if="(loadingContacts || suppliedContactsLoading) && !contacts.length" label="正在加载联系人" :rows="5" dense />
+                        <button v-else-if="contactsError || suppliedContactsError" class="group-list-retry" role="button" tabindex="0" @tap="retryContacts">{{ contactsError || suppliedContactsError }}，点击重试</button>
                         <text v-else-if="!contactSections.length" class="group-list-state">{{ keyword ? '没有匹配的联系人' : '暂无可选择的好友' }}</text>
                         <view v-for="section in contactSections" :key="section.letter">
                             <text class="group-contact-letter">{{ section.letter }}</text>
@@ -64,7 +64,7 @@
                 </scroll-view>
                 <text v-if="error" class="group-dialog-error" role="alert">{{ error }}</text>
                 <view class="group-dialog-footer">
-                    <button class="group-dialog-confirm" role="button" tabindex="0" :disabled="!canConfirm" @tap="confirmSelection">{{ busy ? '添加中...' : submitting ? (selectedGroupId ? '正在打开...' : '正在创建...') : selectMembersOnly ? '添加' : '完成' }}</button>
+                    <button class="group-dialog-confirm" role="button" tabindex="0" :disabled="!canConfirm" :aria-disabled="!canConfirm" @tap="confirmSelection">{{ busy ? '添加中...' : submitting ? (selectedGroupId ? '正在打开...' : '正在创建...') : selectMembersOnly ? '添加' : '完成' }}</button>
                     <button class="group-dialog-cancel" role="button" tabindex="0" :disabled="submitting || busy" @tap="closeDialog">取消</button>
                 </view>
             </view>
@@ -87,9 +87,11 @@ export default {
         fixedMemberIds: { type: Array, default: () => [] },
         minimumMembers: { type: Number, default: 1 },
         busy: { type: Boolean, default: false },
-        suppliedContacts: { type: Array, default: null }
+        suppliedContacts: { type: Array, default: null },
+        suppliedContactsLoading: Boolean,
+        suppliedContactsError: { type: String, default: '' }
     },
-    emits: ['close', 'open-chat', 'confirm-members'],
+    emits: ['close', 'open-chat', 'confirm-members', 'retry-contacts'],
     data() {
         const user = getUserInfo() || {};
         return { currentUserId: user.id || user.userId || '', contacts: [], groups: [], keyword: '', expanded: { groups: false, contacts: true }, selectedMemberIds: [], selectedGroupId: '', loadingContacts: false, loadingGroups: false, contactsError: '', groupsError: '', error: '', submitting: false, disposed: false, contactsRequest: 0, groupsRequest: 0 };
@@ -120,8 +122,11 @@ export default {
             return this.groups.find(group => group.id === this.selectedGroupId);
         },
         canConfirm() {
-            return !this.submitting && !this.busy && (!!this.selectedGroup || this.selectedContacts.length >= (this.minimumMembers || 1));
+            return !this.submitting && !this.busy && !this.suppliedContactsLoading && !this.suppliedContactsError && (!!this.selectedGroup || this.selectedContacts.length >= (this.minimumMembers || 1));
         }
+    },
+    watch: {
+        suppliedContacts(value) { if (value) this.contacts = value; }
     },
     mounted() {
         if (this.suppliedContacts) this.contacts = this.suppliedContacts;
@@ -138,6 +143,10 @@ export default {
         window.removeEventListener('keydown', this.handleKey);
     },
     methods: {
+        retryContacts() {
+            if (this.suppliedContacts !== null) this.$emit('retry-contacts');
+            else this.loadContacts();
+        },
         contactName(person) { return person.alias || person.nickname || person.username || '好友'; },
         avatarText(name) { return Array.from(name || '?')[0].toUpperCase(); },
         matches(...values) {

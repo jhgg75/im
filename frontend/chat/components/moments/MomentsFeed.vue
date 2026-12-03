@@ -64,7 +64,7 @@
                 </view>
 
                 <view v-if="!desktop && showNotifications" class="notification-panel">
-                    <view v-if="loadingNotifications" class="notification-empty">正在加载互动...</view>
+                    <LoadingSkeleton v-if="loadingNotifications && !notifications.length" label="正在加载朋友圈互动" :rows="3" />
                     <view v-else-if="notificationsError" class="notification-empty"><text>{{ notificationsError }}</text><button class="empty-action" @tap="loadNotifications">重新加载</button></view>
                     <view v-else-if="!notifications.length" class="notification-empty">暂无新的互动</view>
                     <view v-for="item in notifications" :key="item.id" class="notification-row">
@@ -80,7 +80,7 @@
                     </view>
                 </view>
 
-                <view v-if="loading && !moments.length" class="empty-state">正在加载朋友圈...</view>
+                <LoadingSkeleton v-if="loading && !moments.length" variant="moments" :rows="3" label="正在加载朋友圈" />
                 <view v-else-if="timelineError" class="empty-state"><text>{{ timelineError }}</text><button class="empty-action" @tap="refreshTimeline(false)">重新加载</button></view>
                 <view v-else-if="!moments.length" class="empty-state">
                     <text>暂无动态</text>
@@ -162,7 +162,7 @@
                 </view>
 
                 <view v-if="moments.length && !momentId" class="load-state">
-                    <text v-if="loadingMore">加载中...</text>
+                    <LoadingSkeleton v-if="loadingMore" variant="inline" :rows="1" label="正在加载更多动态" />
                     <text v-else-if="!hasMore">没有更多动态了</text>
                 </view>
             </view>
@@ -884,6 +884,8 @@ export default {
     background: var(--wx-pressed);
 }
 
+.icon-btn[disabled] { background: transparent; opacity: .55; cursor: default; }
+
 .icon-btn:focus-visible,
 .more-btn:focus-visible,
 .popover-btn:focus-visible,
@@ -1378,7 +1380,7 @@ export default {
     .page-title { max-width: 260px; overflow: hidden; font-size: 14px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
     .nav-actions { gap: 3px; }
     .icon-btn { width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: 4px; color: var(--wx-text-2); }
-    .icon-btn:hover { background: var(--wx-pressed); }
+    .icon-btn:not([disabled]):hover { background: var(--wx-pressed); }
     .nav-badge { min-width: 14px; top: 0; right: -1px; padding: 1px 3px; border-radius: 8px; font-size: 9px; }
     .notice-icon { width: 17px; height: 17px; border: 0; border-radius: 0; background: currentColor; mask: url('/static/icons/bell.svg') center / contain no-repeat; -webkit-mask: url('/static/icons/bell.svg') center / contain no-repeat; }
     .notice-icon::after { display: none; }

@@ -2,7 +2,7 @@
     <view class="profile-card-layer" :class="appThemeClass" @tap="$emit('close')">
         <view ref="card" class="user-profile-popover" :style="cardStyle" role="dialog" aria-label="用户资料" @tap.stop>
             <button class="profile-close" role="button" tabindex="0" aria-label="关闭用户资料" @tap="$emit('close')"><UiIcon name="close" /></button>
-            <view v-if="loading" class="profile-card-state">正在加载资料...</view>
+            <LoadingSkeleton v-if="loading" variant="profile" :rows="1" label="正在加载用户资料" />
             <view v-else-if="error" class="profile-card-state"><text role="alert">{{ error }}</text><button class="profile-retry" @tap="loadProfile">重新加载</button></view>
             <template v-else>
                 <view class="profile-card-heading">
@@ -18,7 +18,8 @@
                 <button class="profile-card-row profile-moments-row" aria-label="查看用户朋友圈" @tap="openMoments">
                     <text class="profile-card-label">朋友圈</text>
                     <view v-if="thumbnails.length" class="profile-moment-thumbnails"><image v-for="(image, index) in thumbnails" :key="index" :src="image" mode="aspectFill" /></view>
-                    <text v-else class="profile-card-value muted">{{ loadingMoments ? '加载中...' : momentPreview }}</text>
+                    <LoadingSkeleton v-else-if="loadingMoments" variant="inline" :rows="1" label="正在加载用户动态" />
+                    <text v-else class="profile-card-value muted">{{ momentPreview }}</text>
                     <UiIcon name="chevron-left" class="profile-row-chevron" />
                 </button>
                 <view v-if="!profile.isSelf" class="profile-card-section profile-card-information">
@@ -109,6 +110,7 @@ export default {
                 const profile = await userApi.getProfileCard(this.userId);
                 if (version !== this.requestVersion) return;
                 this.profile = profile;
+                this.loading = false;
                 this.loadingMoments = true;
                 try {
                     const moments = await momentApi.getTimeline(1, 4, this.userId);

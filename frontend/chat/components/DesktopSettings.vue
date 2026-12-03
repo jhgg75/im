@@ -8,7 +8,8 @@
         <view :id="`settings-page-${activeTab}`" class="settings-page" role="tabpanel" :aria-labelledby="`settings-tab-${activeTab}`">
             <view v-if="activeTab === 'account'" class="settings-page-inner">
                 <text class="settings-section-title">账号</text>
-                <view class="settings-account-row">
+                <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" label="正在加载账号资料" />
+                <view v-else class="settings-account-row">
                     <button class="settings-avatar-button" role="button" tabindex="0" aria-label="点击头像更换" title="更换头像" :disabled="busy || profileLoading" @tap="chooseAvatar">
                         <image v-if="profile.avatar" class="settings-avatar" :src="profile.avatar" mode="aspectFill" />
                         <text v-else class="settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text>

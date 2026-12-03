@@ -55,7 +55,8 @@
                     <text>{{ oauthLoading && oauthProvider === 'gitee' ? '等待授权…' : 'Gitee' }}</text>
                 </button>
             </view>
-            <text class="oauth-status">{{ oauthLoading ? `请在浏览器完成 ${oauthProvider === 'github' ? 'GitHub' : 'Gitee'} 授权，完成后将自动登录` : providersEnabled.github || providersEnabled.gitee ? '首次使用第三方授权将自动注册 IM 账号' : '第三方登录暂不可用，请使用账号密码登录' }}</text>
+            <LoadingSkeleton v-if="providersPending && !oauthLoading" variant="inline" :rows="1" label="正在加载登录方式" />
+            <text v-else class="oauth-status">{{ oauthLoading ? `请在浏览器完成 ${oauthProvider === 'github' ? 'GitHub' : 'Gitee'} 授权，完成后将自动登录` : providersEnabled.github || providersEnabled.gitee ? '首次使用第三方授权将自动注册 IM 账号' : '第三方登录暂不可用，请使用账号密码登录' }}</text>
             <button v-if="oauthLoading" class="oauth-cancel" @click="cancelOAuthLogin">取消授权登录</button>
         </view>
         <view class="register-row">
@@ -85,6 +86,7 @@ export default {
             rememberMe: true,
             loading: false,
             providersEnabled: { github: false, gitee: false },
+            providersPending: 2,
             oauthProvider: 'github',
             oauthLoading: false
         };
@@ -113,7 +115,7 @@ export default {
         }
         setBaseUrl(this.serverBaseUrl);
         for (const provider of ['github', 'gitee']) {
-            authApi.oauthStatus(provider).then(result => { this.providersEnabled[provider] = !!result.enabled; }).catch(() => { this.providersEnabled[provider] = false; });
+            authApi.oauthStatus(provider).then(result => { this.providersEnabled[provider] = !!result.enabled; }).catch(() => { this.providersEnabled[provider] = false; }).finally(() => { this.providersPending = Math.max(0, this.providersPending - 1); });
         }
         let pending = pendingOAuthFlow();
         // #ifdef H5
