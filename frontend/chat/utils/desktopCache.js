@@ -1,4 +1,4 @@
-import { getBaseUrl, getToken, getUserInfo } from './request.js';
+import { getBaseUrl, getToken, getUserInfo, normalizeResponseAvatars } from './request.js';
 
 let session, stateOwner = '';
 const recalls = new Map(), revisions = new Map();
@@ -92,6 +92,7 @@ export async function resetDesktopCacheSession() {
 
 export function applyCachedRecalls(messages) {
     syncOwner();
+    normalizeResponseAvatars(messages);
     for (const message of messages) {
         const recalledAt = recalls.get(message.id);
         if (message.recalledAt || recalledAt) {

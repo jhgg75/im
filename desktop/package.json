@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.32",
+  "version": "1.0.33",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["服务连接升级为受信任的 HTTPS，支持线上录制和发送语音。", "首次录音询问麦克风权限，仅允许当前 IM 主窗口使用音频，拒绝摄像头及外部页面访问。", "修复停止未读闪烁时重新读取托盘图标失败导致的主进程异常。", "服务器免费 IP 证书自动续期，保留旧版客户端检查更新入口。"],
+  "desktopReleaseNotes": ["修复 HTTPS 升级后历史 HTTP 头像无法显示，覆盖聊天记录、会话、群成员、朋友圈、个人资料及本地缓存。", "取消新消息和好友申请的 Windows 系统消息弹窗，保留托盘闪烁与未读角标。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

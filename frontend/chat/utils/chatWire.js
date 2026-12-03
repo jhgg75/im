@@ -1,5 +1,5 @@
 import { gcm } from '@noble/ciphers/aes.js';
-import { getBaseUrl, getToken, request } from './request.js';
+import { getBaseUrl, getToken, request, normalizeResponseAvatars } from './request.js';
 
 let current;
 
@@ -46,7 +46,7 @@ export async function openChatEnvelope(purpose, envelope) {
     if (typeof envelope?.payload !== 'string') throw new Error('加密响应无效');
     const bytes = fromBase64(envelope.payload);
     const payload = gcm(session.receiveKey, bytes.subarray(0, 12), encode(purpose)).decrypt(bytes.subarray(12));
-    return JSON.parse(decode(payload));
+    return normalizeResponseAvatars(JSON.parse(decode(payload)));
 }
 
 export async function postEncrypted(path, purpose, value) {

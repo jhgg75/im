@@ -81,10 +81,10 @@ test('concurrent requests share one prompt and revalidate the page after the ans
     assert.equal(f.check(), false);
 });
 
-test('notifications remain available to the main IM page and unavailable to other frames', async () => {
+test('system notification permissions stay denied while tray attention uses its own IPC', async () => {
     const f = fixture();
-    assert.equal(f.check('notifications'), true);
-    assert.equal(await f.request('notifications'), true);
+    assert.equal(f.check('notifications'), false);
+    assert.equal(await f.request('notifications'), false);
     assert.equal(await f.request('notifications', { isMainFrame: false }), false);
     f.destroy();
     assert.equal(f.check('notifications'), false);

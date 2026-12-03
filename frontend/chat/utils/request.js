@@ -1,5 +1,6 @@
 import { clearConversationCache } from './conversationCache.js';
 import { translateUi } from './i18n.js';
+import { normalizeAvatarFields } from './avatarUrl.js';
 
 const LOCAL_BASE_URL = import.meta.env.VITE_IM_API_URL || 'http://localhost:58034';
 const PRODUCTION_BASE_URL = import.meta.env.VITE_IM_API_URL || '';
@@ -64,6 +65,11 @@ export function setBaseUrl(url) {
     uni.setStorageSync(BASE_URL_KEY, normalizeBaseUrl(url));
 }
 
+export function normalizeResponseAvatars(value) {
+    const service = getBaseUrl() || (typeof window !== 'undefined' ? window.location?.origin : '');
+    return normalizeAvatarFields(value, service);
+}
+
 export function getToken() {
     return uni.getStorageSync(TOKEN_KEY) || '';
 }
@@ -87,11 +93,11 @@ export function getUserInfo() {
     }
 
     if (typeof raw === 'object') {
-        return raw;
+        return normalizeResponseAvatars(raw);
     }
 
     try {
-        return JSON.parse(raw);
+        return normalizeResponseAvatars(JSON.parse(raw));
     } catch (error) {
         console.error('解析用户信息失败', error);
         return null;
@@ -99,7 +105,7 @@ export function getUserInfo() {
 }
 
 export function setUserInfo(userInfo) {
-    uni.setStorageSync(USER_INFO_KEY, JSON.stringify(userInfo || {}));
+    uni.setStorageSync(USER_INFO_KEY, JSON.stringify(normalizeResponseAvatars(userInfo || {})));
     uni.$emit('my-profile-changed');
 }
 
@@ -426,10 +432,10 @@ async function baseRequest({
             throw new Error(extractErrorMessage(payload.data, extractErrorMessage(payload, '请求失败', statusCode), statusCode));
         }
 
-        return payload.data;
+        return normalizeResponseAvatars(payload.data);
     }
 
-    return payload;
+    return normalizeResponseAvatars(payload);
 }
 
 export const request = {
@@ -523,11 +529,11 @@ export const request = {
                             return;
                         }
 
-                        resolve(payload.data);
+                        resolve(normalizeResponseAvatars(payload.data));
                         return;
                     }
 
-                    resolve(payload);
+                    resolve(normalizeResponseAvatars(payload));
                 },
                 fail: (error) => reject(new Error(normalizeNetworkError(error)))
             });
@@ -582,10 +588,10 @@ export const request = {
                 throw new Error(extractErrorMessage(payload, '上传失败', response.status));
             }
 
-            return payload.data;
+            return normalizeResponseAvatars(payload.data);
         }
 
-        return payload;
+        return normalizeResponseAvatars(payload);
     }
 };
 
