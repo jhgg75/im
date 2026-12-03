@@ -34,7 +34,7 @@ sudo python3 deploy/install-ip-tls.py --ip "$IM_PUBLIC_IP" \
 python3 deploy/render-ip-https.py --output deploy/.ip-https/nginx.conf
 ```
 
-私有 `.env` 增加 `IM_HTTPS_PORT=443`、`IM_TLS_DIRECTORY=/var/lib/imapp-tls`、`IM_HTTPS_NGINX_CONFIG`（上述生成配置的绝对路径）和 `IM_TRUSTED_PROXY_IPV4`（现有 IM 网络内为 Web 保留的固定 IPv4）。使用当前容器 Compose labels 中的完整文件列表，追加 `-f deploy/docker-compose.ip-https.yml`；继续加载 `.env`、`.oauth.env`，先运行 `config --quiet`，再 `up -d --no-build api web`。不要切换 Compose 项目名、数据库、密钥或数据卷。该覆盖保留旧 HTTP 端口，供旧版客户端发现并下载 HTTPS 新版；新客户端构建不再设置 HTTP 例外。
+私有 `.env` 增加 `IM_HTTPS_PORT=443`、`IM_TLS_DIRECTORY=/var/lib/imapp-tls`、`IM_HTTPS_NGINX_CONFIG`（上述生成配置的绝对路径）、`IM_TRUSTED_PROXY_IPV4`（现有 IM 网络内为 Web 保留的固定 IPv4）和 `IM_DOCKER_SUBNET`（现有网络的子网）。使用当前容器 Compose labels 中的完整文件列表，追加 `-f deploy/docker-compose.ip-https.yml`；继续加载 `.env`、`.oauth.env`，先运行 `config --quiet`，再 `up -d --no-build api web`。若旧网络使用 Docker 自动分配的子网，需要先确认只连接 IM 容器，在维护窗口以相同 Compose 文件列表执行不带 `-v` 的 `down`，再用 HTTPS 覆盖重建显式子网。不要切换 Compose 项目名、数据库、密钥或数据卷。该覆盖保留旧 HTTP 端口，供旧版客户端发现并下载 HTTPS 新版；新客户端构建不再设置 HTTP 例外。
 
 HTTPS 覆盖复用 `frontend/nginx.conf` 的所有生产路由，共用 HTTP 配置中的 WebSocket upgrade map。API 仅信任固定的 Web 容器发送的 `X-Forwarded-Proto`，不将任意客户端 Header 作为 HTTPS 证明。证书目录整体只读挂载；证书安装器校验系统信任链、IP SAN、有效期及公私钥匹配后原子切换 `current`，Nginx 检查或重载失败则恢复前一代证书。运行 `python3 deploy/test-ip-https.py` 验证配置生成和失败回退规则。
 

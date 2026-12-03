@@ -13,3 +13,8 @@ services:
     networks:
       imapp:
         ipv4_address: ${IM_TRUSTED_PROXY_IPV4:?Set the fixed IM web container IPv4}
+networks:
+  imapp:
+    ipam:
+      config:
+        - subnet: ${IM_DOCKER_SUBNET:?Set the existing IM Docker subnet}
