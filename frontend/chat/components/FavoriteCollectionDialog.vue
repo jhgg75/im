@@ -65,8 +65,8 @@ export default {
 .collection-search { display: flex; align-items: center; gap: 6px; margin: 0 12px 18px; padding: 7px 9px; border-radius: 5px; background: var(--wx-input); --ui-icon-size: 14px; }
 .collection-search input { width: 100%; min-width: 0; font-size: 12px; }
 .favorite-category { display: flex; align-items: center; gap: 10px; width: 100%; height: 42px; padding: 0 18px; margin: 0; border-radius: 0; font-size: 14px; text-align: left; --ui-icon-size: 18px; }
-.favorite-category.selected { background: var(--wx-brand); color: #fff; }
-.favorite-category.selected .ui-icon { filter: brightness(0) invert(1); }
+.favorite-category.selected { background: var(--wx-conversation-selected); color: var(--wx-conversation-selected-title); }
+.favorite-category.selected :deep(.ui-icon) { filter: var(--wx-conversation-selected-icon-filter); }
 .collection-main { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .collection-heading { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--wx-line-soft); font-size: 14px; }
 .collection-heading button { --ui-icon-size: 16px; padding: 4px; }

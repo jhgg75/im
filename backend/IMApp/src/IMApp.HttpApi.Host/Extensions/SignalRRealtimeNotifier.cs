@@ -79,6 +79,11 @@ public class SignalRRealtimeNotifier : IRealtimeNotifier
                 var media = scope.ServiceProvider.GetRequiredService<IProtectedMessageMedia>();
                 var conversations = scope.ServiceProvider.GetRequiredService<IConversationRepository>();
                 var conversation = await conversations.GetWithMembersAsync(message.ConversationId);
+                if (conversation == null && message.Type == (int)MessageType.System)
+                {
+                    conversation = await conversations.GetDissolvedWithMembersAsync(message.ConversationId, message.Id);
+                    if (conversation?.CreatorId != message.SenderId) return;
+                }
                 var members = conversation?.Members.Where(x => !x.IsDeleted).ToDictionary(x => x.UserId);
                 var connected = _connections.ConnectedUsers();
                 await Task.WhenAll(recipients.Where(connected.Contains).Select(id =>

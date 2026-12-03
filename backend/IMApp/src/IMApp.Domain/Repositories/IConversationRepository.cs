@@ -12,9 +12,11 @@ public interface IConversationRepository : ISoftDeleteRepository<Conversation>
     Task<IReadOnlyDictionary<Guid, List<ConversationAvatarMember>>> GetGroupAvatarMembersAsync(IEnumerable<Guid> conversationIds, CancellationToken cancellationToken = default);
     Task<int> CountCommonGroupsAsync(Guid userId, Guid otherUserId, CancellationToken cancellationToken = default);
     Task<Conversation?> GetWithMembersAsync(Guid conversationId, CancellationToken cancellationToken = default);
+    Task<Conversation?> GetDissolvedWithMembersAsync(Guid conversationId, Guid noticeId, CancellationToken cancellationToken = default);
     Task<Conversation?> GetWithMessagesAsync(Guid conversationId, int messageCount = 20, CancellationToken cancellationToken = default);
     Task<Conversation?> GetPrivateConversationAsync(Guid userId1, Guid userId2, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Conversation>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Conversation>> GetGroupsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Conversation>> GetByCreatorIdAsync(Guid creatorId, CancellationToken cancellationToken = default);
     Task<bool> IsMemberAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken = default);
     Task<ConversationMember?> GetMemberAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken = default);

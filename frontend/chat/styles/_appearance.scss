@@ -37,6 +37,7 @@ page,
     --wx-list-search: var(--wx-card);
     --wx-conversation-selected: var(--wx-accent-muted);
     --wx-conversation-selected-title: var(--wx-brand-deep);
+    --wx-conversation-selected-icon-filter: none;
     --wx-conversation-selected-meta: var(--wx-text-2);
     --wx-conversation-selected-time: var(--wx-text-3);
     --wx-scrollbar-thumb: #a6a6a8;
@@ -80,6 +81,7 @@ html[data-im-theme='dark'] {
     --wx-list-search: #39393a;
     --wx-conversation-selected: #0da869;
     --wx-conversation-selected-title: #fff;
+    --wx-conversation-selected-icon-filter: brightness(0) invert(1);
     --wx-conversation-selected-meta: #e0f4eb;
     --wx-conversation-selected-time: #d0ecdf;
     --wx-conversation-selected-mention: #fff;
@@ -112,6 +114,7 @@ html[data-im-theme='dark'] {
         --wx-composer: #fafafa;
         --wx-conversation-selected: #15ac70;
         --wx-conversation-selected-title: #fff;
+        --wx-conversation-selected-icon-filter: brightness(0) invert(1);
         --wx-conversation-selected-meta: #fff;
         --wx-conversation-selected-time: #e0f4eb;
         --wx-conversation-selected-mention: #fff;

@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.26",
+  "version": "1.0.27",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["检查更新、下载进度及重启更新使用 IM 内置提示，跟随浅色和深色外观。", "个人资料保存按钮与会话选中项使用相同颜色，悬停时保持一致。"],
+  "desktopReleaseNotes": ["右键菜单、设置和聊天操作菜单与会话选中项使用同一组颜色，修复鼠标与键盘双重高亮。", "优化历史消息分页的滚动稳定性，修复移动端收到表情后气泡被长昵称撑宽。", "新成员入群立即显示所属群聊；群解散提示支持离线接收与双端已读同步。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

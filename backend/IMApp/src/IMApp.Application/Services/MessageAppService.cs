@@ -147,6 +147,22 @@ public class MessageAppService : ApplicationService, IMessageService
         var member = await _conversationRepository.GetMemberAsync(request.ConversationId, currentUserId, cancellationToken);
         if (member == null)
         {
+            var notice = await _summaryRepository.GetDissolutionNoticeAsync(currentUserId, request.ConversationId, cancellationToken);
+            if (notice != null)
+            {
+                var changed = notice.UnreadCount > 0;
+                notice.UpdateReadProgress(notice.LastMessageSequence, notice.LastMessageId);
+                await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+                if (changed)
+                {
+                    await _realtimeNotifier.SendToUserAsync(currentUserId.ToString(), "ConversationRead", new ConversationReadResponse
+                    {
+                        ConversationId = notice.ConversationId, LastReadSequence = notice.LastReadSequence,
+                        LastMessageSequence = notice.LastMessageSequence, UnreadCount = 0
+                    }, cancellationToken);
+                }
+                return OperationResult.SuccessResult("已标记为已读");
+            }
             return OperationResult.ErrorResult("会话成员不存在");
         }
 
@@ -192,6 +208,16 @@ public class MessageAppService : ApplicationService, IMessageService
         var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
         if (conversation == null || conversation.IsDeleted)
         {
+            var notice = await _summaryRepository.GetDissolutionNoticeAsync(currentUserId, request.ConversationId, cancellationToken);
+            if (notice != null)
+            {
+                // Former members can read this one persisted notice, never the dissolved group's old content.
+                var noticeItems = request.BeforeSequence == null || request.BeforeSequence > notice.LastMessageSequence
+                    ? new List<MessageResponse> { GroupDissolutionNotice.Map(notice) } : [];
+                var noticeVersion = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(noticeItems)));
+                var unchanged = string.Equals(request.CacheVersion, noticeVersion, StringComparison.Ordinal);
+                return new MessageListResponse { Messages = unchanged ? [] : noticeItems, HasMore = false, CacheVersion = noticeVersion, NotModified = unchanged };
+            }
             throw new InvalidOperationException("会话不存在或已解散");
         }
 
@@ -254,9 +280,18 @@ public class MessageAppService : ApplicationService, IMessageService
         var summaries = await _summaryRepository.GetByUserIdOrderedAsync(currentUserId, cancellationToken);
         var unreadSummaries = summaries.Where(x => x.UnreadCount > 0).ToList();
         var result = new List<OfflineMessageResponse>();
+        var notices = (await _summaryRepository.GetDissolutionNoticesAsync(currentUserId, cancellationToken))
+            .ToDictionary(summary => summary.ConversationId);
 
         foreach (var summary in unreadSummaries)
         {
+            if (notices.TryGetValue(summary.ConversationId, out var notice))
+            {
+                var message = GroupDissolutionNotice.Map(notice);
+                result.Add(new OfflineMessageResponse { MessageId = message.Id, ConversationId = message.ConversationId,
+                    SenderId = message.SenderId, SenderName = message.SenderName, Type = message.Type, Content = message.Content, CreatedAt = message.CreatedAt });
+                continue;
+            }
             var unreadMessages = await _messageRepository.GetUnreadByUserAsync(currentUserId, summary.ConversationId, cancellationToken);
             result.AddRange(unreadMessages.Where(x => x.RecalledAt == null).Select(x => new OfflineMessageResponse
             {

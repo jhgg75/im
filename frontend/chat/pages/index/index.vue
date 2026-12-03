@@ -1199,7 +1199,14 @@ export default {
     .top-bar { min-height: 54px; padding: 0 14px 0 16px; background: var(--list-surface); }
     .page-title { font-size: 17px; }
     .add-btn { width: 32px; height: 32px; border-radius: 8px; }
-    .add-btn:hover, .quick-item:hover { background: var(--wx-pressed); }
+    .add-btn:hover { background: var(--wx-pressed); }
+    .quick-item:hover, .quick-item:focus-visible, .quick-item:active {
+        outline: none;
+        background: var(--wx-conversation-selected);
+        color: var(--wx-conversation-selected-title);
+
+        :deep(.ui-icon) { filter: var(--wx-conversation-selected-icon-filter); }
+    }
 
     .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 8px; padding: 0 12px; }
     .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-list-search); }

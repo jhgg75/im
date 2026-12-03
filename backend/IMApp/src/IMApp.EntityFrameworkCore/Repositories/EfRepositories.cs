@@ -304,6 +304,16 @@ public class FriendRequestRepository : Repository<FriendRequest>, IFriendRequest
 
 public class ConversationRepository : SoftDeleteRepository<Conversation>, IConversationRepository
 {
+    public async Task<IReadOnlyList<Conversation>> GetGroupsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Conversations.AsNoTracking().Where(conversation => !conversation.IsDeleted &&
+                conversation.Type == Domain.Enums.ConversationType.Group &&
+                conversation.Members.Any(member => member.UserId == userId && !member.IsDeleted))
+            .OrderByDescending(conversation => conversation.CreatedAt).ThenBy(conversation => conversation.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<int> CountCommonGroupsAsync(Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();
@@ -330,6 +340,14 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
             .Include(x => x.Members.Where(m => !m.IsDeleted))
             .ThenInclude(x => x.User)
             .FirstOrDefaultAsync(x => x.Id == conversationId && !x.IsDeleted, cancellationToken);
+    }
+
+    public async Task<Conversation?> GetDissolvedWithMembersAsync(Guid conversationId, Guid noticeId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Conversations.Include(conversation => conversation.Members.Where(member => !member.IsDeleted))
+            .FirstOrDefaultAsync(conversation => conversation.Id == conversationId && conversation.IsDeleted &&
+                conversation.Type == Domain.Enums.ConversationType.Group && conversation.LastMessageId == noticeId, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, List<ConversationAvatarMember>>> GetGroupAvatarMembersAsync(
@@ -489,9 +507,9 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
         {
             await db.Database.ExecuteSqlInterpolatedAsync($@"
                 INSERT INTO ConversationMembers
-                    (Id, ConversationId, UserId, Role, JoinedBySequence, LastReadSequence, LastReadMessageId, LastReadTime, IsMuted, IsPinned, InviterId, CreatedAt, UpdatedAt, IsDeleted)
+                    (Id, ConversationId, UserId, Role, JoinedBySequence, LastReadSequence, LastReadMessageId, LastReadTime, IsMuted, IsSpeechRestricted, IsPinned, InviterId, CreatedAt, UpdatedAt, IsDeleted)
                 VALUES
-                    ({Guid.NewGuid()}, {conversationId}, {userId}, {(int)role}, {joinedBySequence}, {joinedBySequence}, {lastReadMessageId}, {now}, {false}, {false}, {inviterId}, {now}, {now}, {false})", cancellationToken);
+                    ({Guid.NewGuid()}, {conversationId}, {userId}, {(int)role}, {joinedBySequence}, {joinedBySequence}, {lastReadMessageId}, {now}, {false}, {false}, {false}, {inviterId}, {now}, {now}, {false})", cancellationToken);
         }
         catch (System.Data.Common.DbException)
         {
@@ -683,6 +701,28 @@ public class MessageRepository : SoftDeleteRepository<Message>, IMessageReposito
 
 public class UserConversationSummaryRepository : Repository<UserConversationSummary>, IUserConversationSummaryRepository
 {
+    private static IQueryable<UserConversationSummary> DissolutionNotices(IMAppDbContext db, Guid userId)
+    {
+        return db.UserConversationSummaries.Where(summary => summary.UserId == userId && !summary.IsDeleted &&
+            summary.ConversationType == Domain.Enums.ConversationType.Group &&
+            summary.LastMessageType == Domain.Enums.MessageType.System &&
+            summary.LastMessageId.HasValue && summary.LastMessageTime.HasValue && summary.LastMessageContent != null &&
+            summary.LastMessageSenderId.HasValue && summary.LastMessageSenderId == summary.Conversation.CreatorId &&
+            summary.Conversation.IsDeleted && summary.LastMessageId == summary.Conversation.LastMessageId &&
+            summary.Conversation.Members.Any(member => member.UserId == userId && !member.IsDeleted));
+    }
+
+    public async Task<IReadOnlyList<UserConversationSummary>> GetDissolutionNoticesAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await DissolutionNotices(await GetDbContextAsync(), userId).ToListAsync(cancellationToken);
+    }
+
+    public async Task<UserConversationSummary?> GetDissolutionNoticeAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        return await DissolutionNotices(await GetDbContextAsync(), userId)
+            .SingleOrDefaultAsync(summary => summary.ConversationId == conversationId, cancellationToken);
+    }
+
     public UserConversationSummaryRepository(IDbContextProvider<IMAppDbContext> provider) : base(provider)
     {
     }
@@ -807,13 +847,13 @@ public class UserConversationSummaryRepository : Repository<UserConversationSumm
         {
             await db.Database.ExecuteSqlInterpolatedAsync($@"
                 INSERT INTO UserConversationSummaries
-                    (Id, UserId, ConversationId, ConversationTitle, ConversationAvatar, ConversationType, UnreadCount, IsMuted, IsPinned, LastReadSequence, LastReadMessageId, LastReadTime, CreatedAt, UpdatedAt, IsDeleted)
+                    (Id, UserId, ConversationId, ConversationTitle, ConversationAvatar, ConversationType, LastMessageSequence, UnreadCount, IsMuted, IsPinned, LastReadSequence, LastReadMessageId, LastReadTime, CreatedAt, UpdatedAt, IsDeleted)
                 VALUES
-                    ({Guid.NewGuid()}, {userId}, {conversationId}, {title}, {avatar}, {(int)type}, {0}, {false}, {false}, {lastReadSequence}, {lastReadMessageId}, {now}, {now}, {now}, {false})", cancellationToken);
+                    ({Guid.NewGuid()}, {userId}, {conversationId}, {title}, {avatar}, {(int)type}, {lastReadSequence}, {0}, {false}, {false}, {lastReadSequence}, {lastReadMessageId}, {now}, {now}, {now}, {false})", cancellationToken);
         }
         catch (System.Data.Common.DbException)
         {
-            await UpdateExistingAsync();
+            if (await UpdateExistingAsync() == 0) throw;
         }
     }
 }

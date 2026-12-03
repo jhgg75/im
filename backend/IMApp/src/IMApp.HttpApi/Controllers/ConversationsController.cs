@@ -13,6 +13,13 @@ namespace IMApp.HttpApi.Controllers;
 [Route("api/conversations")]
 public class ConversationsController : ControllerBase
 {
+    [HttpGet("groups")]
+    public async Task<ApiResponse<List<GroupDirectoryItemResponse>>> GetGroups(CancellationToken cancellationToken)
+    {
+        var groups = await _conversationService.GetUserGroupsAsync(GetCurrentUserId(), cancellationToken);
+        return ApiResponse<List<GroupDirectoryItemResponse>>.SuccessResult(groups);
+    }
+
     [HttpGet("{conversationId:guid}/read-position")]
     public async Task<ApiResponse<ConversationReadPositionResponse>> ReadPosition(Guid conversationId, CancellationToken cancellationToken) =>
         ApiResponse<ConversationReadPositionResponse>.SuccessResult(await _conversationService.GetReadPositionAsync(GetCurrentUserId(), conversationId, cancellationToken));

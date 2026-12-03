@@ -222,7 +222,7 @@ import { contactApi, conversationApi, friendRequestApi, userApi } from '@/utils/
 import { formatProfileRegion } from '@/utils/userProfile.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
-import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
+import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
@@ -241,6 +241,7 @@ export default {
             currentUserId: '',
             contacts: [],
             groups: [],
+            groupsRequest: 0,
             receivedRequests: [],
             sentRequests: [],
             loadingGroups: false,
@@ -369,6 +370,7 @@ export default {
         this.showCreateGroupDialog = false;
     },
     onUnload() {
+        this.groupsRequest += 1;
         this.stopWebLayout?.();
         signalr.off('FriendRequestChanged', this.handleFriendRequestsChanged);
         signalr.off('Reconnected', this.handleDirectoryReconnect);
@@ -531,17 +533,22 @@ export default {
         },
 
         async loadGroups() {
+            const request = ++this.groupsRequest;
             this.loadingGroups = true;
             this.groupsError = '';
             try {
-                const conversations = await conversationApi.getMine();
-                this.groups = (conversations || []).filter((item) => Number(item.type) === 2);
-                syncConversationBadges(conversations);
+                const groups = await conversationApi.getGroups();
+                if (request !== this.groupsRequest) return;
+                this.groups = groups || [];
+                if (this.selectedDirectoryType === 'group' && !this.groups.some(group => group.id === this.selectedDirectoryItem?.id)) {
+                    this.selectedDirectoryItem = null; this.groupDetail = null; this.groupDetailRequest += 1;
+                }
             } catch (error) {
+                if (request !== this.groupsRequest) return;
                 this.groupsError = error.message || '加载群聊失败';
                 console.error('加载通讯录群聊失败', error);
             } finally {
-                this.loadingGroups = false;
+                if (request === this.groupsRequest) this.loadingGroups = false;
             }
         },
 

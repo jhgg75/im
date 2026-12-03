@@ -88,6 +88,7 @@
 
 .native-scroll {
     overflow-y: auto;
+    overflow-anchor: none;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
     scrollbar-color: var(--wx-line) transparent;
@@ -110,7 +111,8 @@
 }
 
 .message-scroll.restoring .message-row,
-.native-scroll.restoring .message-row {
+.native-scroll.restoring .message-row,
+.message-row.history-message {
     animation: none;
 }
 
@@ -293,6 +295,8 @@
 .bubble {
     --bubble-fill: var(--wx-bubble-in);
     position: relative;
+    width: fit-content;
+    box-sizing: border-box;
     padding: 16rpx 22rpx;
     border-radius: 15rpx;
     background: var(--bubble-fill);

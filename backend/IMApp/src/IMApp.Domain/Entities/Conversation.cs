@@ -248,6 +248,24 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         UpdatedAt = DateTime.UtcNow;
     }
     
+    public Message Dissolve(Guid operatorId)
+    {
+        if (Type != ConversationType.Group || CreatorId != operatorId)
+        {
+            throw new InvalidOperationException("只有群主可以解散群聊");
+        }
+        if (IsDeleted)
+        {
+            throw new InvalidOperationException("群聊已解散");
+        }
+        var notice = Message.Create(Id, operatorId, AllocateNextMessageSequence(), MessageType.System,
+            "群主已解散该群聊", null, null);
+        notice.MarkAsSent();
+        ApplyLastMessage(notice);
+        SoftDelete();
+        return notice;
+    }
+
     public void SoftDelete()
     {
         IsDeleted = true;

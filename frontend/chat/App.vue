@@ -1,6 +1,6 @@
 <script>
 import signalr from './utils/signalr.js';
-import { getToken, invalidateChatSession } from './utils/request.js';
+import { getToken, getUserInfo, invalidateChatSession } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
@@ -39,6 +39,7 @@ export default {
         });
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
+        signalr.on('ConversationChanged', this.handleGlobalGroupChange);
         signalr.on('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.on('AccountSuspended', this.handleAccountSuspended);
         signalr.on('SessionReplaced', this.handleSessionReplaced);
@@ -56,6 +57,7 @@ export default {
         this.stopDesktopUpdates?.();
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
+        signalr.off('ConversationChanged', this.handleGlobalGroupChange);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('SessionReplaced', this.handleSessionReplaced);
@@ -137,6 +139,12 @@ export default {
             notifyIncomingMessage(payload).catch((error) => {
                 console.error('系统通知发送失败', error);
             });
+        },
+        handleGlobalGroupChange(payload) {
+            const user = getUserInfo();
+            if (payload?.type === 'GroupDissolved' && payload.creatorId !== (user?.id || user?.userId)) {
+                uni.showToast({ title: `“${payload.conversationTitle || '群聊'}”已解散`, icon: 'none' });
+            }
         }
     }
 };
@@ -324,6 +332,17 @@ uni-page-body {
 }
 
 @media (min-width: 860px) {
+    uni-actionsheet .uni-actionsheet__menu,
+    uni-actionsheet .uni-actionsheet__action { background: var(--wx-card); }
+    // uni-app sets its default item color inline.
+    uni-actionsheet .uni-actionsheet__cell { color: var(--wx-text) !important; }
+    uni-actionsheet .uni-actionsheet__cell:hover,
+    uni-actionsheet .uni-actionsheet__cell:active,
+    uni-actionsheet .uni-actionsheet__cell:focus-visible {
+        outline: none;
+        background: var(--wx-conversation-selected);
+        color: var(--wx-conversation-selected-title) !important;
+    }
     #u-a-p > div > div:last-child { left: auto !important; right: 8px !important; top: 8px !important; width: 44px !important; border-radius: 6px; background: rgba(0, 0, 0, .35); }
     :root { --im-desktop-rail: 68px; }
 

@@ -39,6 +39,7 @@ public class ConversationMemberResponse
 /// </summary>
 public class ConversationListItemResponse
 {
+    public bool IsDissolved { get; set; }
     public List<GroupAvatarMemberResponse> AvatarMembers { get; set; } = new();
     public Guid Id { get; set; }
     public string? Title { get; set; }
@@ -70,6 +71,7 @@ public class ConversationListItemResponse
 /// </summary>
 public class ConversationDetailResponse : ConversationResponse
 {
+    public bool IsDissolved { get; set; }
     public bool IsGroupMuted { get; set; }
     public string? SpeechRestriction { get; set; }
     public string? Announcement { get; set; }

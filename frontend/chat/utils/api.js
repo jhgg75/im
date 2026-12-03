@@ -118,6 +118,9 @@ export const friendRequestApi = {
 };
 
 export const conversationApi = {
+    getGroups() {
+        return request.get('/api/conversations/groups');
+    },
     async getMine() {
         return openChatEnvelope('conversations', await request.get('/api/conversations'));
     },

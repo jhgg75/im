@@ -95,6 +95,12 @@ node --check tests/acceptance/profile-card-selfchat-acceptance.mjs
 node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 ```
 
+## 群生命周期与聊天滚动回归
+
+`node tests/acceptance/group-lifecycle-acceptance.mjs` 启动独立临时 SQLite API 并创建专用账号，覆盖新群及邀请后立即可见、退出重入、隐藏聊天和旧摘要缺失、非群主解散拦截、在线与离线持久解散提示、原群历史及非成员权限、PC/移动双端已读同步、删除提示后的权限边界。只操作该次临时数据，默认使用当前 Release Host，可通过 `IM_TEST_API_DLL` 指定其他构建。
+
+`node desktop/tests/chat-stability-smoke.cjs` 需要先构建 H5，并安装聊天端和桌面端依赖。脚本使用独立 API、临时数据库、同源测试代理和隔离 Electron 配置，验证慢请求期间继续滚动及收消息时的历史锚点、分页后滚轮不被延迟写入覆盖、窄屏长昵称表情气泡，以及浅色/深色的会话、消息、收藏、设置和聊天操作菜单。它还验证收到邀请时旧目录响应不会覆盖新结果，以及在线、离线解散后的只读展示与群目录过滤。诊断截图和日志保存在 `.dbg/chat-stability-*`。
+
 ## 客户端版本与升级验收
 
 `node tests/acceptance/desktop-releases-acceptance.mjs` 使用临时 SQLite 数据库，验证旧库升级、管理员权限、上传与大小边界、版本顺序、不可变发布、撤回、签名、Range 和差分 blockmap 路径，以及重启后的密钥与记录保留。`IM_TEST_HOST_DLL` 可指定当前发布的 Host。设置 `IM_RELEASE_UI_SCRIPT=desktop/tests/admin-releases-smoke.cjs` 可在同一隔离流程中验收后台真实上传与发布页面。SQL Server 的同等迁移尚需在对应环境验证。

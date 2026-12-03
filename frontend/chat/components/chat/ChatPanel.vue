@@ -28,11 +28,11 @@
                 <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ `${conversation.memberCount || 0} 位成员` }}</text>
             </view>
             <view class="chat-top-actions">
-                <button v-if="isDesktopLayout" class="nav-btn" role="button" tabindex="0" aria-label="查找聊天内容"
+                <button v-if="isDesktopLayout && !isDissolved" class="nav-btn" role="button" tabindex="0" aria-label="查找聊天内容"
                     @click="openChatSearch" @keydown.enter.prevent="openChatSearch" @keydown.space.prevent="openChatSearch">
                     <UiIcon name="search" />
                 </button>
-                <button class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
+                <button v-if="!isDissolved" class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
                     <UiIcon name="more" />
                 </button>
             </view>
@@ -91,7 +91,7 @@
                     <template v-for="(item, index) in messages" :key="item.id">
                         <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ formatDateTime(item.createdAt) }}</text>
                         <view v-if="Number(item.type) === 99" :id="`message-${item.id}`" class="system-message" :class="{ highlighted: highlightedMessageId === item.id }"><text>{{ item.content }}</text></view>
-                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id }">
+                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id, 'history-message': historyMessageIds.has(item.id) }">
                             <view v-if="item.senderId !== currentUserId" class="avatar"
                                 @tap="openMessageSenderDetail(item, $event)"
                                 @contextmenu="handleMessageContextMenu($event, item, 'avatar')"
@@ -650,6 +650,7 @@ export default {
             disposed: false,
             conversation: { ...(this.initialConversation || {}) },
             messages: [],
+            historyMessageIds: new Set(),
             draft: '',
             replyingTo: null,
             highlightedMessageId: '',
@@ -665,6 +666,7 @@ export default {
             dropError: '',
             downloadingFileId: '',
             historyLoading: false,
+            historyEpoch: 0,
             hasMore: true,
             beforeSequence: null,
             currentUserId: '',
@@ -797,7 +799,8 @@ export default {
             if (!this.isGroupConversation && this.privateChatUser.userId) {
                 return this.privateDisplayName;
             }
-            return this.conversation.title || this.routeTitle || '聊天';
+            const title = this.conversation.title || this.routeTitle || '聊天';
+            return this.isDissolved ? `${title}（已解散）` : title;
         },
 
         isGroupConversation() {
@@ -808,12 +811,14 @@ export default {
             return this.isGroupConversation && this.conversation.creatorId === this.currentUserId;
         },
 
+        isDissolved() { return !!(this.conversation.isDissolved || this.initialConversation?.isDissolved); },
+
         currentGroupMember() {
             return (this.conversation.members || []).find(member => member.userId === this.currentUserId) || {};
         },
 
         speechRestriction() {
-            return this.conversation.speechRestriction || '';
+            return this.isDissolved ? '群聊已解散，无法发送消息' : this.conversation.speechRestriction || '';
         },
 
         privateChatUser() {
@@ -946,6 +951,9 @@ export default {
         }
     },
     watch: {
+        'initialConversation.isDissolved'(value) {
+            if (value && !this.conversation.isDissolved) this.applyGroupDissolution();
+        },
         speechRestriction(restriction) {
             if (restriction) {
                 if (this.isRecording) this.cancelVoiceRecording();
@@ -1213,6 +1221,7 @@ export default {
         },
 
         mergeUnreadHistory(page, contiguous = false) {
+            if (this.isDissolved) return;
             const incoming = page.messages || [];
             const known = new Set(this.messages.map(item => item.id));
             this.messages = [...incoming.filter(item => !known.has(item.id)), ...this.messages].sort((left, right) => left.sequence - right.sequence);
@@ -1609,10 +1618,13 @@ export default {
         async loadConversationDetail() {
             clearTimeout(this.detailRefreshTimer);
             this.detailRefreshTimer = null;
+            const epoch = this.historyEpoch;
             try {
                 const detail = await conversationApi.getDetail(this.conversationId);
-                if (this.disposed || this.chatUnavailable) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                const becameDissolved = detail.isDissolved && !this.conversation.isDissolved;
                 this.conversation = detail;
+                if (becameDissolved) this.applyGroupDissolution();
                 if (!this.isGroupConversation) {
                     await this.preparePrivateContext();
                 }
@@ -1632,18 +1644,21 @@ export default {
             }
 
             const shouldPreservePosition = preservePosition && this.messages.length > 0;
-            let restoreScheduled = false;
+            let nativeScrollState = null;
             this.historyLoading = true;
             if (shouldPreservePosition) {
                 this.beginHistoryPreserve();
             }
             const anchorMessageId = shouldPreservePosition ? this.messages[0]?.id : '';
-            const nativeScrollState = shouldPreservePosition ? this.captureNativeScrollState() : null;
             const previousBeforeSequence = this.beforeSequence;
+            const epoch = this.historyEpoch;
 
             try {
                 const result = await messageApi.getHistory(this.conversationId, this.beforeSequence, 30);
-                if (this.disposed || this.chatUnavailable) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                // The reader may keep scrolling or receive new messages while the request is pending.
+                // Capture their current visible row immediately before this DOM update.
+                nativeScrollState = shouldPreservePosition ? this.captureNativeScrollState() : null;
                 const incoming = result?.messages || [];
 
                 if (!incoming.length) {
@@ -1662,6 +1677,7 @@ export default {
                     return;
                 }
                 if (deduped.length) {
+                    deduped.forEach(item => this.historyMessageIds.add(item.id));
                     this.messages = [...deduped, ...this.messages].sort((left, right) => left.sequence - right.sequence);
                 }
                 this.beforeSequence = Number.isFinite(incomingMinSequence) && incomingMinSequence !== Number.MAX_SAFE_INTEGER
@@ -1669,22 +1685,21 @@ export default {
                     : this.messages[0]?.sequence || null;
                 this.hasMore = !!result?.hasMore;
 
-                if (shouldPreservePosition && anchorMessageId) {
-                    const restored = this.restoreNativeScrollState(nativeScrollState);
-                    if (!restored) {
-                        this.scrollToMessage(anchorMessageId, { preserveHistoryPosition: true });
-                    }
-                    restoreScheduled = true;
-                } else {
+                if (!shouldPreservePosition) {
                     this.ensureBottomVisible(true);
                 }
             } catch (error) {
                 console.error('加载历史消息失败', error);
                 showToast(error.message || '加载消息失败');
             } finally {
+                if (shouldPreservePosition && !nativeScrollState && epoch === this.historyEpoch) nativeScrollState = this.captureNativeScrollState();
                 this.historyLoading = false;
-                if (shouldPreservePosition && !restoreScheduled) {
-                    this.finishHistoryPreserve();
+                if (shouldPreservePosition) {
+                    if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) this.finishHistoryPreserve();
+                    else if (!this.restoreNativeScrollState(nativeScrollState)) {
+                        if (anchorMessageId) this.scrollToMessage(anchorMessageId, { preserveHistoryPosition: true });
+                        else this.finishHistoryPreserve();
+                    }
                 }
             }
         },
@@ -1693,6 +1708,7 @@ export default {
             this.historyPreserveActive = true;
             this.historyRestoring = true;
             this.pendingScrollToBottom = false;
+            this.scrollPulse += 1;
             this.scrollWithAnimation = false;
             this.scrollIntoView = '';
             this.historyPullDistance = 0;
@@ -2050,7 +2066,7 @@ export default {
                 return;
             }
             if (payload.type === 'GroupDissolved') {
-                if (!this.isGroupOwner) this.closeUnavailableChat('群聊已解散');
+                if (!this.isGroupOwner && payload.creatorId !== this.currentUserId) this.applyGroupDissolution();
                 return;
             }
             if (!this.detailRefreshTimer) {
@@ -2063,6 +2079,20 @@ export default {
             this.chatUnavailable = true;
             showToast(message);
             this.goBack();
+        },
+
+        async applyGroupDissolution() {
+            const epoch = ++this.historyEpoch;
+            this.conversation = { ...this.conversation, isDissolved: true, members: [], memberCount: 0 };
+            this.messages = []; this.historyMessageIds.clear(); this.hasMore = false;
+            this.aboveUnreadCount = 0; this.initialUnreadPending = false; this.newMessageCount = 0;
+            this.replyingTo = null; this.closeMoreSheet(); this.closeMessageMenu();
+            try {
+                const page = await messageApi.getHistory(this.conversationId, null, 1);
+                if (this.disposed || epoch !== this.historyEpoch) return;
+                this.messages = page.messages || []; this.isNearBottom = true;
+                this.ensureBottomVisible(true); this.queueMarkAllRead();
+            } catch (error) { showToast(error.message || '加载解散提示失败'); }
         },
 
         handleMessageRecalled(payload) {
@@ -2698,6 +2728,7 @@ export default {
         },
 
         upsertMessage(message) {
+            if (this.isDissolved && Number(message.type) !== 99) return;
             const index = this.messages.findIndex((item) => item.id === message.id);
             const recalledAt = message.recalledAt || this.messages[index]?.recalledAt;
             if (recalledAt) message = { ...message, recalledAt, content: '', mediaReference: null, extraData: null };
@@ -2957,7 +2988,14 @@ export default {
                 return null;
             }
 
+            const viewport = container.getBoundingClientRect();
+            const anchor = [...container.querySelectorAll('.message-row, .system-message')].find(row => {
+                const bounds = row.getBoundingClientRect();
+                return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+            });
             return {
+                container, anchor,
+                anchorTop: anchor?.getBoundingClientRect().top - viewport.top,
                 scrollHeight: container.scrollHeight || 0,
                 scrollTop: container.scrollTop || 0
             };
@@ -2966,34 +3004,28 @@ export default {
             return null;
         },
 
+        applyNativeScrollState(state) {
+            // #ifdef H5
+            const container = this.getH5ScrollContainer();
+            if (!state || this.disposed || !container?.isConnected || state.container !== container) return;
+            if (state.anchor?.isConnected && container.contains(state.anchor)) {
+                const currentTop = state.anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
+                container.scrollTop += currentTop - state.anchorTop;
+            } else {
+                container.scrollTop = Math.max(container.scrollHeight - state.scrollHeight + state.scrollTop, 0);
+            }
+            // #endif
+        },
+
         restoreNativeScrollState(state) {
             // #ifdef H5
-            if (!state) {
-                return false;
-            }
-
-            const restore = () => {
-                const container = this.getH5ScrollContainer();
-                if (!container) {
-                    return;
-                }
-
-                const nextTop = Math.max((container.scrollHeight || 0) - state.scrollHeight + state.scrollTop, 0);
-                container.scrollTop = nextTop;
-            };
-
+            if (!state) return false;
             this.historyRestoring = true;
             this.$nextTick(() => {
-                restore();
-                requestAnimationFrame(() => {
-                    restore();
-                    requestAnimationFrame(restore);
-                });
-                setTimeout(restore, 80);
-                setTimeout(() => {
-                    restore();
-                    this.finishHistoryPreserve();
-                }, 180);
+                // Vue's DOM patch is complete, but the browser has not painted this update.
+                // Restore once here; delayed writes would override subsequent wheel/touch input.
+                this.applyNativeScrollState(state);
+                this.finishHistoryPreserve();
             });
             return true;
             // #endif
