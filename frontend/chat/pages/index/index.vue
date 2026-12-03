@@ -5,12 +5,12 @@
         <!-- #endif -->
         <view class="conversation-pane">
             <!-- #ifdef H5 -->
-            <DesktopResizeHandle v-if="desktop" axis="x" label="调整会话列表宽度" :value="boundedConversationWidth" :min="220" :max="maxConversationWidth"
+            <DesktopResizeHandle v-if="desktop" axis="x" :label="$ui('调整会话列表宽度')" :value="boundedConversationWidth" :min="220" :max="maxConversationWidth"
                 @update:value="conversationWidth = $event" @change="saveConversationWidth" />
             <!-- #endif -->
             <view v-if="!desktop" class="top-bar">
-                <text class="headline page-title">聊天</text>
-                <button class="add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
+                <text class="headline page-title">{{ $ui('聊天') }}</text>
+                <button class="add-btn" :aria-label="$ui('聊天操作')" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
                     <UiIcon name="plus" />
                 </button>
             </view>
@@ -18,12 +18,12 @@
             <view class="conversation-search-row">
               <view class="search-entry">
                 <UiIcon name="search" />
-                <input v-model="keyword" class="search-input" placeholder="搜索聊天" placeholder-class="search-placeholder" aria-label="搜索聊天" />
-                <button v-if="keyword" class="clear-search" aria-label="清空搜索" @click="keyword = ''">
+                <input v-model="keyword" class="search-input" :placeholder="$ui('搜索聊天')" placeholder-class="search-placeholder" :aria-label="$ui('搜索聊天')" />
+                <button v-if="keyword" class="clear-search" :aria-label="$ui('清空搜索')" @click="keyword = ''">
                     <UiIcon name="close" />
                 </button>
               </view>
-              <button v-if="desktop" class="add-btn desktop-add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
+              <button v-if="desktop" class="add-btn desktop-add-btn" :aria-label="$ui('聊天操作')" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
                   <UiIcon name="plus" />
               </button>
             </view>
@@ -37,20 +37,20 @@
                 :refresher-triggered="refreshing"
                 @refresherrefresh="refreshList"
             >
-                <LoadingSkeleton v-if="loading && !conversationsLoaded" label="正在加载会话列表" :rows="7" />
+                <LoadingSkeleton v-if="loading && !conversationsLoaded" :label="$ui('正在加载会话列表')" :rows="7" />
 
                 <view v-else-if="conversationsError && !conversations.length" class="empty-wrap" role="alert">
-                    <text class="muted">{{ conversationsError }}</text><button class="contacts-link" @click="loadConversations">重新加载</button>
+                    <text class="muted">{{ $ui(conversationsError) }}</text><button class="contacts-link" @click="loadConversations">{{ $ui('重新加载') }}</button>
                 </view>
 
                 <view v-else-if="!conversations.length" class="empty-wrap">
-                    <text class="empty-title">暂无聊天记录</text>
-                    <button class="contacts-link" @click="goDiscover">去通讯录找朋友</button>
+                    <text class="empty-title">{{ $ui('暂无聊天记录') }}</text>
+                    <button class="contacts-link" @click="goDiscover">{{ $ui('去通讯录找朋友') }}</button>
                 </view>
 
                 <view v-else-if="!visibleConversations.length" class="empty-wrap">
-                    <text class="empty-title">没有匹配的聊天</text>
-                    <button class="contacts-link" @click="goDiscover">去通讯录找朋友</button>
+                    <text class="empty-title">{{ $ui('没有匹配的聊天') }}</text>
+                    <button class="contacts-link" @click="goDiscover">{{ $ui('去通讯录找朋友') }}</button>
                 </view>
 
                 <view v-else class="conversation-list">
@@ -66,10 +66,10 @@
                     >
                         <view class="swipe-actions">
                             <view class="swipe-btn pin-btn" @tap.stop="togglePin(item)">
-                                <text>{{ item.isPinned ? '取消置顶' : '置顶' }}</text>
+                                <text>{{ item.isPinned ? $ui('取消置顶') : $ui('置顶') }}</text>
                             </view>
                             <view class="swipe-btn delete-btn" @tap.stop="deleteConversation(item)">
-                                <text>删除</text>
+                                <text>{{ $ui('删除') }}</text>
                             </view>
                         </view>
 
@@ -94,23 +94,23 @@
                                     <image v-else-if="item.avatar" class="avatar-image" :src="item.avatar" mode="aspectFill" />
                                     <text v-else>{{ getAvatarText(item.title) }}</text>
                                 </view>
-                                <view v-if="item.unreadCount > 0" class="badge" :class="{ 'badge-muted': item.isMuted }" :aria-label="item.unreadCount + ' 条未读消息'">
+                                <view v-if="item.unreadCount > 0" class="badge" :class="{ 'badge-muted': item.isMuted }" :aria-label="item.unreadCount + $ui(' 条未读消息')">
                                     <text v-if="!item.isMuted">{{ item.unreadCount > 99 ? '99+' : item.unreadCount }}</text>
                                 </view>
                             </view>
 
                             <view class="conversation-main">
                                 <view class="row-top">
-                                    <text class="headline name ellipsis">{{ item.title || '未命名会话' }}</text>
-                                    <text class="time">{{ formatTime(item.lastMessageTime) }}</text>
+                                    <text class="headline name ellipsis">{{ item.title || $ui('未命名会话') }}</text>
+                                    <text class="time">{{ $ui(formatTime(item.lastMessageTime)) }}</text>
                                 </view>
                                 <view class="row-bottom">
                                     <view class="preview-line">
-                                        <text v-if="item.hasUnreadMention" class="mention-alert">[有人@我]</text>
+                                        <text v-if="item.hasUnreadMention" class="mention-alert">{{ $ui('[有人@我]') }}</text>
                                         <EmojiText class="preview" :text="formatPreview(item)" single-line />
                                     </view>
-                                    <view v-if="item.isMuted" class="mute-indicator" role="img" aria-label="消息免打扰"></view>
-                                    <text v-else-if="item.isPinned" class="status-tip">置顶</text>
+                                    <view v-if="item.isMuted" class="mute-indicator" role="img" :aria-label="$ui('消息免打扰')"></view>
+                                    <text v-else-if="item.isPinned" class="status-tip">{{ $ui('置顶') }}</text>
                                 </view>
                             </view>
                         </view>
@@ -134,12 +134,12 @@
             />
             <view v-else class="chat-placeholder">
                 <image class="empty-chat-icon" src="/static/tabbar/chat.svg" mode="aspectFit" />
-                <text>选择一个聊天</text>
+                <text>{{ $ui('选择一个聊天') }}</text>
             </view>
         </view>
         <!-- #endif -->
 
-        <ContextMenu v-if="conversationMenu" :menu="conversationMenu" label="会话操作"
+        <ContextMenu v-if="conversationMenu" :menu="conversationMenu" :label="$ui('会话操作')"
             @close="closeConversationMenu" @select="selectConversationAction" />
         <!-- #ifdef H5 -->
         <AddFriendDialog v-if="desktop && showAddFriendDialog" @close="showAddFriendDialog = false" @open-chat="openDialogConversation" />
@@ -150,11 +150,11 @@
             <view class="quick-menu" @click.stop>
                 <button class="quick-item" @click="handleQuickAction('create-group')">
                     <UiIcon name="group-chat" />
-                    <text>发起群聊</text>
+                    <text>{{ $ui('发起群聊') }}</text>
                 </button>
                 <button class="quick-item" @click="handleQuickAction('add-friend')">
                     <UiIcon name="user-plus" />
-                    <text>添加朋友</text>
+                    <text>{{ $ui('添加朋友') }}</text>
                 </button>
             </view>
         </view>
@@ -162,6 +162,9 @@
 </template>
 
 <script>
+import { showModal } from '@/utils/request.js';
+import { translateUi } from '@/utils/i18n.js';
+
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
@@ -729,7 +732,7 @@ export default {
         async deleteConversation(item) {
             try {
                 const confirmed = await new Promise((resolve) => {
-                    uni.showModal({
+                    showModal({
                         title: '删除聊天',
                         content: `将“${item.title || '未命名会话'}”从聊天列表移除？历史消息会保留。`,
                         confirmColor: '#fa5151',
@@ -762,7 +765,7 @@ export default {
 
         formatPreview(item) {
             if (!item.lastMessageContent) {
-                return item.type === 2 ? '群聊已创建' : '开始打个招呼吧';
+                return item.type === 2 ? translateUi('群聊已创建') : translateUi('开始打个招呼吧');
             }
 
             const content = formatMessagePreview(item.lastMessageType, item.lastMessageContent);
@@ -791,14 +794,14 @@ export default {
 
             const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
             if (date.toDateString() === yesterday.toDateString()) {
-                return '昨天';
+                return translateUi('昨天');
             }
 
             if (date.getFullYear() !== now.getFullYear()) {
                 return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
             }
 
-            return `${date.getMonth() + 1}月${date.getDate()}日`;
+            return translateUi('{n0}月{n1}日', { n0: (date.getMonth() + 1), n1: (date.getDate()) });
         },
 
         updateFriendBadge({ pendingReceivedCount } = {}) {

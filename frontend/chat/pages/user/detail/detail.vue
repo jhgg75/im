@@ -1,13 +1,13 @@
 <template>
     <view class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
         <view class="top-bar">
-            <button class="back-btn" aria-label="返回" @tap="goBack"></button>
-            <text class="headline title">详细资料</text>
+            <button class="back-btn" :aria-label="$ui('返回')" @tap="goBack"></button>
+            <text class="headline title">{{ $ui('详细资料') }}</text>
             <view class="right-placeholder"></view>
         </view>
 
         <view class="detail-content">
-            <LoadingSkeleton v-if="!profileReady && !profileError && !user.username" variant="profile" :rows="1" label="正在加载用户资料" />
+            <LoadingSkeleton v-if="!profileReady && !profileError && !user.username" variant="profile" :rows="1" :label="$ui('正在加载用户资料')" />
             <view v-else class="profile-card">
                 <view class="avatar">
                     <image v-if="user.avatar" class="avatar-image" :src="user.avatar" mode="aspectFill" />
@@ -20,33 +20,33 @@
             </view>
 
             <view class="info-list">
-                <view v-if="profileRegion" class="info-row"><text class="label">地区</text><text class="value">{{ profileRegion }}</text></view>
+                <view v-if="profileRegion" class="info-row"><text class="label">{{ $ui('地区') }}</text><text class="value">{{ profileRegion }}</text></view>
                 <view class="info-row">
-                    <text class="label">昵称</text>
+                    <text class="label">{{ $ui('昵称') }}</text>
                     <text class="value">{{ user.nickname || user.username || '-' }}</text>
                 </view>
                 <view v-if="user.alias" class="info-row">
-                    <text class="label">备注</text>
+                    <text class="label">{{ $ui('备注') }}</text>
                     <text class="value">{{ user.alias }}</text>
                 </view>
             </view>
 
-            <view v-if="profileError" class="loading-tip" role="alert">{{ profileError }}<button @tap="syncContactProfile">重新加载</button></view>
+            <view v-if="profileError" class="loading-tip" role="alert">{{ $ui(profileError) }}<button @tap="syncContactProfile">{{ $ui('重新加载') }}</button></view>
 
-            <LoadingSkeleton v-if="!profileReady && targetUserId && !isSelf && !profileError" variant="form" :rows="2" label="正在加载用户关系" />
-            <view v-else-if="isSelf" class="self-tip">个人资料</view>
-            <button v-else-if="isFriend" class="primary-btn" :loading="startingChat" @tap="startPrivateChat">发消息</button>
-            <button v-else-if="hasPendingRequest" class="disabled-btn" disabled>已发送申请</button>
-            <button v-else-if="targetUserId" class="primary-btn" @tap="goAddFriendPage">添加到通讯录</button>
+            <LoadingSkeleton v-if="!profileReady && targetUserId && !isSelf && !profileError" variant="form" :rows="2" :label="$ui('正在加载用户关系')" />
+            <view v-else-if="isSelf" class="self-tip">{{ $ui('个人资料') }}</view>
+            <button v-else-if="isFriend" class="primary-btn" :loading="startingChat" @tap="startPrivateChat">{{ $ui('发消息') }}</button>
+            <button v-else-if="hasPendingRequest" class="disabled-btn" disabled>{{ $ui('已发送申请') }}</button>
+            <button v-else-if="targetUserId" class="primary-btn" @tap="goAddFriendPage">{{ $ui('添加到通讯录') }}</button>
 
             <view v-if="isSelf" class="info-list self-list">
                 <view class="info-row">
-                    <text class="label">账号</text>
+                    <text class="label">{{ $ui('账号') }}</text>
                     <CopyableAccount :account="user.username || ''" label="" />
                 </view>
                 <view class="info-row">
-                    <text class="label">头像</text>
-                    <text class="value">已同步</text>
+                    <text class="label">{{ $ui('头像') }}</text>
+                    <text class="value">{{ $ui('已同步') }}</text>
                 </view>
             </view>
         </view>
@@ -54,6 +54,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import { userApi, conversationApi, friendRequestApi } from '@/utils/api.js';
 import CopyableAccount from '@/components/CopyableAccount.vue';
 import { formatProfileRegion } from '@/utils/userProfile.js';
@@ -76,7 +78,7 @@ export default {
     computed: {
         profileRegion() { return formatProfileRegion(this.user); },
         displayName() {
-            return this.user.alias || this.user.nickname || this.user.username || '用户';
+            return this.user.alias || this.user.nickname || this.user.username || translateUi('用户');
         },
         targetUserId() {
             return this.user.contactUserId || this.user.userId || this.user.id || '';

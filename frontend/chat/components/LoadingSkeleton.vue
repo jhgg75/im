@@ -1,5 +1,5 @@
 <template>
-    <view class="loading-skeleton" :class="[`skeleton-${variant}`, { 'skeleton-dense': dense }]" role="status" aria-busy="true" :aria-label="label">
+    <view class="loading-skeleton" :class="[`skeleton-${variant}`, { 'skeleton-dense': dense }]" role="status" aria-busy="true" :aria-label="$ui(label)">
         <view v-for="index in count" :key="index" class="skeleton-row" :class="{ 'skeleton-outgoing': variant === 'messages' && index % 3 === 0 }" aria-hidden="true">
             <view v-if="!['inline', 'form'].includes(variant)" class="skeleton-block skeleton-avatar" />
             <view class="skeleton-content">

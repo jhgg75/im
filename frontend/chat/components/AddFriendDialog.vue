@@ -1,36 +1,36 @@
 <template>
     <view class="add-friend-overlay" :class="appThemeClass" @tap="closeDialog">
-        <view class="add-friend-dialog" role="dialog" aria-label="添加朋友" @tap.stop>
+        <view class="add-friend-dialog" role="dialog" :aria-label="$ui('添加朋友')" @tap.stop>
             <view class="dialog-heading">
-                <button v-if="selectedUser" class="dialog-icon" aria-label="返回搜索" @tap="selectedUser = null"><UiIcon name="chevron-left" /></button>
-                <text>添加朋友</text>
-                <button class="dialog-icon dialog-close" aria-label="关闭添加朋友" @tap="closeDialog"><UiIcon name="close" /></button>
+                <button v-if="selectedUser" class="dialog-icon" :aria-label="$ui('返回搜索')" @tap="selectedUser = null"><UiIcon name="chevron-left" /></button>
+                <text>{{ $ui('添加朋友') }}</text>
+                <button class="dialog-icon dialog-close" :aria-label="$ui('关闭添加朋友')" @tap="closeDialog"><UiIcon name="close" /></button>
             </view>
             <template v-if="!selectedUser">
                 <view class="dialog-search">
-                    <view class="dialog-search-input"><UiIcon name="search" /><input v-model.trim="keyword" placeholder="用户名或昵称" aria-label="用户名或昵称" maxlength="64" confirm-type="search" @input="invalidateSearch" @confirm="searchUsers" /></view>
-                    <button class="dialog-search-button" :disabled="!keyword || searching" @tap="searchUsers">{{ searching ? '搜索中' : '搜索' }}</button>
+                    <view class="dialog-search-input"><UiIcon name="search" /><input v-model.trim="keyword" :placeholder="$ui('用户名或昵称')" :aria-label="$ui('用户名或昵称')" maxlength="64" confirm-type="search" @input="invalidateSearch" @confirm="searchUsers" /></view>
+                    <button class="dialog-search-button" :disabled="!keyword || searching" @tap="searchUsers">{{ searching ? $ui('搜索中') : $ui('搜索') }}</button>
                 </view>
                 <scroll-view class="dialog-results" scroll-y>
-                    <text v-if="error" class="dialog-notice" role="alert">{{ error }}</text>
-                    <LoadingSkeleton v-else-if="searching && !searchResults.length" label="正在搜索用户" :rows="4" />
-                    <text v-else-if="searched && !searchResults.length" class="dialog-notice">没有找到相关用户</text>
-                    <text v-else-if="!searched" class="dialog-notice">搜索朋友的账号或昵称</text>
+                    <text v-if="error" class="dialog-notice" role="alert">{{ $ui(error) }}</text>
+                    <LoadingSkeleton v-else-if="searching && !searchResults.length" :label="$ui('正在搜索用户')" :rows="4" />
+                    <text v-else-if="searched && !searchResults.length" class="dialog-notice">{{ $ui('没有找到相关用户') }}</text>
+                    <text v-else-if="!searched" class="dialog-notice">{{ $ui('搜索朋友的账号或昵称') }}</text>
                     <view v-for="person in searchResults" :key="person.id" class="dialog-person">
                         <view class="dialog-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ avatarText(person) }}</text></view>
                         <view class="dialog-person-main"><text class="dialog-person-name">{{ person.nickname || person.username }}</text><text class="dialog-person-account">@{{ person.username }}</text></view>
-                        <button v-if="person.isFriend" class="dialog-person-action" :disabled="openingChat" @tap="startPrivateChat(person)">发消息</button>
-                        <button v-else-if="hasPendingRequest(person.id)" class="dialog-person-action" disabled>已申请</button>
-                        <button v-else class="dialog-person-action" @tap="selectPerson(person)">添加</button>
+                        <button v-if="person.isFriend" class="dialog-person-action" :disabled="openingChat" @tap="startPrivateChat(person)">{{ $ui('发消息') }}</button>
+                        <button v-else-if="hasPendingRequest(person.id)" class="dialog-person-action" disabled>{{ $ui('已申请') }}</button>
+                        <button v-else class="dialog-person-action" @tap="selectPerson(person)">{{ $ui('添加') }}</button>
                     </view>
                 </scroll-view>
             </template>
             <view v-else class="dialog-application">
                 <view class="dialog-selected-person"><view class="dialog-avatar"><image v-if="selectedUser.avatar" :src="selectedUser.avatar" mode="aspectFill" /><text v-else>{{ avatarText(selectedUser) }}</text></view><view class="dialog-person-main"><text class="dialog-person-name">{{ selectedUser.nickname || selectedUser.username }}</text><text class="dialog-person-account">@{{ selectedUser.username }}</text></view></view>
-                <text class="dialog-field-label">发送验证消息</text>
-                <textarea v-model.trim="friendMessage" maxlength="100" class="dialog-message" placeholder="介绍一下自己" aria-label="验证消息" />
-                <text v-if="error" class="dialog-application-error" role="alert">{{ error }}</text>
-                <button class="dialog-submit" :disabled="submitting" @tap="submitRequest"><UiIcon name="user-plus" /><text>{{ submitting ? '发送中...' : '发送申请' }}</text></button>
+                <text class="dialog-field-label">{{ $ui('发送验证消息') }}</text>
+                <textarea v-model.trim="friendMessage" maxlength="100" class="dialog-message" :placeholder="$ui('介绍一下自己')" :aria-label="$ui('验证消息')" />
+                <text v-if="error" class="dialog-application-error" role="alert">{{ $ui(error) }}</text>
+                <button class="dialog-submit" :disabled="submitting" @tap="submitRequest"><UiIcon name="user-plus" /><text>{{ submitting ? $ui('发送中...') : $ui('发送申请') }}</text></button>
             </view>
         </view>
     </view>

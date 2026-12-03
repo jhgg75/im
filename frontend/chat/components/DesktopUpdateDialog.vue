@@ -1,19 +1,19 @@
 <template>
     <div v-if="visible" class="desktop-update-overlay" @click.self="dismiss" @keydown="handleKey">
         <section ref="dialog" class="desktop-update-dialog" role="dialog" aria-modal="true" aria-labelledby="desktop-update-title" aria-describedby="desktop-update-description" tabindex="-1">
-            <button class="desktop-update-close" role="button" tabindex="0" aria-label="关闭更新提示" :disabled="installing" @click="dismiss"><UiIcon name="close" /></button>
+            <button class="desktop-update-close" role="button" tabindex="0" :aria-label="$ui('关闭更新提示')" :disabled="installing" @click="dismiss"><UiIcon name="close" /></button>
             <div class="desktop-update-mark" aria-hidden="true">IM</div>
             <h2 id="desktop-update-title">{{ heading }}</h2>
             <p id="desktop-update-description" class="desktop-update-description" role="status">{{ description }}</p>
-            <div v-if="state.status === 'available' && state.notes" class="desktop-update-notes" aria-label="更新说明">{{ state.notes }}</div>
+            <div v-if="state.status === 'available' && state.notes" class="desktop-update-notes" :aria-label="$ui('更新说明')">{{ state.notes }}</div>
             <div v-if="state.status === 'downloading'" class="desktop-update-progress">
-                <div class="desktop-update-track" role="progressbar" aria-label="更新下载进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="percent"><div class="desktop-update-fill" :style="{ width: percent + '%' }"></div></div>
+                <div class="desktop-update-track" role="progressbar" :aria-label="$ui('更新下载进度')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="percent"><div class="desktop-update-fill" :style="{ width: percent + '%' }"></div></div>
                 <span>{{ percent }}%</span>
             </div>
-            <p v-if="error" class="desktop-update-error" role="alert">{{ error }}</p>
+            <p v-if="error" class="desktop-update-error" role="alert">{{ $ui(error) }}</p>
             <footer class="desktop-update-actions">
-                <button v-if="state.status === 'downloading'" class="desktop-update-secondary" role="button" tabindex="0" :disabled="busy" @click="act('cancel')">取消下载</button>
-                <button v-if="!installing" class="desktop-update-secondary" role="button" tabindex="0" @click="dismiss">{{ state.status === 'downloading' ? '后台下载' : ['available', 'downloaded'].includes(state.status) ? '稍后' : '关闭' }}</button>
+                <button v-if="state.status === 'downloading'" class="desktop-update-secondary" role="button" tabindex="0" :disabled="busy" @click="act('cancel')">{{ $ui('取消下载') }}</button>
+                <button v-if="!installing" class="desktop-update-secondary" role="button" tabindex="0" @click="dismiss">{{ state.status === 'downloading' ? $ui('后台下载') : ['available', 'downloaded'].includes(state.status) ? $ui('稍后') : $ui('关闭') }}</button>
                 <button v-if="primary" class="desktop-update-primary" role="button" tabindex="0" :disabled="busy || installing" @click="act(primary.action)">{{ primary.label }}</button>
             </footer>
         </section>
@@ -21,6 +21,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import UiIcon from '@/components/UiIcon.vue';
 
 export default {
@@ -31,11 +33,11 @@ export default {
         percent() { return Math.max(0, Math.min(100, Math.floor(Number(this.state.percent) || 0))); },
         error() { return this.localError || this.state.error || ''; },
         heading() {
-            return { checking: '正在检查更新', available: '发现新版本', downloading: '正在下载更新', downloaded: '更新已准备好', installing: '正在重启更新', current: '当前已是最新版本', error: '更新未完成' }[this.state.status] || '软件更新';
+            return { checking: translateUi('正在检查更新'), available: translateUi('发现新版本'), downloading: translateUi('正在下载更新'), downloaded: translateUi('更新已准备好'), installing: translateUi('正在重启更新'), current: translateUi('当前已是最新版本'), error: translateUi('更新未完成') }[this.state.status] || translateUi('软件更新');
         },
         description() {
             const version = this.state.availableVersion;
-            return { checking: `当前版本 IM ${this.state.version}`, available: `IM ${version} · 当前版本 ${this.state.version}`, downloading: '下载期间可以继续聊天', downloaded: `IM ${version}，重启后生效`, installing: '正在准备安装，请稍候', current: `IM ${this.state.version}`, error: '请稍后重试' }[this.state.status] || '';
+            return { checking: translateUi('当前版本 IM {n0}', { n0: (this.state.version) }), available: translateUi('IM {n0} · 当前版本 {n1}', { n0: (version), n1: (this.state.version) }), downloading: translateUi('下载期间可以继续聊天'), downloaded: translateUi('IM {n0}，重启后生效', { n0: (version) }), installing: translateUi('正在准备安装，请稍候'), current: `IM ${this.state.version}`, error: translateUi('请稍后重试') }[this.state.status] || '';
         },
         primary() {
             return { available: { action: 'download', label: '下载更新' }, downloaded: { action: 'install', label: '重启并更新' }, error: { action: 'check', label: '重新检查' } }[this.state.status];

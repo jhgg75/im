@@ -1,5 +1,5 @@
 <template>
-    <view class="group-avatar-mosaic" role="img" :aria-label="label || '群聊头像'">
+    <view class="group-avatar-mosaic" role="img" :aria-label="label || $ui('群聊头像')">
         <view v-for="(row, index) in rows" :key="index" class="group-avatar-row">
             <view v-for="person in row" :key="person.userId" class="group-avatar-cell" :style="{ width: cellSize }">
                 <image v-if="person.avatar" :src="person.avatar" mode="aspectFill" />

@@ -1,4 +1,5 @@
 import { clearConversationCache } from './conversationCache.js';
+import { translateUi } from './i18n.js';
 
 const LOCAL_BASE_URL = import.meta.env.VITE_IM_API_URL || 'http://localhost:58034';
 const PRODUCTION_BASE_URL = import.meta.env.VITE_IM_API_URL || '';
@@ -120,10 +121,23 @@ export function clearAuth() {
 
 export function showToast(title, icon = 'none') {
     uni.showToast({
-        title,
+        title: translateUi(title),
         icon,
         duration: 1800
     });
+}
+
+export function showLoading(options) {
+    return uni.showLoading({ ...options, title: translateUi(options.title) });
+}
+
+export function showModal(options) {
+    return uni.showModal({ ...options, title: translateUi(options.title), content: translateUi(options.content),
+        confirmText: translateUi(options.confirmText || '确定'), cancelText: translateUi(options.cancelText || '取消') });
+}
+
+export function showActionSheet(options) {
+    return uni.showActionSheet({ ...options, itemList: options.itemList.map(item => translateUi(item)) });
 }
 
 function redirectToLogin() {

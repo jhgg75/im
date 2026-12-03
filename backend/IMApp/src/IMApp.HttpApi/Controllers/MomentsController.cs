@@ -33,6 +33,14 @@ public class MomentsController : ControllerBase
         return Ok(ApiResponse<MomentResponse>.SuccessResult(result));
     }
 
+    [HttpGet("publish-contacts")]
+    public async Task<ActionResult<ApiResponse<MomentPublishContactsResponse>>> GetPublishContacts(
+        [FromQuery] string keyword = "", [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken cancellationToken = default)
+    {
+        var result = await _momentService.GetPublishContactsAsync(GetCurrentUserId(), keyword, page, pageSize, cancellationToken);
+        return Ok(ApiResponse<MomentPublishContactsResponse>.SuccessResult(result));
+    }
+
     [HttpPost]
     public async Task<ActionResult<ApiResponse<MomentResponse>>> Create([FromBody] CreateMomentRequest request, CancellationToken cancellationToken)
     {

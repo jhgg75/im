@@ -5,10 +5,10 @@
         <!-- #endif -->
         <view v-if="desktopFeedReady" v-show="desktop" class="desktop-discovery">
             <view class="desktop-discovery-sidebar">
-                <view class="desktop-discovery-title">发现</view>
+                <view class="desktop-discovery-title">{{ $ui('发现') }}</view>
                 <button class="desktop-discovery-item selected" aria-current="page" @tap="refreshDesktopFeed">
                     <view class="desktop-moments-icon" aria-hidden="true"></view>
-                    <text>朋友圈</text>
+                    <text>{{ $ui('朋友圈') }}</text>
                     <text v-if="momentUnreadCount" class="desktop-moment-count">{{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}</text>
                 </button>
             </view>
@@ -17,27 +17,27 @@
         <template v-if="!desktop">
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
-                <text class="headline title">发现</text>
+                <text class="headline title">{{ $ui('发现') }}</text>
             </view>
         </view>
 
         <view class="content">
             <button
                 class="menu-row"
-                :aria-label="momentUnreadCount ? `朋友圈，${momentUnreadCount} 条新互动` : '朋友圈'"
+                :aria-label="momentUnreadCount ? $ui('朋友圈，{n0} 条新互动', { n0: (momentUnreadCount) }) : $ui('朋友圈')"
                 @click="openMoments"
             >
                 <view class="moments-icon" aria-hidden="true">
                     <view class="lens"></view>
                 </view>
                 <view class="menu-main">
-                    <text class="menu-title">朋友圈</text>
-                    <text class="menu-description">查看好友动态</text>
+                    <text class="menu-title">{{ $ui('朋友圈') }}</text>
+                    <text class="menu-description">{{ $ui('查看好友动态') }}</text>
                 </view>
                 <text v-if="momentUnreadCount > 0" class="row-badge" aria-hidden="true">
                     {{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}
                 </text>
-                <view v-else-if="hasUnseenMoments" class="moments-new-dot" aria-label="有好友新动态"></view>
+                <view v-else-if="hasUnseenMoments" class="moments-new-dot" :aria-label="$ui('有好友新动态')"></view>
                 <text class="chevron" aria-hidden="true"></text>
             </button>
         </view>

@@ -17,19 +17,45 @@ public class MomentAppService : ApplicationService, IMomentService
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly IMomentImageProtection _imageProtection;
     private readonly IUserRepository _userRepository;
+    private readonly MomentManager _momentManager;
 
     public MomentAppService(
         IMomentRepository momentRepository,
         IContactRepository contactRepository,
         IRealtimeNotifier realtimeNotifier,
         IMomentImageProtection imageProtection,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        MomentManager momentManager)
     {
         _momentRepository = momentRepository;
         _contactRepository = contactRepository;
         _realtimeNotifier = realtimeNotifier;
         _imageProtection = imageProtection;
         _userRepository = userRepository;
+        _momentManager = momentManager;
+    }
+
+    public virtual async Task<MomentPublishContactsResponse> GetPublishContactsAsync(Guid currentUserId, string keyword, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        keyword = (keyword ?? string.Empty).Trim();
+        if (keyword.Length > 64)
+        {
+            throw new ValidationException("搜索内容最多 64 个字符");
+        }
+        pageSize = Math.Clamp(pageSize, 1, 50);
+        var contacts = await _momentRepository.SearchPublishContactsAsync(currentUserId, keyword, page, pageSize, cancellationToken);
+        return new MomentPublishContactsResponse
+        {
+            Items = contacts.Take(pageSize).Select(contact => new MomentPublishContactResponse
+            {
+                UserId = contact.ContactUserId,
+                Username = contact.ContactUser.Username,
+                Nickname = contact.ContactUser.Nickname,
+                Alias = contact.Alias,
+                Avatar = contact.ContactUser.Avatar
+            }).ToList(),
+            HasMore = contacts.Count > pageSize
+        };
     }
 
     public virtual Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default)
@@ -61,15 +87,25 @@ public class MomentAppService : ApplicationService, IMomentService
     {
         var images = await _imageProtection.ValidateForCreateAsync(currentUserId, request.Images, cancellationToken);
 
-        var moment = Moment.Create(currentUserId, request.Content, images.Count > 0 ? JsonSerializer.Serialize(images) : null);
+        var moment = await _momentManager.CreateAsync(currentUserId, request.Content, images.Count > 0 ? JsonSerializer.Serialize(images) : null,
+            request.Visibility, request.AudienceUserIds, request.MentionUserIds, cancellationToken);
         await _momentRepository.AddAsync(moment, cancellationToken);
+        var mentions = moment.Recipients.Where(recipient => recipient.IsMention).Select(recipient => recipient.UserId).ToArray();
+        foreach (var recipientId in mentions)
+        {
+            await _momentRepository.AddNotificationAsync(MomentNotification.CreateMention(recipientId, currentUserId, moment.Id), cancellationToken);
+        }
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
 
         var detail = await _momentRepository.GetDetailAsync(moment.Id, cancellationToken)
             ?? throw new InvalidOperationException("朋友圈动态创建失败");
 
         var viewers = await _momentRepository.GetFeedViewerIdsAsync(currentUserId, cancellationToken);
-        await _realtimeNotifier.SendToUsersAsync(viewers.Select(id => id.ToString()), "MomentFeedChanged", new { }, cancellationToken);
+        await _realtimeNotifier.SendToUsersAsync(viewers.Where(moment.IncludesViewer).Select(id => id.ToString()), "MomentFeedChanged", new { }, cancellationToken);
+        foreach (var recipientId in mentions)
+        {
+            await NotifyMomentOwnerAsync(recipientId, cancellationToken);
+        }
         // Publishing also updates the author's other online device's feed badge.
         await _realtimeNotifier.SendToUserAsync(currentUserId.ToString(), "MomentFeedChanged", new { }, cancellationToken);
 
@@ -229,6 +265,9 @@ public class MomentAppService : ApplicationService, IMomentService
             Nickname = moment.User.Nickname,
             Avatar = moment.User.Avatar,
             Content = moment.Content,
+            Visibility = (int)moment.Visibility,
+            AudienceUserIds = moment.UserId == currentUserId ? moment.Recipients.Where(recipient => !recipient.IsMention).Select(recipient => recipient.UserId).ToList() : [],
+            MentionUserIds = moment.UserId == currentUserId ? moment.Recipients.Where(recipient => recipient.IsMention).Select(recipient => recipient.UserId).ToList() : [],
             Images = _imageProtection.CreateImageUrls(currentUserId, moment.Id, moment.UserId, ParseImages(moment.ImagesJson)),
             ImageSizes = _imageProtection.GetImageSizes(moment.UserId, ParseImages(moment.ImagesJson)),
             LikeCount = moment.Likes.Count,
@@ -276,7 +315,7 @@ public class MomentAppService : ApplicationService, IMomentService
             ActorAvatar = notification.ActorUser.Avatar,
             MomentId = notification.MomentId,
             Type = notification.Type,
-            TypeText = notification.Type switch { 1 => "赞了你", 3 => "回复了你", _ => "评论了你" },
+            TypeText = notification.Type switch { 1 => "赞了你", 3 => "回复了你", 4 => "提醒你看", _ => "评论了你" },
             MomentPreview = BuildPreview(notification.Moment.Content),
             CommentContent = notification.Comment?.Content,
             CommentId = notification.CommentId,

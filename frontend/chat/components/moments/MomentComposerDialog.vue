@@ -1,32 +1,28 @@
 <template>
     <view class="publish-overlay" @tap.stop>
-        <view class="publish-dialog" :class="appThemeClass" role="dialog" aria-label="发表朋友圈" aria-modal="true" @tap.stop="showEmoji = false" @keydown.esc.stop.prevent="cancel">
-            <button class="publish-close" aria-label="关闭发表窗口" :disabled="publishing" @tap="cancel"><UiIcon name="close" /></button>
+        <view class="publish-dialog" :class="appThemeClass" role="dialog" :aria-label="$ui('发表朋友圈')" aria-modal="true" @tap.stop="showEmoji = false" @keydown.esc.stop.prevent="cancel">
+            <button class="publish-close" :aria-label="$ui('关闭发表窗口')" :disabled="publishing" @tap="cancel"><UiIcon name="close" /></button>
             <scroll-view class="publish-body" scroll-y>
-                <textarea v-model="draft" class="publish-input" maxlength="500" :disabled="publishing" aria-label="朋友圈内容" placeholder="这一刻的想法..." @blur="rememberSelection" @input="error = ''" />
+                <textarea v-model="draft" class="publish-input" maxlength="500" :disabled="publishing" :aria-label="$ui('朋友圈内容')" :placeholder="$ui('这一刻的想法...')" @blur="rememberSelection" @input="error = ''" />
                 <view class="publish-tools">
-                    <button class="publish-emoji-button" aria-label="表情" :aria-expanded="showEmoji" :disabled="publishing" @tap.stop="toggleEmoji"><UiIcon name="smile" /></button>
+                    <button class="publish-emoji-button" :aria-label="$ui('表情')" :aria-expanded="showEmoji" :disabled="publishing" @tap.stop="toggleEmoji"><UiIcon name="smile" /></button>
                     <text v-if="draft.length" class="publish-count">{{ draft.length }}/500</text>
                     <view v-if="showEmoji" class="publish-emoji-panel" @tap.stop>
-                        <button v-for="emoji in emojis" :key="emoji" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button>
+                        <button v-for="emoji in emojis" :key="emoji" :aria-label="$ui('插入表情 {n0}', { n0: (emoji) })" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button>
                     </view>
                 </view>
                 <view class="publish-images">
                     <view v-for="(image, index) in selectedImages" :key="image.id" class="publish-image-cell">
                         <image :src="image.path" mode="aspectFill" @tap="previewImage(index)" />
-                        <button class="publish-image-remove" :aria-label="`移除第 ${index + 1} 张图片`" :disabled="publishing" @tap="removeImage(index)">×</button>
+                        <button class="publish-image-remove" :aria-label="$ui('移除第 {n0} 张图片', { n0: (index + 1) })" :disabled="publishing" @tap="removeImage(index)">×</button>
                     </view>
-                    <button v-if="selectedImages.length < 9" class="publish-image-add" aria-label="添加图片" :disabled="publishing" @tap="chooseImages"><UiIcon name="plus" /></button>
+                    <button v-if="selectedImages.length < 9" class="publish-image-add" :aria-label="$ui('添加图片')" :disabled="publishing" @tap="chooseImages"><UiIcon name="plus" /></button>
                 </view>
-                <view class="publish-options">
-                    <view class="publish-option unavailable" aria-disabled="true"><UiIcon name="at-sign" /><text class="publish-option-label">提醒谁看</text><text class="publish-option-value">暂不可用</text></view>
-                    <button class="publish-option" :aria-expanded="showAudienceInfo" @tap.stop="showAudienceInfo = !showAudienceInfo"><UiIcon name="person" /><text class="publish-option-label">谁可以看</text><text class="publish-option-value">好友</text><UiIcon name="chevron-left" class="publish-option-chevron" /></button>
-                    <text v-if="showAudienceInfo" class="publish-audience-info">当前动态仅自己和未拉黑的双向好友可见。</text>
-                </view>
-                <text v-if="error" class="publish-error" role="alert">{{ error }}</text>
-                <text v-else-if="publishing" class="publish-progress">{{ uploadProgress }}</text>
+                <MomentPublishOptions v-model="publishOptions" :disabled="publishing" />
+                <text v-if="error" class="publish-error" role="alert">{{ $ui(error) }}</text>
+                <text v-else-if="publishing" class="publish-progress">{{ $ui(uploadProgress) }}</text>
             </scroll-view>
-            <view class="publish-footer"><button class="publish-submit" :disabled="publishing || !canPublish" @tap="publish">{{ publishing ? '发布中...' : '发布' }}</button><button class="publish-cancel" :disabled="publishing" @tap="cancel">取消</button></view>
+            <view class="publish-footer"><button class="publish-submit" :disabled="publishing || !canPublish" @tap="publish">{{ publishing ? $ui('发布中...') : $ui('发布') }}</button><button class="publish-cancel" :disabled="publishing" @tap="cancel">{{ $ui('取消') }}</button></view>
         </view>
     </view>
 </template>
@@ -38,15 +34,17 @@ import { emojiList } from '@/utils/emoji.js';
 import { momentApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 import { chooseImage } from '@/utils/mediaPicker.js';
+import MomentPublishOptions from './MomentPublishOptions.vue';
+import { momentAudiencePayload } from '@/utils/momentAudience.js';
 
 let imageSequence = 0;
 const emojis = emojiList;
 
 export default {
-    components: { UiIcon, EmojiText },
+    components: { UiIcon, EmojiText, MomentPublishOptions },
     emits: ['close', 'published', 'publishing-change'],
     data() {
-        return { draft: '', selectedImages: [], publishing: false, error: '', showEmoji: false, showAudienceInfo: false, uploadProgress: '', emojis, selectionStart: 0, selectionEnd: 0 };
+        return { draft: '', selectedImages: [], publishing: false, error: '', showEmoji: false, publishOptions: { visibility: 0, audienceUsers: [], mentionUsers: [] }, uploadProgress: '', emojis, selectionStart: 0, selectionEnd: 0 };
     },
     computed: {
         canPublish() {
@@ -125,6 +123,7 @@ export default {
             this.error = '';
             this.showEmoji = false;
             try {
+                const audience = momentAudiencePayload(this.publishOptions);
                 const images = [];
                 for (let index = 0; index < this.selectedImages.length; index++) {
                     this.uploadProgress = `正在上传图片 ${index + 1}/${this.selectedImages.length}...`;
@@ -133,7 +132,7 @@ export default {
                     images.push(uploaded.reference);
                 }
                 this.uploadProgress = '正在发布...';
-                const created = await momentApi.create({ content: this.draft.trim(), images });
+                const created = await momentApi.create({ content: this.draft.trim(), images, ...audience });
                 this.$emit('published', created);
             } catch (error) {
                 this.error = error.message || '发布失败，请重试';

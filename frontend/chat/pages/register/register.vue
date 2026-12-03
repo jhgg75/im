@@ -1,35 +1,35 @@
 <template>
     <view class="page-shell" :class="appThemeClass">
         <view class="top-bar">
-            <text class="back-text" @click="goBack">取消</text>
-            <text class="headline title">注册</text>
+            <text class="back-text" @click="goBack">{{ $ui('取消') }}</text>
+            <text class="headline title">{{ $ui('注册') }}</text>
             <view class="holder"></view>
         </view>
 
         <view class="form-card wx-card">
             <view class="field-row">
-                <text class="field-label">用户名</text>
-                <input v-model.trim="form.username" class="field-input" :disabled="loading" maxlength="32" placeholder="3–32 位用户名" aria-label="用户名" @blur="touched.username = true" />
+                <text class="field-label">{{ $ui('用户名') }}</text>
+                <input v-model.trim="form.username" class="field-input" :disabled="loading" maxlength="32" :placeholder="$ui('3–32 位用户名')" :aria-label="$ui('用户名')" @blur="touched.username = true" />
             </view>
             <text v-if="showError('username')" class="field-error" role="alert">{{ errors.username }}</text>
             <view class="field-row">
-                <text class="field-label">昵称</text>
-                <input v-model.trim="form.nickname" class="field-input" :disabled="loading" maxlength="32" placeholder="给自己一个昵称" aria-label="昵称" />
+                <text class="field-label">{{ $ui('昵称') }}</text>
+                <input v-model.trim="form.nickname" class="field-input" :disabled="loading" maxlength="32" :placeholder="$ui('给自己一个昵称')" :aria-label="$ui('昵称')" />
             </view>
             <view class="field-row">
-                <text class="field-label">密码</text>
-                <input v-model="form.password" class="field-input" :disabled="loading" password maxlength="64" placeholder="6–64 位密码" aria-label="密码" @blur="touched.password = true" />
+                <text class="field-label">{{ $ui('密码') }}</text>
+                <input v-model="form.password" class="field-input" :disabled="loading" password maxlength="64" :placeholder="$ui('6–64 位密码')" :aria-label="$ui('密码')" @blur="touched.password = true" />
             </view>
             <text v-if="showError('password')" class="field-error" role="alert">{{ errors.password }}</text>
             <view class="field-row last">
-                <text class="field-label">邮箱</text>
-                <input v-model.trim="form.email" class="field-input" :disabled="loading" maxlength="100" placeholder="选填，例如 name@example.com" aria-label="邮箱" @blur="touched.email = true" @confirm="handleRegister" />
+                <text class="field-label">{{ $ui('邮箱') }}</text>
+                <input v-model.trim="form.email" class="field-input" :disabled="loading" maxlength="100" :placeholder="$ui('选填，例如 name@example.com')" :aria-label="$ui('邮箱')" @blur="touched.email = true" @confirm="handleRegister" />
             </view>
             <text v-if="showError('email')" class="field-error" role="alert">{{ errors.email }}</text>
         </view>
 
         <button class="submit-btn" :disabled="loading" @click="handleRegister">
-            <text>{{ loading ? '注册中...' : '完成注册' }}</text>
+            <text>{{ loading ? $ui('注册中...') : $ui('完成注册') }}</text>
         </button>
     </view>
 </template>

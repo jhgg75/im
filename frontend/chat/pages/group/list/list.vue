@@ -1,8 +1,8 @@
 <template>
     <view class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
         <view class="top-bar">
-            <button class="back-btn" aria-label="返回" @tap="goBack"></button>
-            <text class="headline title">群聊</text>
+            <button class="back-btn" :aria-label="$ui('返回')" @tap="goBack"></button>
+            <text class="headline title">{{ $ui('群聊') }}</text>
             <view class="right-placeholder"></view>
         </view>
 
@@ -12,7 +12,7 @@
                 <input
                     v-model.trim="keyword"
                     class="search-input"
-                    placeholder="搜索群聊"
+                    :placeholder="$ui('搜索群聊')"
                     placeholder-class="field-placeholder"
                     confirm-type="search"
                     :focus="searchFocused"
@@ -28,13 +28,13 @@
                         <text>+</text>
                     </view>
                     <view class="group-main">
-                        <text class="headline group-name">发起群聊</text>
+                        <text class="headline group-name">{{ $ui('发起群聊') }}</text>
                     </view>
                 </view>
 
-                <LoadingSkeleton v-if="loading && !groups.length" label="正在加载群聊" :rows="6" />
-                <view v-else-if="loadError && !groups.length" class="empty-card" role="alert"><text>{{ loadError }}</text><button @tap="loadGroups">重新加载</button></view>
-                <view v-else-if="!filteredGroups.length" class="empty-card">{{ keyword ? '没有找到相关群聊' : '暂无群聊' }}</view>
+                <LoadingSkeleton v-if="loading && !groups.length" :label="$ui('正在加载群聊')" :rows="6" />
+                <view v-else-if="loadError && !groups.length" class="empty-card" role="alert"><text>{{ $ui(loadError) }}</text><button @tap="loadGroups">{{ $ui('重新加载') }}</button></view>
+                <view v-else-if="!filteredGroups.length" class="empty-card">{{ keyword ? $ui('没有找到相关群聊') : $ui('暂无群聊') }}</view>
 
                 <view v-else class="group-list">
                     <view
@@ -47,7 +47,7 @@
                             <GroupAvatar :members="item.avatarMembers || []" :label="item.title" />
                         </view>
                         <view class="group-main">
-                            <text class="headline group-name">{{ item.title || '群聊' }}</text>
+                            <text class="headline group-name">{{ item.title || $ui('群聊') }}</text>
                         </view>
                     </view>
                 </view>

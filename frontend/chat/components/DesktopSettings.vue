@@ -1,71 +1,73 @@
 <template>
     <view class="desktop-settings" @keydown="handleKey">
-        <view class="settings-navigation" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+        <view class="settings-navigation" role="tablist" :aria-label="$ui('设置分类')" aria-orientation="vertical">
             <button v-for="tab in tabs" :id="`settings-tab-${tab.id}`" :key="tab.id" class="settings-tab" :class="{ selected: activeTab === tab.id }" role="tab" tabindex="0" :aria-selected="activeTab === tab.id" :aria-controls="`settings-page-${tab.id}`" @tap="selectTab(tab.id)">
-                <UiIcon :name="tab.icon" /><text>{{ tab.label }}</text>
+                <UiIcon :name="tab.icon" /><text>{{ $ui(tab.label) }}</text>
             </button>
         </view>
         <view :id="`settings-page-${activeTab}`" class="settings-page" role="tabpanel" :aria-labelledby="`settings-tab-${activeTab}`">
             <view v-if="activeTab === 'account'" class="settings-page-inner">
-                <text class="settings-section-title">账号</text>
-                <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" label="正在加载账号资料" />
+                <text class="settings-section-title">{{ $ui('账号') }}</text>
+                <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" :label="$ui('正在加载账号资料')" />
                 <view v-else class="settings-account-row">
-                    <button class="settings-avatar-button" role="button" tabindex="0" aria-label="点击头像更换" title="更换头像" :disabled="busy || profileLoading" @tap="chooseAvatar">
+                    <button class="settings-avatar-button" role="button" tabindex="0" :aria-label="$ui('点击头像更换')" :title="$ui('更换头像')" :disabled="busy || profileLoading" @tap="chooseAvatar">
                         <image v-if="profile.avatar" class="settings-avatar" :src="profile.avatar" mode="aspectFill" />
                         <text v-else class="settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text>
                     </button>
                     <view class="settings-account-name"><text>{{ profile.nickname || profile.username }}</text><CopyableAccount :account="profile.username || ''" label="" /></view>
-                    <button class="settings-small-button rail-logout" role="button" tabindex="0" :disabled="busy || loggingOut" @tap="$emit('logout')">{{ loggingOut ? '退出中…' : '退出登录' }}</button>
+                    <button class="settings-small-button rail-logout" role="button" tabindex="0" :disabled="busy || loggingOut" @tap="$emit('logout')">{{ loggingOut ? $ui('退出中…') : $ui('退出登录') }}</button>
                 </view>
-                <view v-if="profileError" class="settings-error" role="alert">{{ profileError }}<button class="settings-text-button" role="button" tabindex="0" @tap="loadCurrentProfile">重新加载</button></view>
-                <view class="settings-row"><text>个人资料</text><button class="settings-small-button" role="button" tabindex="0" :disabled="busy || profileLoading" @tap="editingProfile ? cancelEdit() : beginEdit()">{{ editingProfile ? '取消编辑' : '编辑资料' }}</button></view>
+                <view v-if="profileError" class="settings-error" role="alert">{{ $ui(profileError) }}<button class="settings-text-button" role="button" tabindex="0" @tap="loadCurrentProfile">{{ $ui('重新加载') }}</button></view>
+                <view class="settings-row"><text>{{ $ui('个人资料') }}</text><button class="settings-small-button" role="button" tabindex="0" :disabled="busy || profileLoading" @tap="editingProfile ? cancelEdit() : beginEdit()">{{ editingProfile ? $ui('取消编辑') : $ui('编辑资料') }}</button></view>
                 <view v-if="editingProfile" class="settings-profile-form">
-                    <view class="settings-field settings-avatar-field"><text>头像</text><image v-if="profile.avatar" class="settings-edit-avatar" :src="profile.avatar" mode="aspectFill" /><text v-else class="settings-edit-avatar settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text><button class="settings-small-button settings-change-avatar" role="button" tabindex="0" :disabled="busy" @tap="chooseAvatar"><UiIcon name="image" /><text>{{ avatarUploading ? '上传中…' : '更换头像' }}</text></button></view>
-                    <label class="settings-field"><text>昵称</text><input v-model="form.nickname" aria-label="昵称" maxlength="64" :disabled="busy" /></label>
-                    <label class="settings-field"><text>邮箱</text><input v-model="form.email" aria-label="邮箱" maxlength="100" :disabled="busy" /></label>
-                    <label class="settings-field settings-location-field"><text>国家或地区</text><input v-model="form.country" aria-label="国家或地区" placeholder="例如：中国" maxlength="64" :disabled="busy" /></label>
-                    <label class="settings-field settings-location-field"><text>所在地区</text><input v-model="form.region" aria-label="所在地区" placeholder="例如：浙江 杭州" maxlength="100" :disabled="busy" /></label>
-                    <text v-if="formError" class="settings-error" role="alert">{{ formError }}</text>
-                    <button class="settings-small-button settings-save" role="button" tabindex="0" :disabled="busy" @tap="saveProfile"><UiIcon name="check" /><text>{{ profileSaving ? '保存中…' : '保存' }}</text></button>
+                    <view class="settings-field settings-avatar-field"><text>{{ $ui('头像') }}</text><image v-if="profile.avatar" class="settings-edit-avatar" :src="profile.avatar" mode="aspectFill" /><text v-else class="settings-edit-avatar settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text><button class="settings-small-button settings-change-avatar" role="button" tabindex="0" :disabled="busy" @tap="chooseAvatar"><UiIcon name="image" /><text>{{ avatarUploading ? $ui('上传中…') : $ui('更换头像') }}</text></button></view>
+                    <label class="settings-field"><text>{{ $ui('昵称') }}</text><input v-model="form.nickname" :aria-label="$ui('昵称')" maxlength="64" :disabled="busy" /></label>
+                    <label class="settings-field"><text>{{ $ui('邮箱') }}</text><input v-model="form.email" :aria-label="$ui('邮箱')" maxlength="100" :disabled="busy" /></label>
+                    <label class="settings-field settings-location-field"><text>{{ $ui('国家或地区') }}</text><input v-model="form.country" :aria-label="$ui('国家或地区')" :placeholder="$ui('例如：中国')" maxlength="64" :disabled="busy" /></label>
+                    <label class="settings-field settings-location-field"><text>{{ $ui('所在地区') }}</text><input v-model="form.region" :aria-label="$ui('所在地区')" :placeholder="$ui('例如：浙江 杭州')" maxlength="100" :disabled="busy" /></label>
+                    <text v-if="formError" class="settings-error" role="alert">{{ $ui(formError) }}</text>
+                    <button class="settings-small-button settings-save" role="button" tabindex="0" :disabled="busy" @tap="saveProfile"><UiIcon name="check" /><text>{{ profileSaving ? $ui('保存中…') : $ui('保存') }}</text></button>
                 </view>
                 <template v-else>
-                    <view class="settings-row"><text>邮箱</text><text class="settings-value">{{ profile.email || '未设置' }}</text></view>
-                    <view v-if="profile.phoneNumber" class="settings-row"><text>手机号</text><text class="settings-value">{{ profile.phoneNumber }}</text></view>
-                    <view class="settings-row"><text>国家或地区</text><text class="settings-value">{{ profile.country || '未设置' }}</text></view>
-                    <view class="settings-row"><text>所在地区</text><text class="settings-value">{{ profile.region || '未设置' }}</text></view>
+                    <view class="settings-row"><text>{{ $ui('邮箱') }}</text><text class="settings-value">{{ profile.email || $ui('未设置') }}</text></view>
+                    <view v-if="profile.phoneNumber" class="settings-row"><text>{{ $ui('手机号') }}</text><text class="settings-value">{{ profile.phoneNumber }}</text></view>
+                    <view class="settings-row"><text>{{ $ui('国家或地区') }}</text><text class="settings-value">{{ profile.country || $ui('未设置') }}</text></view>
+                    <view class="settings-row"><text>{{ $ui('所在地区') }}</text><text class="settings-value">{{ profile.region || $ui('未设置') }}</text></view>
                 </template>
-                <text v-if="avatarUploading" class="settings-status" role="status">头像上传中…</text>
-                <text v-else-if="savedMessage" class="settings-status" role="status">{{ savedMessage }}</text>
-                <text class="settings-section-title settings-section-gap">登录与聊天记录</text>
-                <view class="settings-row"><text>当前登录设备</text><text class="settings-value">电脑端</text></view>
-                <view class="settings-row"><text>聊天记录</text><text class="settings-value">随账号同步</text></view>
+                <text v-if="avatarUploading" class="settings-status" role="status">{{ $ui('头像上传中…') }}</text>
+                <text v-else-if="savedMessage" class="settings-status" role="status">{{ $ui(savedMessage) }}</text>
+                <text class="settings-section-title settings-section-gap">{{ $ui('登录与聊天记录') }}</text>
+                <view class="settings-row"><text>{{ $ui('当前登录设备') }}</text><text class="settings-value">{{ $ui('电脑端') }}</text></view>
+                <view class="settings-row"><text>{{ $ui('聊天记录') }}</text><text class="settings-value">{{ $ui('随账号同步') }}</text></view>
             </view>
             <view v-else-if="activeTab === 'general'" class="settings-page-inner">
-                <text class="settings-section-title">界面与显示</text>
-                <view class="settings-row"><text>外观</text><select class="settings-select" aria-label="外观" :value="themePreference" @change="changeAppearance($event.target.value)"><option value="light">浅色模式</option><option value="dark">深色模式</option><option value="system">跟随系统</option></select></view>
-                <view class="settings-row settings-font-row"><text>聊天字体大小</text><view class="settings-font-control"><slider class="settings-font-slider" aria-label="聊天字体大小" :value="fontSize" :min="12" :max="20" :step="1" active-color="#15ac70" background-color="#dfe1e3" :block-size="16" @changing="changeFontSize" @change="changeFontSize" /><view class="settings-slider-labels"><text>小</text><text>{{ fontSize }} px</text><text>大</text></view></view></view>
-                <text class="settings-font-preview" :style="{ fontSize: fontSize + 'px' }">你好，欢迎使用 IM。</text>
-                <text class="settings-section-title settings-section-gap">聊天</text>
-                <view class="settings-row"><text>发送消息</text><select class="settings-select" aria-label="发送消息快捷键" :value="sendShortcut" @change="changeSendShortcut($event.target.value)"><option value="enter">Enter 发送</option><option value="modifier-enter">Ctrl / ⌘ + Enter 发送</option></select></view>
-                <text class="settings-description settings-shortcut-hint">{{ sendShortcut === 'enter' ? 'Shift + Enter 换行' : 'Enter 换行' }}</text>
-                <template v-if="cacheSupported"><view class="settings-row"><view><text>本地聊天缓存</text><text class="settings-description">按账号和日期加密保存，最多300 MB，90天未使用自动清理。</text></view><button class="settings-small-button" :disabled="clearingCache" @tap="clearCache">{{ clearingCache ? '清理中...' : '清理缓存' }}</button></view><text v-if="cacheMessage" class="settings-description" role="status">{{ cacheMessage }}</text></template>
+                <LanguageSettings />
+                <text class="settings-section-title">{{ $ui('界面与显示') }}</text>
+                <view class="settings-row"><text>{{ $ui('外观') }}</text><select class="settings-select" :aria-label="$ui('外观')" :value="themePreference" @change="changeAppearance($event.target.value)"><option value="light">{{ $ui('浅色模式') }}</option><option value="dark">{{ $ui('深色模式') }}</option><option value="system">{{ $ui('跟随系统') }}</option></select></view>
+                <view class="settings-row settings-font-row"><text>{{ $ui('聊天字体大小') }}</text><view class="settings-font-control"><slider class="settings-font-slider" :aria-label="$ui('聊天字体大小')" :value="fontSize" :min="12" :max="20" :step="1" active-color="#15ac70" background-color="#dfe1e3" :block-size="16" @changing="changeFontSize" @change="changeFontSize" /><view class="settings-slider-labels"><text>{{ $ui('小') }}</text><text>{{ fontSize }} px</text><text>{{ $ui('大') }}</text></view></view></view>
+                <text class="settings-font-preview" :style="{ fontSize: fontSize + 'px' }">{{ $ui('你好，欢迎使用 IM。') }}</text>
+                <text class="settings-section-title settings-section-gap">{{ $ui('聊天') }}</text>
+                <view class="settings-row"><text>{{ $ui('发送消息') }}</text><select class="settings-select" :aria-label="$ui('发送消息快捷键')" :value="sendShortcut" @change="changeSendShortcut($event.target.value)"><option value="enter">{{ $ui('Enter 发送') }}</option><option value="modifier-enter">{{ $ui('Ctrl / ⌘ + Enter 发送') }}</option></select></view>
+                <text class="settings-description settings-shortcut-hint">{{ sendShortcut === 'enter' ? $ui('Shift + Enter 换行') : $ui('Enter 换行') }}</text>
+                <template v-if="cacheSupported"><view class="settings-row"><view><text>{{ $ui('本地聊天缓存') }}</text><text class="settings-description">{{ $ui('按账号和日期加密保存，最多300 MB，90天未使用自动清理。') }}</text></view><button class="settings-small-button" :disabled="clearingCache" @tap="clearCache">{{ clearingCache ? $ui('清理中...') : $ui('清理缓存') }}</button></view><text v-if="cacheMessage" class="settings-description" role="status">{{ $ui(cacheMessage) }}</text></template>
             </view>
             <view v-else class="settings-page-inner settings-about">
-                <view class="settings-row"><view><text>版本信息</text><text class="settings-description rail-update-version">{{ updateState.version ? 'IM ' + updateState.version : 'IM Web' }}</text></view><button v-if="updateSupported" class="settings-small-button rail-check-update" role="button" tabindex="0" :disabled="updateChecking || ['checking', 'downloading', 'installing'].includes(updateState.status)" @tap="$emit('check-updates')"><UiIcon name="refresh" /><text>{{ updateState.status === 'downloaded' ? '重启并更新' : '检查更新' }}</text></button></view>
-                <text v-if="updateState.status === 'checking'" class="settings-description rail-update-status" role="status">正在检查更新…</text>
-                <text v-else-if="updateState.status === 'downloading'" class="settings-description rail-update-status" role="status">正在下载 {{ updateState.percent || 0 }}%</text>
-                <text v-else-if="updateState.status === 'current'" class="settings-description rail-update-status" role="status">当前已是最新可用版本</text>
+                <view class="settings-row"><view><text>{{ $ui('版本信息') }}</text><text class="settings-description rail-update-version">{{ updateState.version ? 'IM ' + updateState.version : 'IM Web' }}</text></view><button v-if="updateSupported" class="settings-small-button rail-check-update" role="button" tabindex="0" :disabled="updateChecking || ['checking', 'downloading', 'installing'].includes(updateState.status)" @tap="$emit('check-updates')"><UiIcon name="refresh" /><text>{{ updateState.status === 'downloaded' ? $ui('重启并更新') : $ui('检查更新') }}</text></button></view>
+                <text v-if="updateState.status === 'checking'" class="settings-description rail-update-status" role="status">{{ $ui('正在检查更新…') }}</text>
+                <text v-else-if="updateState.status === 'downloading'" class="settings-description rail-update-status" role="status">{{ $ui('正在下载 {n0}%', { n0: (updateState.percent || 0) }) }}</text>
+                <text v-else-if="updateState.status === 'current'" class="settings-description rail-update-status" role="status">{{ $ui('当前已是最新可用版本') }}</text>
                 <text v-else-if="updateState.status === 'error'" class="settings-error" role="alert">{{ updateState.error }}</text>
-                <text v-if="updateSupported && !integratedUpdatesSupported" class="settings-description rail-legacy-update-hint">当前客户端使用旧版更新窗口，完成本次升级后将使用 IM 内置更新提示。</text>
-                <view class="settings-row"><text>使用帮助</text><button class="settings-small-button" role="button" tabindex="0" :aria-expanded="showHelp" @tap="showHelp = !showHelp">{{ showHelp ? '收起帮助' : '查看帮助' }}</button></view>
-                <view v-if="showHelp" class="settings-help"><text>在通讯录中搜索并添加好友，也可发起群聊。</text><text>文件可拖入聊天区，确认后发送；粘贴图片后点击发送。</text><text>电脑端和移动端可同时登录，同类设备的新登录会替换旧登录。</text><text>关闭电脑客户端会收起到托盘，在托盘菜单中可退出程序。</text></view>
-                <view class="settings-about-footer"><button class="settings-text-button" role="button" tabindex="0" @tap="$emit('feedback')">意见反馈</button><text>IM 即时通讯</text></view>
+                <text v-if="updateSupported && !integratedUpdatesSupported" class="settings-description rail-legacy-update-hint">{{ $ui('当前客户端使用旧版更新窗口，完成本次升级后将使用 IM 内置更新提示。') }}</text>
+                <view class="settings-row"><text>{{ $ui('使用帮助') }}</text><button class="settings-small-button" role="button" tabindex="0" :aria-expanded="showHelp" @tap="showHelp = !showHelp">{{ showHelp ? $ui('收起帮助') : $ui('查看帮助') }}</button></view>
+                <view v-if="showHelp" class="settings-help"><text>{{ $ui('在通讯录中搜索并添加好友，也可发起群聊。') }}</text><text>{{ $ui('文件可拖入聊天区，确认后发送；粘贴图片后点击发送。') }}</text><text>{{ $ui('电脑端和移动端可同时登录，同类设备的新登录会替换旧登录。') }}</text><text>{{ $ui('关闭电脑客户端会收起到托盘，在托盘菜单中可退出程序。') }}</text></view>
+                <view class="settings-about-footer"><button class="settings-text-button" role="button" tabindex="0" @tap="$emit('feedback')">{{ $ui('意见反馈') }}</button><text>{{ $ui('IM 即时通讯') }}</text></view>
             </view>
         </view>
     </view>
 </template>
 
 <script>
+import { showModal } from '@/utils/request.js';
 import UiIcon from '@/components/UiIcon.vue';
 import CopyableAccount from '@/components/CopyableAccount.vue';
 import { userApi } from '@/utils/api.js';
@@ -75,9 +77,10 @@ import { appearancePreference, setAppearanceMode } from '@/utils/theme.js';
 import { desktopFontSize, desktopSendShortcut, setDesktopFontSize, setDesktopSendShortcut } from '@/utils/desktopPreferences.js';
 import { clearLocalChatCache } from '@/utils/desktopCache.js';
 import { chooseImage } from '@/utils/mediaPicker.js';
+import LanguageSettings from '@/components/LanguageSettings.vue';
 
 export default {
-    components: { UiIcon, CopyableAccount },
+    components: { UiIcon, CopyableAccount, LanguageSettings },
     props: {
         profile: { type: Object, required: true },
         updateState: { type: Object, required: true },
@@ -107,7 +110,7 @@ export default {
     methods: {
         clearCache() {
             if (this.clearingCache) return;
-            uni.showModal({ title: '清理本地缓存', content: '只清理此设备上的缓存，服务器聊天记录和收藏会保留。', success: async ({ confirm }) => {
+            showModal({ title: '清理本地缓存', content: '只清理此设备上的缓存，服务器聊天记录和收藏会保留。', success: async ({ confirm }) => {
                 if (!confirm) return;
                 this.clearingCache = true; this.cacheMessage = '';
                 try { await clearLocalChatCache(); this.cacheMessage = '本地缓存已清理'; }
@@ -190,7 +193,7 @@ export default {
 <style scoped>
 .desktop-settings { display: grid; grid-template-columns: 160px minmax(0, 1fr); height: 100%; min-height: 0; }
 .settings-navigation { background: var(--settings-sidebar); padding-top: 4px; }
-.settings-tab { display: flex; align-items: center; width: 100%; height: 40px; gap: 10px; padding: 0 18px; border-radius: 0; font-size: 14px; color: var(--wx-text); line-height: 1.4; text-align: left; --ui-icon-size: 18px; }
+.settings-tab { display: flex; align-items: center; width: 100%; height: 40px; gap: 8px; padding: 0 14px; border-radius: 0; font-size: 14px; color: var(--wx-text); line-height: 1.4; text-align: left; white-space: nowrap; --ui-icon-size: 18px; }
 .settings-tab.selected { background: var(--wx-conversation-selected); color: #fff; }
 .settings-tab.selected :deep(.ui-icon) { filter: brightness(0) invert(1); }
 .settings-tab:hover:not(.selected) { background: var(--wx-pressed); }

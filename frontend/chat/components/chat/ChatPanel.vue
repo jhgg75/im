@@ -2,49 +2,49 @@
     <view class="chat-shell" :class="[appThemeClass, { embedded, 'desktop-chat': isDesktopLayout, 'details-open': showMoreSheet && isDesktopLayout }]">
         <!-- #ifdef H5 -->
         <view v-if="fileDragDepth > 0 && isDesktopLayout" class="file-drop-target" aria-hidden="true">
-            <UiIcon name="folder" /><text>松开发送文件</text><text class="file-drop-hint">发送前可确认文件和接收对象</text>
+            <UiIcon name="folder" /><text>{{ $ui('松开发送文件') }}</text><text class="file-drop-hint">{{ $ui('发送前可确认文件和接收对象') }}</text>
         </view>
         <view v-if="droppedFiles.length && isDesktopLayout" class="file-drop-modal" @keydown.esc.stop="cancelDroppedFiles" @click.self="cancelDroppedFiles">
             <view class="file-drop-dialog" role="dialog" aria-modal="true" aria-labelledby="drop-files-title" tabindex="-1">
-                <text id="drop-files-title" class="file-drop-title">发送文件</text>
-                <text class="file-drop-recipient">发送给：{{ chatTitle }}</text>
+                <text id="drop-files-title" class="file-drop-title">{{ $ui('发送文件') }}</text>
+                <text class="file-drop-recipient">{{ $ui('发送给：{n0}', { n0: (chatTitle) }) }}</text>
                 <view class="file-drop-list">
                     <view v-for="(entry, index) in droppedFiles" :key="index" class="file-drop-entry">
-                        <UiIcon name="folder" /><view class="file-drop-meta"><text class="file-drop-name">{{ entry.file.name }}</text><text class="file-drop-hint">{{ formatFileSize(entry.file.size) }} · {{ entry.status === 'sent' ? '已发送' : entry.status === 'sending' ? '发送中…' : entry.status === 'failed' ? '发送失败，可重试' : '待发送' }}</text></view>
-                        <button v-if="!dropSending && entry.status !== 'sent'" class="file-drop-remove" :aria-label="`移除 ${entry.file.name}`" @click="droppedFiles.splice(index, 1)">×</button>
+                        <UiIcon name="folder" /><view class="file-drop-meta"><text class="file-drop-name">{{ entry.file.name }}</text><text class="file-drop-hint">{{ formatFileSize(entry.file.size) }} · {{ entry.status === 'sent' ? $ui('已发送') : entry.status === 'sending' ? $ui('发送中…') : entry.status === 'failed' ? $ui('发送失败，可重试') : $ui('待发送') }}</text></view>
+                        <button v-if="!dropSending && entry.status !== 'sent'" class="file-drop-remove" :aria-label="$ui('移除 {n0}', { n0: (entry.file.name) })" @click="droppedFiles.splice(index, 1)">×</button>
                     </view>
                 </view>
-                <text v-if="dropError" class="file-drop-error" role="alert">{{ dropError }}</text>
-                <view class="file-drop-actions"><button :disabled="dropSending" @click="cancelDroppedFiles">取消</button><button class="file-drop-send" :disabled="dropSending || sending" @click="sendDroppedFiles">{{ dropSending ? '发送中…' : dropError ? '重试未发送文件' : '发送' }}</button></view>
+                <text v-if="dropError" class="file-drop-error" role="alert">{{ $ui(dropError) }}</text>
+                <view class="file-drop-actions"><button :disabled="dropSending" @click="cancelDroppedFiles">{{ $ui('取消') }}</button><button class="file-drop-send" :disabled="dropSending || sending" @click="sendDroppedFiles">{{ dropSending ? $ui('发送中…') : dropError ? $ui('重试未发送文件') : $ui('发送') }}</button></view>
             </view>
         </view>
         <!-- #endif -->
         <view class="chat-top" :style="{ paddingTop: (embedded ? 0 : statusBarHeight) + 'px' }">
-            <button v-if="!embedded" class="nav-btn back-btn" aria-label="返回会话" @tap="goBack">
+            <button v-if="!embedded" class="nav-btn back-btn" :aria-label="$ui('返回会话')" @tap="goBack">
                 <UiIcon name="chevron-left" />
             </button>
             <view class="chat-top-center">
                 <text class="headline chat-title ellipsis">{{ chatTitle }}<text v-if="isDesktopLayout && isGroupConversation"> ({{ conversation.memberCount || 0 }})</text></text>
-                <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ `${conversation.memberCount || 0} 位成员` }}</text>
+                <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ $ui('{n0} 位成员', { n0: (conversation.memberCount || 0) }) }}</text>
             </view>
             <view class="chat-top-actions">
-                <button v-if="isDesktopLayout && !isDissolved" class="nav-btn" role="button" tabindex="0" aria-label="查找聊天内容"
+                <button v-if="isDesktopLayout && !isDissolved" class="nav-btn" role="button" tabindex="0" :aria-label="$ui('查找聊天内容')"
                     @click="openChatSearch" @keydown.enter.prevent="openChatSearch" @keydown.space.prevent="openChatSearch">
                     <UiIcon name="search" />
                 </button>
-                <button v-if="!isDissolved" class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
+                <button v-if="!isDissolved" class="nav-btn more-btn" :aria-label="$ui('聊天详情')" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
                     <UiIcon name="more" />
                 </button>
             </view>
             <button v-if="aboveUnreadCount > 0" class="unread-above-pill"
                 :class="{ 'with-details': isDesktopLayout && showMoreSheet }"
                 :disabled="unreadLocating || historyLoading"
-                :aria-label="`跳到第一条未读消息，共 ${aboveUnreadCount} 条`"
+                :aria-label="$ui('跳到第一条未读消息，共 {n0} 条', { n0: (aboveUnreadCount) })"
                 :aria-busy="unreadLocating"
                 role="button" tabindex="0"
                 @tap="jumpToFirstUnread" @keydown.enter.prevent="jumpToFirstUnread" @keydown.space.prevent="jumpToFirstUnread">
                 <text class="unread-above-arrow" aria-hidden="true"></text>
-                <text>{{ unreadLocating ? '定位中…' : `${aboveUnreadCount}条新消息` }}</text>
+                <text>{{ unreadLocating ? $ui('定位中…') : $ui('{n0}条新消息', { n0: (aboveUnreadCount) }) }}</text>
             </button>
         </view>
 
@@ -75,9 +75,9 @@
             @refresherrefresh="loadMore"
             >
         <!-- #endif -->
-            <LoadingSkeleton v-if="historyLoading && !messages.length" class="message-loading-skeleton" variant="messages" :rows="5" label="正在加载聊天消息" />
+            <LoadingSkeleton v-if="historySkeletonVisible && !messages.length" class="message-loading-skeleton" variant="messages" :rows="5" :label="$ui('正在加载聊天消息')" />
             <view v-if="historyError && !messages.length" class="message-load-error" role="alert">
-                <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">重新加载</button>
+                <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">{{ $ui('重新加载') }}</button>
             </view>
             <view v-show="messages.length || (!historyLoading && !historyError)" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
                 <view
@@ -86,15 +86,13 @@
                     :class="{ active: historyPullDistance >= 56, loading: historyLoading }"
                     :style="historyTipStyle"
                 >
-                    <view class="history-spinner" :style="historySpinnerStyle">
+                    <view v-if="historySkeletonVisible || historyPullDistance > 0" class="history-spinner" :style="historySpinnerStyle" role="status" :aria-label="$ui('正在加载历史消息')">
                         <text class="history-spinner-dot"></text>
                     </view>
-                    <LoadingSkeleton v-if="historyLoading" variant="inline" :rows="1" label="正在加载历史消息" />
-                    <text v-else>{{ historyTipText }}</text>
                 </view>
                 <view class="message-list">
                     <template v-for="(item, index) in messages" :key="item.id">
-                        <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ formatDateTime(item.createdAt) }}</text>
+                        <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ $ui(formatDateTime(item.createdAt)) }}</text>
                         <view v-if="Number(item.type) === 99" :id="`message-${item.id}`" class="system-message" :class="{ highlighted: highlightedMessageId === item.id }"><text>{{ item.content }}</text></view>
                         <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id, 'history-message': historyMessageIds.has(item.id) }">
                             <view v-if="item.senderId !== currentUserId" class="avatar"
@@ -109,10 +107,11 @@
                             </view>
 
                             <view class="message-main" :class="{ mine: item.senderId === currentUserId }">
-                                <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2 && (!isDesktopLayout || showGroupNicknames)" class="sender">{{ item.senderName || '未知用户' }}</text>
+                                <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2 && (!isDesktopLayout || showGroupNicknames)" class="sender">{{ item.senderName || $ui('未知用户') }}</text>
                                 <view
                                     class="bubble"
                                     :class="{ mine: item.senderId === currentUserId, recalled: !!item.recalledAt, media: isMediaMessage(item),
+                                        'selectable-message': Number(item.type) === 1 && !item.recalledAt,
                                         'context-selected': messageMenu?.kind === 'message' && messageMenu.item.id === item.id }"
                                     @longpress="handleMessageLongPress(item)"
                                     @touchend="finishMessageLongPress($event, item)"
@@ -120,7 +119,7 @@
                                     @contextmenu.prevent="handleMessageContextMenu($event, item)"
                                 >
                                     <text v-if="item.recalledAt">{{ formatMessageContent(item) }}</text>
-                                    <text v-else-if="isMediaMessage(item) && !item.content">附件不可用</text>
+                                    <text v-else-if="isMediaMessage(item) && !item.content">{{ $ui('附件不可用') }}</text>
                                     <ProgressiveImage
                                         v-else-if="Number(item.type) === 2"
                                         class="message-image"
@@ -155,11 +154,11 @@
                                         <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
                                     </view>
                                     <button v-else-if="Number(item.type) === 3" class="file-message" role="button"
-                                        :aria-label="`下载文件 ${getFileName(item)}`" :disabled="!!downloadingFileId" :aria-disabled="!!downloadingFileId"
+                                        :aria-label="$ui('下载文件 {n0}', { n0: (getFileName(item)) })" :disabled="!!downloadingFileId" :aria-disabled="!!downloadingFileId"
                                         @click.stop="downloadFileMessage(item)">
                                         <UiIcon name="file" />
                                         <view class="file-message-main"><text class="file-message-name ellipsis">{{ getFileName(item) }}</text>
-                                            <text class="file-message-size">{{ downloadingFileId === item.id ? '下载中...' : formatFileSize(getMessageExtra(item).fileSize) }}</text></view>
+                                            <text class="file-message-size">{{ downloadingFileId === item.id ? $ui('下载中...') : formatFileSize(getMessageExtra(item).fileSize) }}</text></view>
                                     </button>
                                     <block v-else v-for="(part, partIndex) in getMessageParts(item)" :key="`${item.id}-${partIndex}`">
                                         <text
@@ -173,7 +172,7 @@
                                 <button
                                     v-if="item.replyToMessageId && !item.recalledAt"
                                     class="message-quote"
-                                    aria-label="查看引用的原消息"
+                                    :aria-label="$ui('查看引用的原消息')"
                                     @tap.stop="openReplySource(item)"
                                 >
                                     <text class="ellipsis">{{ quotePreview(item.replyToMessage) }}</text>
@@ -188,7 +187,7 @@
                     </template>
 
                     <view v-if="!messages.length && !historyLoading && !historyError" class="empty-card">
-                        <text class="empty-text">发一条消息，开始今天的对话吧</text>
+                        <text class="empty-text">{{ $ui('发一条消息，开始今天的对话吧') }}</text>
                     </view>
 
                     <view class="bottom-spacer" :style="{ height: isDesktopLayout ? '16px' : `${composerHeight + 14}px` }"></view>
@@ -202,27 +201,27 @@
         </scroll-view>
         <!-- #endif -->
 
-        <ContextMenu v-if="messageMenu" :menu="messageMenu" :label="messageMenu.kind === 'avatar' ? '群成员操作' : '消息操作'"
+        <ContextMenu v-if="messageMenu" :menu="messageMenu" :label="messageMenu.kind === 'avatar' ? $ui('群成员操作') : $ui('消息操作')"
             @close="closeMessageMenu" @select="selectMessageAction" />
         <!-- #ifdef H5 -->
         <UserProfilePopover v-if="profilePopover && isDesktopLayout" :user-id="profilePopover.userId" :user="profilePopover.user" :anchor="profilePopover.anchor" :group-id="profilePopover.groupId" @close="profilePopover = null" @open-chat="handleProfileOpenChat" @open-moments="handleProfileOpenMoments" />
         <!-- #endif -->
 
-        <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" role="button" tabindex="0" :aria-label="`查看${newMessageCount}条新消息`" @click="jumpToLatest" @keydown.enter.stop.prevent="jumpToLatest" @keydown.space.stop.prevent="jumpToLatest">
+        <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" role="button" tabindex="0" :aria-label="$ui('查看{n0}条新消息', { n0: (newMessageCount) })" @click="jumpToLatest" @keydown.enter.stop.prevent="jumpToLatest" @keydown.space.stop.prevent="jumpToLatest">
             <view v-if="isDesktopLayout" class="new-message-chevrons" aria-hidden="true" />
             <text v-else class="new-message-arrow">↓</text>
-            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}{{ isDesktopLayout ? '条新消息' : '' }}</text>
+            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}{{ isDesktopLayout ? $ui('条新消息') : '' }}</text>
         </view>
 
         <view v-if="mentionResultVisible" class="mention-result-overlay" @tap="closeMentionResults">
             <view class="mention-result-sheet" @tap.stop>
                 <view class="mention-result-head">
                     <text class="headline mention-result-title">{{ mentionResultTitle }}</text>
-                    <text class="detail-close" @tap="closeMentionResults">关闭</text>
+                    <text class="detail-close" @tap="closeMentionResults">{{ $ui('关闭') }}</text>
                 </view>
                 <scroll-view class="mention-result-list" scroll-y>
-                    <LoadingSkeleton v-if="mentionResultLoading" label="正在查找聊天消息" :rows="4" />
-                    <view v-else-if="!mentionResults.length" class="history-tip">没有找到相关消息</view>
+                    <LoadingSkeleton v-if="mentionResultLoading" :label="$ui('正在查找聊天消息')" :rows="4" />
+                    <view v-else-if="!mentionResults.length" class="history-tip">{{ $ui('没有找到相关消息') }}</view>
                     <block v-else>
                         <view
                             v-for="message in mentionResults"
@@ -230,9 +229,9 @@
                             class="mention-result-item"
                             @tap="jumpToMentionMessage(message)"
                         >
-                            <text class="mention-result-sender">{{ message.senderName || '未知用户' }}</text>
+                            <text class="mention-result-sender">{{ message.senderName || $ui('未知用户') }}</text>
                             <text class="mention-result-content ellipsis">{{ message.content }}</text>
-                            <text class="mention-result-time">{{ formatDateTime(message.createdAt) }}</text>
+                            <text class="mention-result-time">{{ $ui(formatDateTime(message.createdAt)) }}</text>
                         </view>
                     </block>
                 </scroll-view>
@@ -243,10 +242,10 @@
         <transition name="chat-details" @after-enter="settleDetailLayout" @after-leave="settleDetailLayout">
         <!-- #endif -->
         <view v-if="showMoreSheet" class="detail-overlay" :class="{ 'group-detail-overlay': isGroupConversation, 'desktop-detail-overlay': isDesktopLayout }" @tap="closeMoreSheet">
-            <view class="detail-sheet" role="dialog" :aria-label="isGroupConversation ? '群聊详情' : '聊天详情'" @tap.stop>
+            <view class="detail-sheet" role="dialog" :aria-label="isGroupConversation ? $ui('群聊详情') : $ui('聊天详情')" @tap.stop>
                 <view class="detail-sheet-head">
-                    <text class="headline detail-title">{{ isGroupConversation ? '群聊详情' : '聊天详情' }}</text>
-                    <button class="detail-close" aria-label="关闭聊天详情" @tap="closeMoreSheet">
+                    <text class="headline detail-title">{{ isGroupConversation ? $ui('群聊详情') : $ui('聊天详情') }}</text>
+                    <button class="detail-close" :aria-label="$ui('关闭聊天详情')" @tap="closeMoreSheet">
                         <UiIcon name="close" />
                     </button>
                 </view>
@@ -255,11 +254,11 @@
                     <view class="member-panel wx-card">
                         <view v-if="isDesktopLayout" class="detail-member-search">
                             <UiIcon name="search" />
-                            <input v-model.trim="detailMemberKeyword" placeholder="搜索群成员" aria-label="搜索群成员" />
+                            <input v-model.trim="detailMemberKeyword" :placeholder="$ui('搜索群成员')" :aria-label="$ui('搜索群成员')" />
                         </view>
                         <view v-else class="member-panel-head">
-                            <text class="section-label">群成员（{{ conversation.memberCount || 0 }}）</text>
-                            <button class="detail-text-action" @tap="openAddMemberSheet">添加成员</button>
+                            <text class="section-label">{{ $ui('群成员（{n0}）', { n0: (conversation.memberCount || 0) }) }}</text>
+                            <button class="detail-text-action" @tap="openAddMemberSheet">{{ $ui('添加成员') }}</button>
                         </view>
                         <view class="member-grid">
                             <view
@@ -275,67 +274,67 @@
                                     <text v-else>{{ getAvatarText(memberDisplayName(member)) }}</text>
                                 </view>
                                 <text class="member-name ellipsis">{{ memberDisplayName(member) }}</text>
-                                <text v-if="member.userId === conversation.creatorId" class="member-role">群主</text>
-                                <text v-else-if="member.isSpeechRestricted" class="member-role member-restricted">已禁言</text>
+                                <text v-if="member.userId === conversation.creatorId" class="member-role">{{ $ui('群主') }}</text>
+                                <text v-else-if="member.isSpeechRestricted" class="member-role member-restricted">{{ $ui('已禁言') }}</text>
                             </view>
-                            <button class="member-tile add-member-tile" aria-label="添加群成员" @tap="openAddMemberSheet">
+                            <button class="member-tile add-member-tile" :aria-label="$ui('添加群成员')" @tap="openAddMemberSheet">
                                 <view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view>
-                                <text class="member-name">添加</text>
+                                <text class="member-name">{{ $ui('添加') }}</text>
                             </button>
                         </view>
-                        <text v-if="!visibleDetailMembers.length" class="detail-members-empty">没有匹配的群成员</text>
+                        <text v-if="!visibleDetailMembers.length" class="detail-members-empty">{{ $ui('没有匹配的群成员') }}</text>
                         <button v-if="hasMoreDetailMembers || detailMemberExpanded" class="more-members-row" @tap="expandDetailMembers">
-                            <text>{{ detailMemberExpanded ? '收起' : '查看更多' }}⌄</text>
+                            <text>{{ detailMemberExpanded ? $ui('收起') : $ui('查看更多') }}⌄</text>
                         </button>
                     </view>
 
                     <view class="detail-list wx-card">
                         <view class="detail-line" @tap="editGroupField('title')">
-                            <text class="detail-line-label">群聊名称</text>
-                            <text class="detail-line-value ellipsis">{{ conversation.title || '群聊' }}</text>
+                            <text class="detail-line-label">{{ $ui('群聊名称') }}</text>
+                            <text class="detail-line-value ellipsis">{{ conversation.title || $ui('群聊') }}</text>
                             <text v-if="isGroupOwner" class="detail-chevron">›</text>
                         </view>
                         <view class="detail-line" @tap="editGroupField('announcement')">
-                            <text class="detail-line-label">群公告</text>
-                            <text class="detail-line-value ellipsis">{{ conversation.announcement || '未设置' }}</text>
+                            <text class="detail-line-label">{{ $ui('群公告') }}</text>
+                            <text class="detail-line-value ellipsis">{{ conversation.announcement || $ui('未设置') }}</text>
                             <text class="detail-chevron">›</text>
                         </view>
-                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">备注</text><text class="detail-line-value">未设置</text></view>
-                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">我在本群的昵称</text><text class="detail-line-value">{{ currentGroupMember.nicknameInGroup || currentGroupMember.nickname || currentGroupMember.username || '-' }}</text></view>
+                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">{{ $ui('备注') }}</text><text class="detail-line-value">{{ $ui('未设置') }}</text></view>
+                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">{{ $ui('我在本群的昵称') }}</text><text class="detail-line-value">{{ currentGroupMember.nicknameInGroup || currentGroupMember.nickname || currentGroupMember.username || '-' }}</text></view>
                         <view v-if="isGroupOwner || conversation.isGroupMuted" class="detail-line">
-                            <text class="detail-line-label">全群禁言</text>
+                            <text class="detail-line-label">{{ $ui('全群禁言') }}</text>
                             <button
                                 v-if="isGroupOwner"
                                 class="speech-switch"
                                 role="switch"
-                                aria-label="全群禁言"
+                                :aria-label="$ui('全群禁言')"
                                 :aria-checked="!!conversation.isGroupMuted"
                                 :disabled="groupActionPending"
                                 @tap="changeGroupSpeech"
                             ><view class="speech-switch-thumb"></view></button>
-                            <text v-else class="detail-line-value">已开启</text>
+                            <text v-else class="detail-line-value">{{ $ui('已开启') }}</text>
                         </view>
                         <view class="detail-line search-detail-line" @tap="openChatSearch">
-                            <text class="detail-line-label">查找聊天内容</text>
+                            <text class="detail-line-label">{{ $ui('查找聊天内容') }}</text>
                             <text class="detail-chevron">›</text>
                         </view>
                         <view class="detail-line preference-line">
-                            <text class="detail-line-label">消息免打扰</text>
-                            <button class="speech-switch" role="switch" aria-label="消息免打扰" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button>
+                            <text class="detail-line-label">{{ $ui('消息免打扰') }}</text>
+                            <button class="speech-switch" role="switch" :aria-label="$ui('消息免打扰')" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button>
                         </view>
                         <view v-if="isDesktopLayout" class="detail-line preference-line">
-                            <text class="detail-line-label">显示群成员昵称<text class="detail-local-label">本机</text></text>
-                            <button class="speech-switch" role="switch" aria-label="显示群成员昵称（仅本机）" :aria-checked="showGroupNicknames" @tap="toggleGroupNicknameDisplay"><view class="speech-switch-thumb"></view></button>
+                            <text class="detail-line-label">{{ $ui('显示群成员昵称') }}<text class="detail-local-label">{{ $ui('本机') }}</text></text>
+                            <button class="speech-switch" role="switch" :aria-label="$ui('显示群成员昵称（仅本机）')" :aria-checked="showGroupNicknames" @tap="toggleGroupNicknameDisplay"><view class="speech-switch-thumb"></view></button>
                         </view>
                         <view class="detail-line preference-line">
-                            <text class="detail-line-label">置顶聊天</text>
-                            <button class="speech-switch" role="switch" aria-label="置顶聊天" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button>
+                            <text class="detail-line-label">{{ $ui('置顶聊天') }}</text>
+                            <button class="speech-switch" role="switch" :aria-label="$ui('置顶聊天')" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button>
                         </view>
                         <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
                     </view>
 
                     <button class="detail-danger-btn" @click="handleGroupPrimaryAction">
-                        {{ isGroupOwner ? '解散群聊' : '退出群聊' }}
+                        {{ isGroupOwner ? $ui('解散群聊') : $ui('退出群聊') }}
                     </button>
                 </scroll-view>
 
@@ -350,29 +349,29 @@
                             <text class="private-sub">@{{ privateChatUser.username || '-' }}</text>
                         </view>
                         </view>
-                        <button v-if="isDesktopLayout" class="member-tile private-add-member" aria-label="邀请好友发起群聊" @tap="openAddMemberSheet"><view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view><text class="member-name">添加</text></button>
+                        <button v-if="isDesktopLayout" class="member-tile private-add-member" :aria-label="$ui('邀请好友发起群聊')" @tap="openAddMemberSheet"><view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view><text class="member-name">{{ $ui('添加') }}</text></button>
                     </view>
 
                     <view class="detail-list wx-card private-preferences">
-                        <view class="detail-line search-detail-line" @tap="openChatSearch"><text class="detail-line-label">查找聊天内容</text><text class="detail-chevron">›</text></view>
-                        <view class="detail-line preference-line"><text class="detail-line-label">消息免打扰</text><button class="speech-switch" role="switch" aria-label="消息免打扰" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button></view>
-                        <view class="detail-line preference-line"><text class="detail-line-label">置顶聊天</text><button class="speech-switch" role="switch" aria-label="置顶聊天" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button></view>
+                        <view class="detail-line search-detail-line" @tap="openChatSearch"><text class="detail-line-label">{{ $ui('查找聊天内容') }}</text><text class="detail-chevron">›</text></view>
+                        <view class="detail-line preference-line"><text class="detail-line-label">{{ $ui('消息免打扰') }}</text><button class="speech-switch" role="switch" :aria-label="$ui('消息免打扰')" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button></view>
+                        <view class="detail-line preference-line"><text class="detail-line-label">{{ $ui('置顶聊天') }}</text><button class="speech-switch" role="switch" :aria-label="$ui('置顶聊天')" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button></view>
                         <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
                     </view>
 
                     <view v-if="!isSelfConversation" class="wx-card private-form-card">
                         <view class="field-line">
-                            <text class="field-label">好友备注</text>
-                            <input v-model.trim="privateAlias" class="field-input" maxlength="24" placeholder="设置备注名称" />
+                            <text class="field-label">{{ $ui('好友备注') }}</text>
+                            <input v-model.trim="privateAlias" class="field-input" maxlength="24" :placeholder="$ui('设置备注名称')" />
                         </view>
                     </view>
 
                     <button v-if="!isSelfConversation" class="detail-primary-btn" :disabled="!currentContact" @click="savePrivateAlias">
-                        {{ currentContact ? '保存备注' : '当前不是好友' }}
+                        {{ currentContact ? $ui('保存备注') : $ui('当前不是好友') }}
                     </button>
 
                     <button v-if="currentContact" class="detail-danger-btn" @click="togglePrivateBlock">
-                        {{ currentContact.isBlocked ? '移出黑名单' : '加入黑名单' }}
+                        {{ currentContact.isBlocked ? $ui('移出黑名单') : $ui('加入黑名单') }}
                     </button>
                 </view>
             </view>
@@ -386,21 +385,21 @@
         </view>
         <view v-else class="composer" :style="composerStyle">
             <!-- #ifdef H5 -->
-            <DesktopResizeHandle v-if="isDesktopLayout" axis="y" reverse label="调整聊天输入区高度"
+            <DesktopResizeHandle v-if="isDesktopLayout" axis="y" reverse :label="$ui('调整聊天输入区高度')"
                 :value="boundedComposerHeight" :min="136" :max="maxComposerHeight"
                 @update:value="desktopComposerHeight = $event" @change="saveComposerHeight" />
             <!-- #endif -->
             <view v-if="replyingTo" class="reply-draft">
                 <view class="reply-draft-copy">
-                    <text class="reply-draft-label ellipsis">回复 {{ replyingTo.senderName || '未知用户' }}</text>
+                    <text class="reply-draft-label ellipsis">{{ $ui('回复 {n0}', { n0: (replyingTo.senderName || $ui('未知用户')) }) }}</text>
                     <text class="reply-draft-preview ellipsis">{{ messagePreview(replyingTo) }}</text>
                 </view>
-                <button class="tool-btn reply-cancel" aria-label="取消回复" :disabled="sending" @tap="clearReply">
+                <button class="tool-btn reply-cancel" :aria-label="$ui('取消回复')" :disabled="sending" @tap="clearReply">
                     <UiIcon name="close" />
                 </button>
             </view>
             <view v-if="showMentionPanel" class="mention-panel">
-                <text class="mention-caption">选择要提及的成员</text>
+                <text class="mention-caption">{{ $ui('选择要提及的成员') }}</text>
                 <!-- #ifdef H5 -->
                 <view class="mention-scroll">
                 <!-- #endif -->
@@ -419,7 +418,7 @@
                         </view>
                         <text class="mention-name ellipsis">{{ memberDisplayName(member) }}</text>
                     </view>
-                    <text v-if="!mentionCandidates.length" class="mention-caption">没有找到符合条件的成员</text>
+                    <text v-if="!mentionCandidates.length" class="mention-caption">{{ $ui('没有找到符合条件的成员') }}</text>
                 <!-- #ifdef H5 -->
                 </view>
                 <!-- #endif -->
@@ -440,18 +439,18 @@
                     >
                         <image v-if="item.content" class="favorite-image" :src="item.content" mode="aspectFill" />
                     </view>
-                    <text v-if="!favoriteImages.length" class="emoji-empty">还没有收藏表情，可在图片消息上选择“添加到表情”</text>
+                    <text v-if="!favoriteImages.length" class="emoji-empty">{{ $ui('还没有收藏表情，可在图片消息上选择“添加到表情”') }}</text>
                 </view>
                 <template v-else>
-                <text v-if="recentEmojis.length" class="emoji-section-label">最近使用</text>
-                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :title="emoji" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
-                <text class="emoji-section-label">所有表情</text>
+                <text v-if="recentEmojis.length" class="emoji-section-label">{{ $ui('最近使用') }}</text>
+                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :title="emoji" :aria-label="$ui('插入表情 {n0}', { n0: (emoji) })" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
+                <text class="emoji-section-label">{{ $ui('所有表情') }}</text>
                 <view class="emoji-grid">
                     <button
                         v-for="emoji in emojiList"
                         :key="emoji"
                         class="emoji-item"
-                        :aria-label="`插入表情 ${emoji}`"
+                        :aria-label="$ui('插入表情 {n0}', { n0: (emoji) })"
                         @tap="insertEmoji(emoji)"
                     >
                         <EmojiText :text="emoji" />
@@ -460,22 +459,22 @@
                 </template>
                 </scroll-view>
                 <view class="emoji-panel-tabs">
-                    <button :class="{ active: emojiTab === 'emoji' }" aria-label="所有表情" @tap="emojiTab = 'emoji'"><UiIcon name="smile" /></button>
-                    <button :class="{ active: emojiTab === 'favorites' }" aria-label="收藏表情" @tap="showFavoriteEmojiTab"><UiIcon name="heart" /></button>
+                    <button :class="{ active: emojiTab === 'emoji' }" :aria-label="$ui('所有表情')" @tap="emojiTab = 'emoji'"><UiIcon name="smile" /></button>
+                    <button :class="{ active: emojiTab === 'favorites' }" :aria-label="$ui('收藏表情')" @tap="showFavoriteEmojiTab"><UiIcon name="heart" /></button>
                 </view>
             </view>
 
             <view class="composer-inner">
                 <!-- #ifdef H5 -->
-                <view v-if="pendingImages.length" class="pasted-image-list" aria-label="待发送图片">
+                <view v-if="pendingImages.length" class="pasted-image-list" :aria-label="$ui('待发送图片')">
                     <view v-for="(image, index) in pendingImages" :key="image.url" class="pasted-image">
                         <image :src="image.url" mode="aspectFit" />
-                        <button role="button" :disabled="sending" :aria-label="`移除待发送图片 ${index + 1}`" @click="removePendingImage(image)">×</button>
+                        <button role="button" :disabled="sending" :aria-label="$ui('移除待发送图片 {n0}', { n0: (index + 1) })" @click="removePendingImage(image)">×</button>
                     </view>
                 </view>
                 <!-- #endif -->
                 <!-- #ifdef H5 -->
-                <ChatComposerInput v-if="isDesktopLayout" ref="draftInput" :value="draft" class="composer-input" :maxlength="1000" aria-label="发送消息" @input="handleDraftInput" @focus="handleInputFocus" @blur="handleInputBlur" @keydown.enter="handleComposerEnter" />
+                <ChatComposerInput v-if="isDesktopLayout" ref="draftInput" :value="draft" class="composer-input" :maxlength="1000" :aria-label="$ui('发送消息')" @input="handleDraftInput" @focus="handleInputFocus" @blur="handleInputBlur" @keydown.enter="handleComposerEnter" />
                 <component
                     v-else
                     :is="'textarea'"
@@ -485,8 +484,8 @@
                     maxlength="1000"
                     rows="1"
                     enterkeyhint="send"
-                    placeholder="发送消息"
-                    aria-label="发送消息"
+                    :placeholder="$ui('发送消息')"
+                    :aria-label="$ui('发送消息')"
                     @input="handleDraftInput"
                     @focus="handleInputFocus"
                     @blur="handleInputBlur"
@@ -513,23 +512,23 @@
                 <!-- #endif -->
                 <view class="composer-toolbar">
                     <view class="composer-tools">
-                        <button class="tool-btn emoji-btn" aria-label="表情" :aria-pressed="showEmojiPanel" @tap="toggleEmojiPanel">
+                        <button class="tool-btn emoji-btn" :aria-label="$ui('表情')" :aria-pressed="showEmojiPanel" @tap="toggleEmojiPanel">
                             <UiIcon name="smile" />
                         </button>
-                        <button class="tool-btn favorites-btn" aria-label="收藏" :disabled="sending" @tap="openFavoritesModal"><UiIcon name="favorites" /></button>
-                        <button class="tool-btn attach-btn" role="button" :aria-label="isDesktopLayout ? '发送文件' : '添加附件'"
-                            :title="isDesktopLayout ? '发送文件' : '添加附件'" :disabled="sending || !!filePicker" :aria-disabled="sending || !!filePicker" @tap="openAttachmentSheet">
+                        <button class="tool-btn favorites-btn" :aria-label="$ui('收藏')" :disabled="sending" @tap="openFavoritesModal"><UiIcon name="favorites" /></button>
+                        <button class="tool-btn attach-btn" role="button" :aria-label="isDesktopLayout ? $ui('发送文件') : $ui('添加附件')"
+                            :title="isDesktopLayout ? $ui('发送文件') : $ui('添加附件')" :disabled="sending || !!filePicker" :aria-disabled="sending || !!filePicker" @tap="openAttachmentSheet">
                             <UiIcon :name="isDesktopLayout ? 'folder' : 'paperclip'" />
                         </button>
-                        <button v-if="isGroupConversation" class="tool-btn mention-btn" aria-label="提及群成员" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
+                        <button v-if="isGroupConversation" class="tool-btn mention-btn" :aria-label="$ui('提及群成员')" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
                             <UiIcon name="at-sign" />
                         </button>
-                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? '结束录音' : '录制语音'" :disabled="sending" @tap="toggleVoiceRecording">
+                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? $ui('结束录音') : $ui('录制语音')" :disabled="sending" @tap="toggleVoiceRecording">
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
                     <button class="send-btn" :disabled="sending || (!draft.trim() && !pendingImages.length)" @click="sendMessage">
-                        {{ sending ? '发送中' : '发送' }}
+                        {{ sending ? $ui('发送中') : $ui('发送') }}
                     </button>
                 </view>
             </view>
@@ -556,19 +555,19 @@
 
         <FavoriteCollectionDialog v-if="showFavoritesModal" :items="allFavorites" :loading="favoritesLoading" :busy="sending" :target-title="chatTitle" @close="closeFavoritesModal" @send="sendFavoriteToCurrent" @tags="updateFavoriteTags" @delete="deleteFavoriteItems" @used="markFavoritesUsed" />
 
-        <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? '添加群成员' : '邀请好友发起群聊'" :supplied-contacts="contactsCache" :supplied-contacts-loading="inviteContactsLoading" :supplied-contacts-error="inviteContactsError" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @retry-contacts="loadInviteContacts" @confirm-members="confirmDesktopInvite" />
+        <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? $ui('添加群成员') : $ui('邀请好友发起群聊')" :supplied-contacts="contactsCache" :supplied-contacts-loading="inviteContactsLoading" :supplied-contacts-error="inviteContactsError" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @retry-contacts="loadInviteContacts" @confirm-members="confirmDesktopInvite" />
         <view v-if="showAddMemberSheet && !isDesktopLayout" class="add-member-overlay" @tap="closeAddMemberSheet">
             <view class="add-member-sheet" @tap.stop>
                 <view class="detail-sheet-head">
-                    <text class="headline detail-title">{{ isGroupConversation ? '添加群成员' : '邀请好友发起群聊' }}</text>
-                    <text class="detail-close" @tap="closeAddMemberSheet">关闭</text>
+                    <text class="headline detail-title">{{ isGroupConversation ? $ui('添加群成员') : $ui('邀请好友发起群聊') }}</text>
+                    <text class="detail-close" @tap="closeAddMemberSheet">{{ $ui('关闭') }}</text>
                 </view>
                 <view class="add-member-search">
                     <UiIcon name="search" class="search-icon" />
-                    <input v-model.trim="addMemberKeyword" class="add-member-input" placeholder="搜索好友" />
+                    <input v-model.trim="addMemberKeyword" class="add-member-input" :placeholder="$ui('搜索好友')" />
                 </view>
                 <view v-if="selectedAddMemberContacts.length" class="selected-add-strip">
-                    <text class="selected-add-text">已选 {{ selectedAddMemberContacts.length }} 人</text>
+                    <text class="selected-add-text">{{ $ui('已选 {n0} 人', { n0: (selectedAddMemberContacts.length) }) }}</text>
                 </view>
                 <scroll-view class="add-member-list" scroll-y>
                     <view
@@ -589,12 +588,12 @@
                             <text class="add-member-sub ellipsis">@{{ contact.username }}</text>
                         </view>
                     </view>
-                    <LoadingSkeleton v-if="inviteContactsLoading && !contactsCache.length" label="正在加载联系人" :rows="4" />
-                    <view v-else-if="inviteContactsError" class="message-load-error" role="alert"><text>{{ inviteContactsError }}</text><button @tap="loadInviteContacts">重新加载</button></view>
-                    <view v-else-if="!addMemberCandidates.length" class="history-tip">没有可添加的好友</view>
+                    <LoadingSkeleton v-if="inviteContactsLoading && !contactsCache.length" :label="$ui('正在加载联系人')" :rows="4" />
+                    <view v-else-if="inviteContactsError" class="message-load-error" role="alert"><text>{{ $ui(inviteContactsError) }}</text><button @tap="loadInviteContacts">{{ $ui('重新加载') }}</button></view>
+                    <view v-else-if="!addMemberCandidates.length" class="history-tip">{{ $ui('没有可添加的好友') }}</view>
                 </scroll-view>
                 <button class="detail-primary-btn" :disabled="selectedAddMemberIds.length < addMemberMinimum || addingMembers || inviteContactsLoading || !!inviteContactsError" @tap="submitAddMembers">
-                    {{ addingMembers ? '添加中...' : `完成（${selectedAddMemberIds.length}）` }}
+                    {{ addingMembers ? $ui('添加中...') : $ui('完成（{n0}）', { n0: (selectedAddMemberIds.length) }) }}
                 </button>
             </view>
         </view>
@@ -602,6 +601,9 @@
 </template>
 
 <script>
+import { showLoading, showModal, showActionSheet } from '@/utils/request.js';
+import { translateUi } from '@/utils/i18n.js';
+
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
@@ -674,6 +676,7 @@ export default {
             dropError: '',
             downloadingFileId: '',
             historyLoading: false,
+            historySkeletonVisible: false,
             historyError: '',
             historyEpoch: 0,
             hasMore: true,
@@ -812,7 +815,7 @@ export default {
                 return this.privateDisplayName;
             }
             const title = this.conversation.title || this.routeTitle || '聊天';
-            return this.isDissolved ? `${title}（已解散）` : title;
+            return this.isDissolved ? translateUi('{n0}（已解散）', { n0: (title) }) : title;
         },
 
         isGroupConversation() {
@@ -830,7 +833,7 @@ export default {
         },
 
         speechRestriction() {
-            return this.isDissolved ? '群聊已解散，无法发送消息' : this.conversation.speechRestriction || '';
+            return this.isDissolved ? translateUi('群聊已解散，无法发送消息') : this.conversation.speechRestriction || '';
         },
 
         privateChatUser() {
@@ -852,7 +855,7 @@ export default {
         },
 
         privateDisplayName() {
-            return this.currentContact?.alias || this.privateChatUser.nickname || this.privateChatUser.username || this.routeTitle || '聊天对象';
+            return this.currentContact?.alias || this.privateChatUser.nickname || this.privateChatUser.username || this.routeTitle || translateUi('聊天对象');
         },
 
         groupMembers() {
@@ -935,15 +938,6 @@ export default {
             };
         },
 
-        historyTipText() {
-            if (this.isDesktopLayout) return '向上滚动查看更多消息';
-            if (this.historyPullDistance >= 56) {
-                return '释放加载历史消息';
-            }
-
-            return '下拉查看更多消息';
-        },
-
         historyTipStyle() {
             const pullOffset = Math.min(this.historyPullDistance * 0.34, 28);
             return {
@@ -963,6 +957,13 @@ export default {
         }
     },
     watch: {
+        historyLoading(loading) {
+            clearTimeout(this.historySkeletonTimer);
+            this.historySkeletonVisible = false;
+            if (loading) this.historySkeletonTimer = setTimeout(() => {
+                if (!this.disposed && this.historyLoading) this.historySkeletonVisible = true;
+            }, 180);
+        },
         'initialConversation.isDissolved'(value) {
             if (value && !this.conversation.isDissolved) this.applyGroupDissolution();
         },
@@ -1032,12 +1033,25 @@ export default {
         this.bindPasteImage();
         this.bindPopoverDismiss();
         this.bindKeyboardEvents();
+        // #ifdef H5
+        this.messageDoubleClickHandler = event => {
+            const element = event.target.closest?.('.bubble.selectable-message');
+            if (!element || !this.$el.contains(element)) return;
+            const messageId = element.closest('.message-row')?.id.slice('message-'.length);
+            const message = this.messages.find(item => item.id === messageId);
+            if (message) this.selectMessageText(event, message, element);
+        };
+        this.$el.addEventListener('dblclick', this.messageDoubleClickHandler);
+        this.messageSelectionCopyHandler = this.copySelectedMessage;
+        document.addEventListener('copy', this.messageSelectionCopyHandler);
+        // #endif
         this.bindFileDrop();
         this.bindHistoryScroll();
 
         this.initPage();
     },
     beforeUnmount() {
+        clearTimeout(this.historySkeletonTimer);
         // #ifdef H5
         this.pendingImages.forEach(image => URL.revokeObjectURL(image.url));
         // #endif
@@ -1052,6 +1066,8 @@ export default {
         // #ifdef H5
         this.windowResizeHandler?.();
         window.removeEventListener('focus', this.resumeReadTracking);
+        this.$el.removeEventListener('dblclick', this.messageDoubleClickHandler);
+        document.removeEventListener('copy', this.messageSelectionCopyHandler);
         document.removeEventListener('visibilitychange', this.resumeReadTracking);
         this.stopDesktopFocusTracking?.();
         // #endif
@@ -1096,6 +1112,27 @@ export default {
         }
     },
     methods: {
+        selectMessageText(event, item, element) {
+            // #ifdef H5
+            if (!this.active || !this.isDesktopLayout || Number(item.type) !== 1 || item.recalledAt) return;
+            event.preventDefault();
+            this.closeMessageMenu();
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const selection = window.getSelection();
+            selection.removeAllRanges(); selection.addRange(range);
+            this.messageTextSelection = { messageId: item.id, content: item.content, element, range: range.cloneRange() };
+            // #endif
+        },
+        copySelectedMessage(event) {
+            // #ifdef H5
+            const chosen = this.messageTextSelection, selection = window.getSelection();
+            if (!this.active || this.disposed || !chosen || !selection?.rangeCount || selection.isCollapsed || !event.clipboardData || !this.$el.contains(chosen.element)) return;
+            const range = selection.getRangeAt(0), message = this.messages.find(item => item.id === chosen.messageId);
+            if (!message || message.recalledAt || message.content !== chosen.content || range.compareBoundaryPoints(0, chosen.range) !== 0 || range.compareBoundaryPoints(2, chosen.range) !== 0) return;
+            event.preventDefault(); event.clipboardData.setData('text/plain', message.content);
+            // #endif
+        },
         bindHistoryScroll() {
             // #ifdef H5
             // Uni-app's view event normalizes target; read native scroll metrics from the DOM.
@@ -1542,7 +1579,7 @@ export default {
         },
 
         removeFavoriteImage(item) {
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: ['移除表情'],
                 success: () => {
                     this.favoriteImages = this.favoriteImages.filter((favorite) => favorite.reference !== item.reference);
@@ -1991,17 +2028,17 @@ export default {
 
         messagePreview(item) {
             if (item.recalledAt) {
-                return '原消息已撤回';
+                return translateUi('原消息已撤回');
             }
             const mediaLabels = { 2: '[图片]', 3: '[文件]', 4: '[语音]', 5: '[视频]' };
-            return mediaLabels[item.type] || item.content || '消息';
+            return mediaLabels[item.type] || item.content || translateUi('消息');
         },
 
         quotePreview(item) {
             if (!item || item.recalledAt) {
-                return item ? '原消息已撤回' : '原消息不可用';
+                return item ? translateUi('原消息已撤回') : translateUi('原消息不可用');
             }
-            return `${item.senderName || '未知用户'}：${this.messagePreview(item)}`;
+            return `${item.senderName || translateUi('未知用户')}：${this.messagePreview(item)}`;
         },
 
         async openReplySource(reply) {
@@ -2033,7 +2070,7 @@ export default {
                     this.previewImageMessage(original);
                     return;
                 }
-                uni.showModal({
+                showModal({
                     title: original.senderName || '原消息',
                     content: this.messagePreview(original),
                     showCancel: false,
@@ -2275,7 +2312,7 @@ export default {
             }
             // #endif
 
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'],
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) {
@@ -2327,7 +2364,7 @@ export default {
             }
             const conversationId = this.conversationId;
             this.sending = true;
-            uni.showLoading({ title: '文件发送中...' });
+            showLoading({ title: '文件发送中...' });
             let mediaUrl;
             try {
                 let dimensions = {};
@@ -2361,7 +2398,7 @@ export default {
 
         formatFileSize(value) {
             const size = Number(value);
-            if (!Number.isFinite(size) || size < 0) return '文件';
+            if (!Number.isFinite(size) || size < 0) return translateUi('文件');
             if (size < 1024) return `${size} B`;
             return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
         },
@@ -2430,7 +2467,7 @@ export default {
             }
 
             this.sending = true;
-            uni.showLoading({
+            showLoading({
                 title: messageType === 2 ? '图片发送中...' : messageType === 4 ? '语音发送中...' : '视频发送中...'
             });
 
@@ -2628,17 +2665,17 @@ export default {
                 && !window.isSecureContext
                 && window.location?.hostname !== 'localhost'
                 && window.location?.hostname !== '127.0.0.1') {
-                return '线上录音需要 HTTPS 环境';
+                return translateUi('线上录音需要 HTTPS 环境');
             }
 
             if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-                return '当前浏览器不支持录音';
+                return translateUi('当前浏览器不支持录音');
             }
 
-            return '当前环境不支持语音上传';
+            return translateUi('当前环境不支持语音上传');
             // #endif
 
-            return '当前环境不支持录音';
+            return translateUi('当前环境不支持录音');
         },
 
         stopVoiceRecording() {
@@ -2701,7 +2738,7 @@ export default {
 
             this.resetRecordingState();
             this.sending = true;
-            uni.showLoading({ title: '语音发送中...' });
+            showLoading({ title: '语音发送中...' });
             try {
                 const uploadResult = await messageApi.uploadMediaFile(file);
                 await this.sendUploadedMediaMessage(uploadResult, 4, { duration });
@@ -3190,7 +3227,7 @@ export default {
         },
 
         async handleGroupPrimaryAction() {
-            uni.showModal({
+            showModal({
                 title: this.isGroupOwner ? '解散群聊' : '退出群聊',
                 content: this.isGroupOwner ? '解散后群成员将无法继续访问该群聊，确定继续吗？' : '退出后将不再接收该群的消息，确定退出吗？',
                 success: async ({ confirm }) => {
@@ -3336,7 +3373,7 @@ export default {
                 return;
             }
 
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: ['查看资料', member.isSpeechRestricted ? '解除禁言' : '禁言', '移出群聊'],
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) this.openMemberDetail(member);
@@ -3345,7 +3382,7 @@ export default {
                             this.conversationId, !member.isSpeechRestricted, member.userId));
                     }
                     if (tapIndex === 2) {
-                        uni.showModal({
+                        showModal({
                             title: '移出群聊',
                             content: `确定将 ${this.memberDisplayName(member)} 移出群聊？`,
                             confirmText: '移出',
@@ -3381,10 +3418,10 @@ export default {
             const label = isTitle ? '群聊名称' : '群公告';
             const value = this.conversation[field] || '';
             if (!this.isGroupOwner) {
-                if (!isTitle) uni.showModal({ title: label, content: value || '未设置群公告', showCancel: false });
+                if (!isTitle) showModal({ title: label, content: value || '未设置群公告', showCancel: false });
                 return;
             }
-            uni.showModal({
+            showModal({
                 title: label,
                 editable: true,
                 content: value,
@@ -3402,7 +3439,7 @@ export default {
         },
 
         openChatSearch() {
-            uni.showModal({
+            showModal({
                 title: '查找聊天内容',
                 editable: true,
                 placeholderText: '输入关键词',
@@ -3483,11 +3520,11 @@ export default {
         },
 
         memberDisplayName(member) {
-            return member.nicknameInGroup || member.nickname || member.username || '成员';
+            return member.nicknameInGroup || member.nickname || member.username || translateUi('成员');
         },
 
         displayContactName(contact) {
-            return contact.alias || contact.nickname || contact.username || '好友';
+            return contact.alias || contact.nickname || contact.username || translateUi('好友');
         },
 
         syncMentionPanel() {
@@ -3734,7 +3771,7 @@ export default {
                 return item.content;
             }
 
-            return item.senderId === this.currentUserId ? '你撤回了一条消息' : '对方撤回了一条消息';
+            return item.senderId === this.currentUserId ? translateUi('你撤回了一条消息') : translateUi('对方撤回了一条消息');
         },
 
         isMediaMessage(item) {

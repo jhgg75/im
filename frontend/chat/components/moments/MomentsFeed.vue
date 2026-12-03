@@ -3,17 +3,17 @@
         <MomentsFeed v-if="detailMomentId" :key="detailMomentId" class="moment-detail-view" :moment-id="detailMomentId" :desktop="desktop" @detail-back="detailMomentId = ''" @detail-changed="replaceMoment" />
         <view v-show="!detailMomentId" class="top-bar" :style="{ paddingTop: desktop ? '0px' : statusBarHeight + 'px' }">
             <view class="top-bar-inner">
-                <view class="nav-start"><button v-if="showBack" class="icon-btn back-btn" aria-label="返回" @tap="goBack"><text class="back-icon" aria-hidden="true"></text></button></view>
+                <view class="nav-start"><button v-if="showBack" class="icon-btn back-btn" :aria-label="$ui('返回')" @tap="goBack"><text class="back-icon" aria-hidden="true"></text></button></view>
                 <text class="headline page-title">{{ feedTitle }}</text>
                 <view class="nav-actions">
-                    <button v-if="desktop" class="icon-btn" role="button" aria-label="刷新朋友圈" :aria-busy="loading || refreshing || refreshAnimating" :aria-disabled="loading || refreshing || refreshAnimating" :disabled="loading || refreshing || refreshAnimating" @tap="refreshFromButton">
+                    <button v-if="desktop" class="icon-btn" role="button" :aria-label="$ui('刷新朋友圈')" :aria-busy="loading || refreshing || refreshAnimating" :aria-disabled="loading || refreshing || refreshAnimating" :disabled="loading || refreshing || refreshAnimating" @tap="refreshFromButton">
                         <view class="refresh-icon" :class="{ rotating: refreshAnimating }" aria-hidden="true"></view>
                     </button>
-                    <button v-if="!userId && !momentId" class="icon-btn" aria-label="朋友圈互动" :aria-expanded="showNotifications" @tap.stop="openNotifications">
+                    <button v-if="!userId && !momentId" class="icon-btn" :aria-label="$ui('朋友圈互动')" :aria-expanded="showNotifications" @tap.stop="openNotifications">
                         <text class="notice-icon" aria-hidden="true"></text>
                         <text v-if="unreadCount > 0" class="nav-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
                     </button>
-                    <button v-if="canPublishHere" class="icon-btn" aria-label="发表动态" :disabled="publishingMoment" @click="openPublishSheet">
+                    <button v-if="canPublishHere" class="icon-btn" :aria-label="$ui('发表动态')" :disabled="publishingMoment" @click="openPublishSheet">
                         <text class="camera-icon" aria-hidden="true"></text>
                     </button>
                 </view>
@@ -55,7 +55,7 @@
             <view class="timeline">
                 <view v-if="!desktop" class="cover">
                     <view class="profile-card">
-                        <text class="profile-name">{{ currentUser.nickname || currentUser.username || '我' }}</text>
+                        <text class="profile-name">{{ currentUser.nickname || currentUser.username || $ui('我') }}</text>
                         <view class="profile-avatar">
                             <image v-if="currentUser.avatar" class="avatar-image" :src="currentUser.avatar" mode="aspectFill" />
                             <text v-else>{{ getAvatarText(currentUser.nickname || currentUser.username) }}</text>
@@ -64,9 +64,9 @@
                 </view>
 
                 <view v-if="!desktop && showNotifications" class="notification-panel">
-                    <LoadingSkeleton v-if="loadingNotifications && !notifications.length" label="正在加载朋友圈互动" :rows="3" />
-                    <view v-else-if="notificationsError" class="notification-empty"><text>{{ notificationsError }}</text><button class="empty-action" @tap="loadNotifications">重新加载</button></view>
-                    <view v-else-if="!notifications.length" class="notification-empty">暂无新的互动</view>
+                    <LoadingSkeleton v-if="loadingNotifications && !notifications.length" :label="$ui('正在加载朋友圈互动')" :rows="3" />
+                    <view v-else-if="notificationsError" class="notification-empty"><text>{{ notificationsError }}</text><button class="empty-action" @tap="loadNotifications">{{ $ui('重新加载') }}</button></view>
+                    <view v-else-if="!notifications.length" class="notification-empty">{{ $ui('暂无新的互动') }}</view>
                     <view v-for="item in notifications" :key="item.id" class="notification-row">
                         <view class="mini-avatar">
                             <image v-if="item.actorAvatar" class="avatar-image" :src="item.actorAvatar" mode="aspectFill" />
@@ -80,11 +80,11 @@
                     </view>
                 </view>
 
-                <LoadingSkeleton v-if="loading && !moments.length" variant="moments" :rows="3" label="正在加载朋友圈" />
-                <view v-else-if="timelineError" class="empty-state"><text>{{ timelineError }}</text><button class="empty-action" @tap="refreshTimeline(false)">重新加载</button></view>
+                <LoadingSkeleton v-if="loading && !moments.length" variant="moments" :rows="3" :label="$ui('正在加载朋友圈')" />
+                <view v-else-if="timelineError" class="empty-state"><text>{{ timelineError }}</text><button class="empty-action" @tap="refreshTimeline(false)">{{ $ui('重新加载') }}</button></view>
                 <view v-else-if="!moments.length" class="empty-state">
-                    <text>暂无动态</text>
-                    <button v-if="canPublishHere" class="empty-action empty-publish-action" :disabled="publishingMoment" @click="openCompose()">发表动态</button>
+                    <text>{{ $ui('暂无动态') }}</text>
+                    <button v-if="canPublishHere" class="empty-action empty-publish-action" :disabled="publishingMoment" @click="openCompose()">{{ $ui('发表动态') }}</button>
                 </view>
 
                 <view v-for="item in moments" :id="momentElementId(item.id)" :key="item.id" class="moment-row" :class="{ 'moment-highlighted': desktop && highlightedMomentId === item.id }">
@@ -101,19 +101,20 @@
                         </view>
 
                         <view class="moment-foot">
-                            <text class="moment-time">{{ formatTime(item.createdAt) }}</text>
+                            <text class="moment-time">{{ $ui(formatTime(item.createdAt)) }}</text>
+                            <text v-if="item.userId === currentUserId && Number(item.visibility) > 0" class="moment-visibility">{{ $ui(momentAudienceLabel(item.visibility)) }}</text>
                             <button
                                 class="more-btn"
-                                aria-label="动态操作"
+                                :aria-label="$ui('动态操作')"
                                 :aria-expanded="activeActionMomentId === item.id"
                                 @tap.stop="toggleActionMenu(item)"
                             >···</button>
                             <view v-if="activeActionMomentId === item.id" class="action-popover" @tap.stop>
                                 <button class="popover-btn" :class="{ liked: item.isLikedByMe }" :disabled="likingMomentIds.includes(item.id)" @tap="toggleLike(item)">
-                                    <view class="social-action-icon heart-outline" aria-hidden="true"></view><text>{{ item.isLikedByMe ? '取消赞' : '赞' }}</text>
+                                    <view class="social-action-icon heart-outline" aria-hidden="true"></view><text>{{ item.isLikedByMe ? $ui('取消赞') : $ui('赞') }}</text>
                                 </button>
                                 <view class="popover-divider"></view>
-                                <button class="popover-btn" @tap="toggleCommentBox(item)"><view class="social-action-icon comment-outline" aria-hidden="true"></view><text>评论</text></button>
+                                <button class="popover-btn" @tap="toggleCommentBox(item)"><view class="social-action-icon comment-outline" aria-hidden="true"></view><text>{{ $ui('评论') }}</text></button>
                             </view>
                         </view>
 
@@ -129,10 +130,10 @@
                                 <view v-for="comment in item.comments" :id="commentElementId(comment.id)" :key="comment.id" class="comment-row" :class="{ 'comment-row-replyable': desktop, 'comment-highlighted': desktop && highlightedCommentId === comment.id }" :role="desktop ? 'button' : undefined" :tabindex="desktop ? 0 : undefined" @tap.stop="desktop && replyToComment(item, comment)" @keydown.enter.prevent="desktop && replyToComment(item, comment)">
                                     <template v-if="momentId">
                                         <view class="detail-social-avatar"><image v-if="comment.avatar" :src="comment.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(comment.nickname || comment.username) }}</text></view>
-                                        <view class="detail-comment-main"><view class="detail-comment-heading"><text class="comment-name">{{ comment.nickname || comment.username }}</text><text class="detail-comment-time">{{ formatTime(comment.createdAt) }}</text></view><view class="detail-comment-content"><template v-if="comment.replyToCommentId"><text>回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text><text>：</text></template><EmojiText :text="comment.content" /></view></view>
+                                        <view class="detail-comment-main"><view class="detail-comment-heading"><text class="comment-name">{{ comment.nickname || comment.username }}</text><text class="detail-comment-time">{{ $ui(formatTime(comment.createdAt)) }}</text></view><view class="detail-comment-content"><template v-if="comment.replyToCommentId"><text>{{ $ui('回复') }}</text><text class="comment-name">{{ replyTargetName(comment) }}</text><text>：</text></template><EmojiText :text="comment.content" /></view></view>
                                     </template>
                                     <template v-else>
-                                    <text class="comment-name">{{ comment.nickname || comment.username }}</text><template v-if="comment.replyToCommentId"><text class="comment-reply-label"> 回复 </text><text class="comment-name">{{ replyTargetName(comment) }}</text></template><text>：</text>
+                                    <text class="comment-name">{{ comment.nickname || comment.username }}</text><template v-if="comment.replyToCommentId"><text class="comment-reply-label">{{ $ui('回复') }}</text><text class="comment-name">{{ replyTargetName(comment) }}</text></template><text>：</text>
                                     <EmojiText class="comment-content" :text="comment.content" />
                                     </template>
                                 </view>
@@ -141,9 +142,9 @@
 
                         <view v-if="commentingMomentId === item.id" :id="commentEditorElementId(item.id)" class="comment-editor" @tap.stop>
                             <template v-if="desktop">
-                                <view class="comment-editor-head"><text>{{ replyComment ? `回复 ${replyComment.nickname || replyComment.username}` : '发表评论' }}</text><button v-if="replyComment" class="comment-target-reset" :disabled="commenting" @tap="clearReplyTarget">取消回复</button></view>
-                                <textarea v-model.trim="commentDraft" class="comment-textarea" maxlength="500" :disabled="commenting" :placeholder="replyComment ? `回复 ${replyComment.nickname || replyComment.username}` : '评论...'" @input="commentError = ''" />
-                                <view class="comment-editor-foot"><text v-if="commentError" class="comment-error" role="alert">{{ commentError }}</text><view class="comment-editor-actions"><button class="comment-cancel" :disabled="commenting" @tap="closeCommentEditor">取消</button><button class="comment-send" :disabled="commenting || !commentDraft" @tap="sendComment(item)">{{ commenting ? '发送中...' : '发送' }}</button></view></view>
+                                <view class="comment-editor-head"><text>{{ replyComment ? $ui('回复 {n0}', { n0: (replyComment.nickname || replyComment.username) }) : $ui('发表评论') }}</text><button v-if="replyComment" class="comment-target-reset" :disabled="commenting" @tap="clearReplyTarget">{{ $ui('取消回复') }}</button></view>
+                                <textarea v-model.trim="commentDraft" class="comment-textarea" maxlength="500" :disabled="commenting" :placeholder="replyComment ? $ui('回复 {n0}', { n0: (replyComment.nickname || replyComment.username) }) : $ui('评论...')" @input="commentError = ''" />
+                                <view class="comment-editor-foot"><text v-if="commentError" class="comment-error" role="alert">{{ commentError }}</text><view class="comment-editor-actions"><button class="comment-cancel" :disabled="commenting" @tap="closeCommentEditor">{{ $ui('取消') }}</button><button class="comment-send" :disabled="commenting || !commentDraft" @tap="sendComment(item)">{{ commenting ? $ui('发送中...') : $ui('发送') }}</button></view></view>
                             </template>
                             <template v-else>
                             <input
@@ -151,19 +152,19 @@
                                 class="comment-input"
                                 maxlength="500"
                                 confirm-type="send"
-                                placeholder="评论"
+                                :placeholder="$ui('评论')"
                                 :disabled="commenting"
                                 @confirm="sendComment(item)"
                             />
-                            <button class="comment-send" :disabled="commenting || !commentDraft" @click="sendComment(item)">发送</button>
+                            <button class="comment-send" :disabled="commenting || !commentDraft" @click="sendComment(item)">{{ $ui('发送') }}</button>
                             </template>
                         </view>
                     </view>
                 </view>
 
                 <view v-if="moments.length && !momentId" class="load-state">
-                    <LoadingSkeleton v-if="loadingMore" variant="inline" :rows="1" label="正在加载更多动态" />
-                    <text v-else-if="!hasMore">没有更多动态了</text>
+                    <LoadingSkeleton v-if="loadingMore" variant="inline" :rows="1" :label="$ui('正在加载更多动态')" />
+                    <text v-else-if="!hasMore">{{ $ui('没有更多动态了') }}</text>
                 </view>
             </view>
         </scroll-view>
@@ -171,9 +172,13 @@
 </template>
 
 <script>
+import { showActionSheet } from '@/utils/request.js';
+import { translateUi } from '@/utils/i18n.js';
+
 import signalr from '@/utils/signalr.js';
 import { momentApi } from '@/utils/api.js';
 import { supportsCameraCapture } from '@/utils/mediaPicker.js';
+import { momentAudienceLabel } from '@/utils/momentAudience.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
@@ -199,11 +204,11 @@ export default {
             return !this.momentId && (!this.userId || this.userId === (this.currentUser.id || this.currentUser.userId));
         },
         feedTitle() {
-            if (this.momentId) return '详情';
-            if (!this.userId) return '朋友圈';
+            if (this.momentId) return translateUi('详情');
+            if (!this.userId) return translateUi('朋友圈');
             const author = this.moments.find(item => item.userId === this.userId);
-            if (author) return `${author.nickname || author.username}的朋友圈`;
-            return this.userId === (this.currentUser.id || this.currentUser.userId) ? '我的朋友圈' : '朋友圈';
+            if (author) return translateUi('{n0}的朋友圈', { n0: (author.nickname || author.username) });
+            return this.userId === (this.currentUser.id || this.currentUser.userId) ? translateUi('我的朋友圈') : translateUi('朋友圈');
         }
     },
     watch: {
@@ -300,6 +305,7 @@ export default {
         }
     },
     methods: {
+        momentAudienceLabel,
         async refreshImageLinks(item) {
             this.imageLinkRefreshes ||= new Map();
             if (Date.now() - (this.imageLinkRefreshes.get(item.id) || 0) < 30000) return;
@@ -406,7 +412,7 @@ export default {
             }
             const camera = supportsCameraCapture();
             const sources = camera ? ['', 'camera', 'album'] : ['', 'album'];
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: camera ? ['写文字', '拍摄', '从手机相册选择'] : ['写文字', '从电脑选择图片'],
                 success: ({ tapIndex }) => this.openCompose(sources[tapIndex])
             });
@@ -552,7 +558,7 @@ export default {
         },
 
         replyTargetName(comment) {
-            return comment.replyToNickname || comment.replyToUsername || '用户';
+            return comment.replyToNickname || comment.replyToUsername || translateUi('用户');
         },
 
         async sendComment(item) {
@@ -810,18 +816,18 @@ export default {
             const now = new Date();
             const diff = Math.max(0, now.getTime() - date.getTime());
             if (diff < 60000) {
-                return '刚刚';
+                return translateUi('刚刚');
             }
 
             if (diff < 3600000) {
-                return `${Math.floor(diff / 60000)}分钟前`;
+                return translateUi('{n0}分钟前', { n0: (Math.floor(diff / 60000)) });
             }
 
             if (diff < 86400000) {
-                return `${Math.floor(diff / 3600000)}小时前`;
+                return translateUi('{n0}小时前', { n0: (Math.floor(diff / 3600000)) });
             }
 
-            return `${date.getMonth() + 1}月${date.getDate()}日`;
+            return translateUi('{n0}月{n1}日', { n0: (date.getMonth() + 1), n1: (date.getDate()) });
         },
 
         getAvatarText(name) {

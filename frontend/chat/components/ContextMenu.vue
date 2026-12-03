@@ -16,7 +16,7 @@
                 @keydown.space.stop.prevent="activate(action)"
             >
                 <UiIcon v-if="action.icon" :name="action.icon" />
-                <text class="context-action-label">{{ action.label }}</text>
+                <text class="context-action-label">{{ $ui(action.label) }}</text>
             </button>
         </view>
     </view>

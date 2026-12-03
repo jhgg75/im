@@ -1,5 +1,5 @@
 <template>
-    <button class="copyable-account" role="button" tabindex="0" :aria-label="`复制账号 ${account}`" title="点击复制账号" :disabled="!account || copying" @tap.stop="copy" @keydown.enter.stop.prevent="copy" @keydown.space.stop.prevent="copy">
+    <button class="copyable-account" role="button" tabindex="0" :aria-label="$ui('复制账号 {n0}', { n0: (account) })" :title="$ui('点击复制账号')" :disabled="!account || copying" @tap.stop="copy" @keydown.enter.stop.prevent="copy" @keydown.space.stop.prevent="copy">
         <text class="account-value" selectable>{{ label }}{{ account }}</text><UiIcon name="copy" class="account-copy-icon" />
     </button>
 </template>

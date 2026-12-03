@@ -286,6 +286,9 @@ function normalizeMoment(moment) {
 }
 
 export const momentApi = {
+    getPublishContacts(keyword = '', page = 1, pageSize = 50) {
+        return request.get('/api/moments/publish-contacts', { keyword, page, pageSize });
+    },
     async getDetail(momentId) {
         return normalizeMoment(await request.get(`/api/moments/${encodeURIComponent(momentId)}`));
     },

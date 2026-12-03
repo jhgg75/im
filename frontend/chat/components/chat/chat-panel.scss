@@ -344,6 +344,8 @@
 
 // uni-text defaults to pre-line, which collapses intentional consecutive spaces.
 .bubble > text { white-space: inherit; }
+.bubble.selectable-message { user-select: text; cursor: text; }
+.bubble.selectable-message :deep(uni-text) { user-select: text; }
 
 .bubble.mine:not(.media)::before {
     left: auto;

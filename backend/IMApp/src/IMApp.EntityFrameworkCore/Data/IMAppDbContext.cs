@@ -257,6 +257,14 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<MomentRecipient>(entity =>
+        {
+            entity.ToTable("MomentRecipients");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.MomentId, x.UserId, x.IsMention }).IsUnique();
+            entity.HasOne(x => x.Moment).WithMany(x => x.Recipients).HasForeignKey(x => x.MomentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<MomentLike>(entity =>
         {
             entity.ToTable("MomentLikes");

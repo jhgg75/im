@@ -1,7 +1,7 @@
 <template>
     <view class="appearance-settings" :class="[appThemeClass, { compact }]">
-        <text class="section-label">外观</text>
-        <view class="appearance-card" role="group" aria-label="外观">
+        <text class="section-label">{{ $ui('外观') }}</text>
+        <view class="appearance-card" role="group" :aria-label="$ui('外观')">
             <button
                 v-for="choice in choices"
                 :key="choice.value"
@@ -20,7 +20,7 @@
                     :class="choice.value === 'light' ? 'mode-symbol-light' : 'mode-symbol-dark'"
                     aria-hidden="true"
                 ><text>{{ choice.icon }}</text></view>
-                <text class="mode-label">{{ choice.label }}</text>
+                <text class="mode-label">{{ $ui(choice.label) }}</text>
                 <view class="mode-indicator" :class="{ selected: mode === choice.value }" aria-hidden="true"></view>
             </button>
         </view>

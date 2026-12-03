@@ -1,30 +1,30 @@
 <template>
     <view v-if="desktop && (profile.id || profile.userId)" class="desktop-rail-tools" :class="appThemeClass">
-        <view class="rail-profile" role="button" tabindex="0" :aria-label="`当前账号：${profile.nickname || profile.username || '我'}`" :aria-expanded="profileCardOpen" @tap="openProfileCard">
+        <view class="rail-profile" role="button" tabindex="0" :aria-label="$ui('当前账号：{n0}', { n0: (profile.nickname || profile.username || $ui('我')) })" :aria-expanded="profileCardOpen" @tap="openProfileCard">
             <image v-if="profile.avatar" class="rail-avatar" :src="profile.avatar" mode="aspectFill" />
             <text v-else>{{ initial }}</text>
         </view>
         <UserProfilePopover v-if="profileCardOpen" :user-id="profile.id || profile.userId" :user="profile" :anchor="profileAnchor" @close="profileCardOpen = false" @open-chat="openProfileChat" @open-moments="openProfileMoments" />
-        <button class="rail-menu-button" role="button" tabindex="0" aria-label="更多" aria-haspopup="menu" :aria-expanded="menuOpen" @tap="toggleMenu">
+        <button class="rail-menu-button" role="button" tabindex="0" :aria-label="$ui('更多')" aria-haspopup="menu" :aria-expanded="menuOpen" @tap="toggleMenu">
             <UiIcon name="menu" />
         </button>
         <view v-if="menuOpen" class="rail-menu-host">
-            <ContextMenu :menu="menu" label="更多菜单" @close="closeMenu" @select="openPanel" />
+            <ContextMenu :menu="menu" :label="$ui('更多菜单')" @close="closeMenu" @select="openPanel" />
         </view>
         <view v-if="panel" class="rail-dialog-overlay" @tap="closePanel">
-            <view class="rail-dialog" :class="{ 'rail-settings-dialog': panel === 'settings' }" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? '设置' : '意见反馈'" @tap.stop>
+            <view class="rail-dialog" :class="{ 'rail-settings-dialog': panel === 'settings' }" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? $ui('设置') : $ui('意见反馈')" @tap.stop>
                 <view class="rail-dialog-heading">
-                    <text v-if="panel !== 'settings'">意见反馈</text>
-                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut || submittingFeedback" aria-label="关闭窗口" @tap="closePanel"><UiIcon name="close" /></button>
+                    <text v-if="panel !== 'settings'">{{ $ui('意见反馈') }}</text>
+                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut || submittingFeedback" :aria-label="$ui('关闭窗口')" @tap="closePanel"><UiIcon name="close" /></button>
                 </view>
                 <DesktopSettings v-if="panel === 'settings'" :profile="profile" :update-state="updateState" :update-supported="desktopUpdateSupported" :update-checking="updateChecking" :logging-out="loggingOut" @busy-change="settingsBusy = $event" @logout="logout" @check-updates="checkDesktopUpdates" @feedback="openPanel('feedback')" />
                 <view v-else class="rail-dialog-content">
-                    <text class="feedback-description">描述遇到的问题或建议，提交后由管理员查看和处理。</text>
-                    <textarea v-model="feedback" class="feedback-input" aria-label="反馈内容" placeholder="请填写问题描述或改进建议" maxlength="1000" :disabled="submittingFeedback" @input="feedbackSubmitted = false; feedbackError = ''" />
+                    <text class="feedback-description">{{ $ui('描述遇到的问题或建议，提交后由管理员查看和处理。') }}</text>
+                    <textarea v-model="feedback" class="feedback-input" :aria-label="$ui('反馈内容')" :placeholder="$ui('请填写问题描述或改进建议')" maxlength="1000" :disabled="submittingFeedback" @input="feedbackSubmitted = false; feedbackError = ''" />
                     <text class="feedback-count">{{ feedback.length }}/1000</text>
                     <text v-if="feedbackError" class="feedback-error" role="alert">{{ feedbackError }}</text>
-                    <text v-else-if="feedbackSubmitted" class="feedback-success" role="status">反馈已提交，感谢你的建议。</text>
-                    <button class="feedback-submit" role="button" tabindex="0" :disabled="!feedback.trim() || submittingFeedback" @tap="submitFeedback"><text>{{ submittingFeedback ? '提交中...' : '提交反馈' }}</text></button>
+                    <text v-else-if="feedbackSubmitted" class="feedback-success" role="status">{{ $ui('反馈已提交，感谢你的建议。') }}</text>
+                    <button class="feedback-submit" role="button" tabindex="0" :disabled="!feedback.trim() || submittingFeedback" @tap="submitFeedback"><text>{{ submittingFeedback ? $ui('提交中...') : $ui('提交反馈') }}</text></button>
                 </view>
             </view>
         </view>

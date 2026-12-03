@@ -99,6 +99,13 @@ const { _electron: electron } = require('playwright');
         await skeleton('正在加载会话列表', 'list');
         await releaseList(); await page.locator('.conversation-row').filter({ hasText: group.title }).waitFor();
         console.log('PASS: first conversation request shows a structured skeleton and then real conversations');
+        if (process.env.IM_TEST_FOCUS_MOMENTS === 'true') {
+            await theme('dark');
+            await require('./moments-options-locales-smoke.cjs')({ page, application, api, reader, friend, group, base, work });
+            assert.deepEqual(warnings, []);
+            console.log('Diagnostics directory: ' + work);
+            return;
+        }
         for (const mode of ['dark', 'light']) {
             await theme(mode);
             const releaseEntry = await hold('**/assets/index.*.js');
@@ -128,6 +135,7 @@ const { _electron: electron } = require('playwright');
             await page.screenshot({ path: path.join(work, mode + '-contacts.png') });
             await Promise.all([releaseContacts(), releaseGroups(), releaseRequests()]);
             await page.locator('.directory-item').filter({ hasText: '@' + friend.username }).waitFor();
+            await page.waitForFunction(() => !document.querySelector('.directory-sidebar .loading-skeleton'));
             assert.equal(await page.locator('.directory-sidebar .loading-skeleton').count(), 0);
             await page.locator('.uni-tabbar__item').nth(0).click();
             const releaseHistory = await hold('**/api/messages/history');
@@ -236,6 +244,7 @@ const { _electron: electron } = require('playwright');
         await page.unroute('**/assets/pages-settings-settings.*.js', failChunk);
         await page.locator('.uni-async-error').click(); await page.locator('.settings-title').waitFor();
         console.log('PASS: a failed lazy page exits its skeleton to a dark error state and reloads successfully on retry');
+        await require('./moments-options-locales-smoke.cjs')({ page, application, api, reader, friend, group, base, work });
         assert.deepEqual(warnings, []);
         console.log('Diagnostics directory: ' + work);
     } catch (error) {

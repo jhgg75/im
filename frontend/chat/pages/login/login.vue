@@ -3,26 +3,26 @@
       <view class="login-panel">
         <view class="brand-block">
             <view class="logo-box"><image src="/static/icons/group-chat.svg" mode="aspectFit" /></view>
-            <text class="headline app-title">欢迎回来</text>
-            <text class="app-subtitle">登录 IM，与朋友保持联系</text>
+            <text class="headline app-title">{{ $ui('欢迎回来') }}</text>
+            <text class="app-subtitle">{{ $ui('登录 IM，与朋友保持联系') }}</text>
         </view>
 
-        <view v-if="notice" class="login-notice" role="alert">{{ notice }}</view>
+        <view v-if="notice" class="login-notice" role="alert">{{ $ui(notice) }}</view>
         <view class="form-card wx-card">
             <view class="field-row">
-                <text class="field-label">用户名</text>
-                <input v-model.trim="form.username" class="field-input" :disabled="loading" maxlength="32" placeholder="请输入用户名" aria-label="用户名" />
+                <text class="field-label">{{ $ui('用户名') }}</text>
+                <input v-model.trim="form.username" class="field-input" :disabled="loading" maxlength="32" :placeholder="$ui('请输入用户名')" :aria-label="$ui('用户名')" />
             </view>
             <view class="field-row last">
-                <text class="field-label">密码</text>
+                <text class="field-label">{{ $ui('密码') }}</text>
                 <input
                     v-model="form.password"
                     class="field-input"
                     :disabled="loading"
-                    aria-label="密码"
+                    :aria-label="$ui('密码')"
                     :password="!showPassword"
                     maxlength="64"
-                    placeholder="请输入密码"
+                    :placeholder="$ui('请输入密码')"
                     confirm-type="done"
                     @confirm="handleLogin"
                 />
@@ -32,36 +32,36 @@
         <view class="option-row">
             <view class="option-item" @click="rememberMe = !rememberMe">
                 <view class="checkbox" :class="{ active: rememberMe }"></view>
-                <text>记住账号</text>
+                <text>{{ $ui('记住账号') }}</text>
             </view>
-            <text class="option-link" @click="showPassword = !showPassword">{{ showPassword ? '隐藏密码' : '显示密码' }}</text>
+            <text class="option-link" @click="showPassword = !showPassword">{{ showPassword ? $ui('隐藏密码') : $ui('显示密码') }}</text>
         </view>
 
         <button class="submit-btn" :disabled="loading || oauthLoading || !canSubmit" @click="handleLogin">
-            <text>{{ loading ? '登录中...' : '登录' }}</text>
+            <text>{{ loading ? $ui('登录中...') : $ui('登录') }}</text>
         </button>
 
         <view class="oauth-area">
             <view class="oauth-divider">
-                <text>其他登录方式</text>
+                <text>{{ $ui('其他登录方式') }}</text>
             </view>
             <view class="oauth-buttons">
-                <button class="oauth-icon-btn github-btn" aria-label="GitHub 登录" :disabled="loading || oauthLoading || !providersEnabled.github" @click="handleThirdPartyLogin('GitHub')">
+                <button class="oauth-icon-btn github-btn" :aria-label="$ui('GitHub 登录')" :disabled="loading || oauthLoading || !providersEnabled.github" @click="handleThirdPartyLogin('GitHub')">
                     <image class="oauth-icon" src="/static/oauth/github.svg" mode="aspectFit" />
-                    <text>{{ oauthLoading && oauthProvider === 'github' ? '等待授权…' : 'GitHub' }}</text>
+                    <text>{{ oauthLoading && oauthProvider === 'github' ? $ui('等待授权…') : 'GitHub' }}</text>
                 </button>
-                <button class="oauth-icon-btn gitee-btn" aria-label="Gitee 登录" :disabled="loading || oauthLoading || !providersEnabled.gitee" @click="handleThirdPartyLogin('Gitee')">
+                <button class="oauth-icon-btn gitee-btn" :aria-label="$ui('Gitee 登录')" :disabled="loading || oauthLoading || !providersEnabled.gitee" @click="handleThirdPartyLogin('Gitee')">
                     <image class="oauth-icon" src="/static/oauth/gitee.svg" mode="aspectFit" />
-                    <text>{{ oauthLoading && oauthProvider === 'gitee' ? '等待授权…' : 'Gitee' }}</text>
+                    <text>{{ oauthLoading && oauthProvider === 'gitee' ? $ui('等待授权…') : 'Gitee' }}</text>
                 </button>
             </view>
-            <LoadingSkeleton v-if="providersPending && !oauthLoading" variant="inline" :rows="1" label="正在加载登录方式" />
-            <text v-else class="oauth-status">{{ oauthLoading ? `请在浏览器完成 ${oauthProvider === 'github' ? 'GitHub' : 'Gitee'} 授权，完成后将自动登录` : providersEnabled.github || providersEnabled.gitee ? '首次使用第三方授权将自动注册 IM 账号' : '第三方登录暂不可用，请使用账号密码登录' }}</text>
-            <button v-if="oauthLoading" class="oauth-cancel" @click="cancelOAuthLogin">取消授权登录</button>
+            <LoadingSkeleton v-if="providersPending && !oauthLoading" variant="inline" :rows="1" :label="$ui('正在加载登录方式')" />
+            <text v-else class="oauth-status">{{ oauthLoading ? $ui('请在浏览器完成 {n0} 授权，完成后将自动登录', { n0: (oauthProvider === 'github' ? 'GitHub' : 'Gitee') }) : providersEnabled.github || providersEnabled.gitee ? $ui('首次使用第三方授权将自动注册 IM 账号') : $ui('第三方登录暂不可用，请使用账号密码登录') }}</text>
+            <button v-if="oauthLoading" class="oauth-cancel" @click="cancelOAuthLogin">{{ $ui('取消授权登录') }}</button>
         </view>
         <view class="register-row">
-            <text class="muted">还没有账号？</text>
-            <text class="register-link" @click="goRegister">去注册</text>
+            <text class="muted">{{ $ui('还没有账号？') }}</text>
+            <text class="register-link" @click="goRegister">{{ $ui('去注册') }}</text>
         </view>
       </view>
     </view>

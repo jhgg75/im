@@ -1,20 +1,20 @@
 <template>
-    <view class="notification-float" role="dialog" aria-label="朋友圈互动消息" @tap.stop>
+    <view class="notification-float" role="dialog" :aria-label="$ui('朋友圈互动消息')" @tap.stop>
         <view class="notification-float-head">
-            <text>全部互动消息</text>
+            <text>{{ $ui('全部互动消息') }}</text>
             <view class="notification-head-actions">
-                <button class="notification-icon-button" aria-label="互动消息菜单" :aria-expanded="menuOpen" @tap="menuOpen = !menuOpen"><view class="notification-icon icon-more" aria-hidden="true"></view></button>
-                <button class="notification-icon-button" aria-label="关闭互动消息" @tap="$emit('close')"><view class="notification-icon icon-close" aria-hidden="true"></view></button>
+                <button class="notification-icon-button" :aria-label="$ui('互动消息菜单')" :aria-expanded="menuOpen" @tap="menuOpen = !menuOpen"><view class="notification-icon icon-more" aria-hidden="true"></view></button>
+                <button class="notification-icon-button" :aria-label="$ui('关闭互动消息')" @tap="$emit('close')"><view class="notification-icon icon-close" aria-hidden="true"></view></button>
             </view>
             <view v-if="menuOpen" class="notification-menu">
-                <button :disabled="loading" @tap="refresh"><view class="notification-icon icon-refresh" aria-hidden="true"></view><text>刷新互动消息</text></button>
-                <button :disabled="markingRead || !unreadCount" @tap="markRead"><view class="notification-icon icon-check" aria-hidden="true"></view><text>{{ markingRead ? '更新中...' : '全部标为已读' }}</text></button>
+                <button :disabled="loading" @tap="refresh"><view class="notification-icon icon-refresh" aria-hidden="true"></view><text>{{ $ui('刷新互动消息') }}</text></button>
+                <button :disabled="markingRead || !unreadCount" @tap="markRead"><view class="notification-icon icon-check" aria-hidden="true"></view><text>{{ markingRead ? $ui('更新中...') : $ui('全部标为已读') }}</text></button>
             </view>
         </view>
         <scroll-view class="notification-float-list" scroll-y>
-            <LoadingSkeleton v-if="loading && !items.length" label="正在加载朋友圈互动" :rows="4" />
-            <view v-else-if="error" class="notification-float-state"><text>{{ error }}</text><button class="notification-retry" @tap="$emit('refresh')">重新加载</button></view>
-            <view v-else-if="!items.length" class="notification-float-state">暂无互动消息</view>
+            <LoadingSkeleton v-if="loading && !items.length" :label="$ui('正在加载朋友圈互动')" :rows="4" />
+            <view v-else-if="error" class="notification-float-state"><text>{{ $ui(error) }}</text><button class="notification-retry" @tap="$emit('refresh')">{{ $ui('重新加载') }}</button></view>
+            <view v-else-if="!items.length" class="notification-float-state">{{ $ui('暂无互动消息') }}</view>
             <button v-for="item in items" :key="item.id" class="notification-event" :class="{ unread: !item.isRead, locating: locatingId === item.id }" :disabled="!!locatingId" @tap="$emit('select', item)">
                 <view class="notification-event-avatar"><image v-if="item.actorAvatar" :src="item.actorAvatar" mode="aspectFill" /><text v-else>{{ avatarText(item) }}</text></view>
                 <view class="notification-event-main">
@@ -24,25 +24,27 @@
                         <EmojiText :text="notificationSummary(item)" />
                     </view>
                     <EmojiText v-if="Number(item.type) === 3 && item.replyToContent" class="notification-reply-context" :text="item.replyToContent" />
-                    <text class="notification-event-time">{{ locatingId === item.id ? '正在定位动态...' : formatTime(item.createdAt) }}</text>
+                    <text class="notification-event-time">{{ locatingId === item.id ? $ui('正在定位动态...') : formatTime(item.createdAt) }}</text>
                 </view>
                 <view class="notification-moment-preview">
                     <image v-if="item.momentThumbnail && !failedThumbnails[item.momentThumbnail]" :src="item.momentThumbnail" mode="aspectFill" @error="failedThumbnails[item.momentThumbnail] = true" />
-                    <EmojiText v-else :text="item.momentPreview || '朋友圈动态'" />
+                    <EmojiText v-else :text="item.momentPreview || $ui('朋友圈动态')" />
                 </view>
-                <view v-if="!item.isRead" class="notification-unread-dot" aria-label="未读"></view>
+                <view v-if="!item.isRead" class="notification-unread-dot" :aria-label="$ui('未读')"></view>
             </button>
             <view v-if="items.length && !error" class="notification-pagination">
-                <LoadingSkeleton v-if="loadingMore" variant="inline" :rows="1" label="正在加载更多互动" />
-                <button v-else-if="moreError" :disabled="loading" @tap="$emit('load-more')">{{ moreError }}，点击重试</button>
-                <button v-else-if="hasMore" :disabled="loading" @tap="$emit('load-more')">加载更多</button>
-                <text v-else>已显示全部互动消息</text>
+                <LoadingSkeleton v-if="loadingMore" variant="inline" :rows="1" :label="$ui('正在加载更多互动')" />
+                <button v-else-if="moreError" :disabled="loading" @tap="$emit('load-more')">{{ $ui('{n0}，点击重试', { n0: (moreError) }) }}</button>
+                <button v-else-if="hasMore" :disabled="loading" @tap="$emit('load-more')">{{ $ui('加载更多') }}</button>
+                <text v-else>{{ $ui('已显示全部互动消息') }}</text>
             </view>
         </scroll-view>
     </view>
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import EmojiText from '@/components/EmojiText.vue';
 export default {
     components: { EmojiText },
@@ -67,9 +69,9 @@ export default {
             return Array.from(item.actorNickname || item.actorUsername || '?')[0].toUpperCase();
         },
         notificationSummary(item) {
-            if (Number(item.type) === 1) return '赞了这条动态';
-            if (Number(item.type) === 3) return `回复你：${item.commentContent || ''}`;
-            return `${item.typeText || '评论了你'}${item.commentContent ? `：${item.commentContent}` : ''}`;
+            if (Number(item.type) === 1) return translateUi('赞了这条动态');
+            if (Number(item.type) === 3) return translateUi('回复你：{n0}', { n0: (item.commentContent || '') });
+            return `${translateUi(item.typeText || '评论了你')}${item.commentContent ? `：${item.commentContent}` : ''}`;
         },
         refresh() {
             this.menuOpen = false;

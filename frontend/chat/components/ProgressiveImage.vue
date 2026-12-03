@@ -1,8 +1,8 @@
 <template>
     <view class="progressive-image" :class="{ 'is-loaded': loaded, 'is-failed': failed }" :style="frameStyle" :aria-busy="!loaded && !failed" @tap="$emit('tap', $event)">
         <image v-if="resolved" :key="imageRevision" class="progressive-content" :src="resolved" :mode="mode" @load="onLoad" @error="onError" />
-        <view v-if="!loaded && !failed" class="progressive-placeholder" aria-label="图片加载中"><view class="progressive-picture-mark" /><text>图片加载中</text></view>
-        <button v-if="failed" class="progressive-retry" aria-label="重新加载图片" @tap.stop="retry"><text>图片加载失败</text><text>点击重试</text></button>
+        <view v-if="!loaded && !failed" class="progressive-placeholder" :aria-label="$ui('图片加载中')"><view class="progressive-picture-mark" /><text>{{ $ui('图片加载中') }}</text></view>
+        <button v-if="failed" class="progressive-retry" :aria-label="$ui('重新加载图片')" @tap.stop="retry"><text>{{ $ui('图片加载失败') }}</text><text>{{ $ui('点击重试') }}</text></button>
     </view>
 </template>
 

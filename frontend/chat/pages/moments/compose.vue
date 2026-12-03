@@ -2,10 +2,10 @@
     <view class="compose-page safe-bottom" :class="appThemeClass">
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
-                <button class="cancel-btn" @click="goBack">取消</button>
-                <text class="headline title">发表动态</text>
+                <button class="cancel-btn" @click="goBack">{{ $ui('取消') }}</button>
+                <text class="headline title">{{ $ui('发表动态') }}</text>
                 <button class="publish-btn" :disabled="publishing || !canPublish" @click="publishMoment">
-                    {{ publishing ? '发表中' : '发表' }}
+                    {{ publishing ? $ui('发表中') : $ui('发表') }}
                 </button>
             </view>
         </view>
@@ -18,8 +18,8 @@
                     class="moment-input"
                     maxlength="500"
                     auto-height
-                    aria-label="动态内容"
-                    placeholder="这一刻的想法..."
+                    :aria-label="$ui('动态内容')"
+                    :placeholder="$ui('这一刻的想法...')"
                     placeholder-class="input-placeholder"
                 />
                 <text class="character-count">{{ draft.length }}/500</text>
@@ -27,24 +27,29 @@
                 <view class="image-grid">
                     <view v-for="(image, index) in selectedImages" :key="`${image}-${index}`" class="image-cell">
                         <image class="preview-image" :src="image" mode="aspectFill" />
-                        <button class="remove-image" :disabled="publishing" :aria-label="`移除第 ${index + 1} 张图片`" @click="removeImage(index)">×</button>
+                        <button class="remove-image" :disabled="publishing" :aria-label="$ui('移除第 {n0} 张图片', { n0: (index + 1) })" @click="removeImage(index)">×</button>
                     </view>
-                    <button v-if="selectedImages.length < 9" class="add-cell" :disabled="publishing" :aria-label="imageSource === 'camera' ? '拍摄图片' : '添加图片'" @click="chooseImages(imageSource)">
+                    <button v-if="selectedImages.length < 9" class="add-cell" :disabled="publishing" :aria-label="imageSource === 'camera' ? $ui('拍摄图片') : $ui('添加图片')" @click="chooseImages(imageSource)">
                         <text class="plus-mark" aria-hidden="true">＋</text>
-                        <text class="add-label">{{ imageSource === 'camera' ? '拍摄图片' : '添加图片' }}</text>
+                        <text class="add-label">{{ imageSource === 'camera' ? $ui('拍摄图片') : $ui('添加图片') }}</text>
                     </button>
                 </view>
+                <MomentPublishOptions v-model="publishOptions" :disabled="publishing" />
             </view>
         </view>
     </view>
 </template>
 
 <script>
+import { showLoading } from '@/utils/request.js';
 import { momentApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 import { chooseImage, supportsCameraCapture } from '@/utils/mediaPicker.js';
+import MomentPublishOptions from '@/components/moments/MomentPublishOptions.vue';
+import { momentAudiencePayload } from '@/utils/momentAudience.js';
 
 export default {
+    components: { MomentPublishOptions },
     data() {
         return {
             statusBarHeight: 0,
@@ -53,6 +58,7 @@ export default {
             selectedFiles: {},
             selectedReleases: {},
             imageSource: 'album',
+            publishOptions: { visibility: 0, audienceUsers: [], mentionUsers: [] },
             publishing: false
         };
     },
@@ -102,11 +108,12 @@ export default {
             }
 
             this.publishing = true;
-            uni.showLoading({
+            showLoading({
                 title: '发表中...'
             });
 
             try {
+                const audience = momentAudiencePayload(this.publishOptions);
                 const images = [];
                 for (const filePath of this.selectedImages) {
                     const file = this.selectedFiles[filePath];
@@ -116,7 +123,8 @@ export default {
 
                 await momentApi.create({
                     content: this.draft,
-                    images
+                    images,
+                    ...audience
                 });
                 uni.$emit('moments-refresh');
                 showToast('已发表', 'success');

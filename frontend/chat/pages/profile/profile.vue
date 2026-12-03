@@ -6,22 +6,22 @@
         <!-- #endif -->
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
-                <text class="headline title">我</text>
+                <text class="headline title">{{ $ui('我') }}</text>
             </view>
         </view>
 
         <view class="content">
-            <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" label="正在加载个人资料" />
-            <button v-else class="profile-card" :disabled="avatarUploading" aria-label="更换头像" @click="chooseAvatar">
+            <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" :label="$ui('正在加载个人资料')" />
+            <button v-else class="profile-card" :disabled="avatarUploading" :aria-label="$ui('更换头像')" @click="chooseAvatar">
                 <view class="avatar" aria-hidden="true">
                     <image v-if="profile.avatar" class="avatar-image" :src="profile.avatar" mode="aspectFill" />
                     <text v-else>{{ getAvatarText(profile.nickname || profile.username) }}</text>
                 </view>
                 <view class="user-meta">
-                    <text class="user-name ellipsis">{{ profile.nickname || profile.username || '我的资料' }}</text>
-                    <text v-if="profile.username" class="user-id ellipsis">账号 {{ profile.username }}</text>
+                    <text class="user-name ellipsis">{{ profile.nickname || profile.username || $ui('我的资料') }}</text>
+                    <text v-if="profile.username" class="user-id ellipsis">{{ $ui('账号 {n0}', { n0: (profile.username) }) }}</text>
                 </view>
-                <text class="edit-label">更换头像</text>
+                <text class="edit-label">{{ $ui('更换头像') }}</text>
             </button>
 
             <view class="menu-section">
@@ -29,14 +29,14 @@
                     <view class="icon-tile" aria-hidden="true">
                         <text class="picture-icon"></text>
                     </view>
-                    <text class="menu-title">朋友圈</text>
+                    <text class="menu-title">{{ $ui('朋友圈') }}</text>
                     <text class="chevron" aria-hidden="true"></text>
                 </button>
                 <button class="menu-row" @click="openSettings">
                     <view class="icon-tile settings-tile" aria-hidden="true">
                         <text class="settings-icon"></text>
                     </view>
-                    <text class="menu-title">设置</text>
+                    <text class="menu-title">{{ $ui('设置') }}</text>
                     <text class="chevron" aria-hidden="true"></text>
                 </button>
             </view>
@@ -47,6 +47,7 @@
 </template>
 
 <script>
+import { showLoading } from '@/utils/request.js';
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 // #endif
@@ -141,7 +142,7 @@ export default {
                     }
 
                     this.avatarUploading = true;
-                    uni.showLoading({
+                    showLoading({
                         title: '上传中...'
                     });
 

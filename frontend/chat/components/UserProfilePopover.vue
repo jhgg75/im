@@ -1,35 +1,35 @@
 <template>
     <view class="profile-card-layer" :class="appThemeClass" @tap="$emit('close')">
-        <view ref="card" class="user-profile-popover" :style="cardStyle" role="dialog" aria-label="用户资料" @tap.stop>
-            <button class="profile-close" role="button" tabindex="0" aria-label="关闭用户资料" @tap="$emit('close')"><UiIcon name="close" /></button>
-            <LoadingSkeleton v-if="loading" variant="profile" :rows="1" label="正在加载用户资料" />
-            <view v-else-if="error" class="profile-card-state"><text role="alert">{{ error }}</text><button class="profile-retry" @tap="loadProfile">重新加载</button></view>
+        <view ref="card" class="user-profile-popover" :style="cardStyle" role="dialog" :aria-label="$ui('用户资料')" @tap.stop>
+            <button class="profile-close" role="button" tabindex="0" :aria-label="$ui('关闭用户资料')" @tap="$emit('close')"><UiIcon name="close" /></button>
+            <LoadingSkeleton v-if="loading" variant="profile" :rows="1" :label="$ui('正在加载用户资料')" />
+            <view v-else-if="error" class="profile-card-state"><text role="alert">{{ $ui(error) }}</text><button class="profile-retry" @tap="loadProfile">{{ $ui('重新加载') }}</button></view>
             <template v-else>
                 <view class="profile-card-heading">
                     <view class="profile-card-avatar"><image v-if="profile.avatar" :src="profile.avatar" mode="aspectFill" /><text v-else>{{ initial }}</text></view>
-                    <view class="profile-card-identity"><text class="profile-card-name">{{ displayName }}</text><CopyableAccount :account="profile.username || ''" /><text v-if="profile.alias && profile.nickname" class="profile-card-account">昵称：{{ profile.nickname }}</text><text v-if="profileRegion" class="profile-card-account profile-card-region">地区：{{ profileRegion }}</text></view>
+                    <view class="profile-card-identity"><text class="profile-card-name">{{ displayName }}</text><CopyableAccount :account="profile.username || ''" /><text v-if="profile.alias && profile.nickname" class="profile-card-account">{{ $ui('昵称：{n0}', { n0: (profile.nickname) }) }}</text><text v-if="profileRegion" class="profile-card-account profile-card-region">{{ $ui('地区：{n0}', { n0: (profileRegion) }) }}</text></view>
                 </view>
                 <view v-if="profile.isFriend" class="profile-card-section">
-                    <text class="profile-card-label">朋友资料</text>
-                    <view v-if="editingAlias" class="profile-alias-editor"><input v-model.trim="aliasDraft" maxlength="50" aria-label="好友备注" placeholder="添加备注名" :disabled="savingAlias" confirm-type="done" @confirm="saveAlias" /><button :disabled="savingAlias" @tap="saveAlias">{{ savingAlias ? '保存中' : '保存' }}</button><button :disabled="savingAlias" @tap="editingAlias = false">取消</button></view>
-                    <button v-else class="profile-card-row profile-alias-row" @tap="editAlias"><text class="profile-card-label">备注</text><text class="profile-card-value" :class="{ muted: !profile.alias }">{{ profile.alias || '添加备注名' }}</text><UiIcon name="chevron-left" class="profile-row-chevron" /></button>
+                    <text class="profile-card-label">{{ $ui('朋友资料') }}</text>
+                    <view v-if="editingAlias" class="profile-alias-editor"><input v-model.trim="aliasDraft" maxlength="50" :aria-label="$ui('好友备注')" :placeholder="$ui('添加备注名')" :disabled="savingAlias" confirm-type="done" @confirm="saveAlias" /><button :disabled="savingAlias" @tap="saveAlias">{{ savingAlias ? $ui('保存中') : $ui('保存') }}</button><button :disabled="savingAlias" @tap="editingAlias = false">{{ $ui('取消') }}</button></view>
+                    <button v-else class="profile-card-row profile-alias-row" @tap="editAlias"><text class="profile-card-label">{{ $ui('备注') }}</text><text class="profile-card-value" :class="{ muted: !profile.alias }">{{ profile.alias || $ui('添加备注名') }}</text><UiIcon name="chevron-left" class="profile-row-chevron" /></button>
                     <text v-if="aliasError" class="profile-card-error" role="alert">{{ aliasError }}</text>
                 </view>
-                <button class="profile-card-row profile-moments-row" aria-label="查看用户朋友圈" @tap="openMoments">
-                    <text class="profile-card-label">朋友圈</text>
+                <button class="profile-card-row profile-moments-row" :aria-label="$ui('查看用户朋友圈')" @tap="openMoments">
+                    <text class="profile-card-label">{{ $ui('朋友圈') }}</text>
                     <view v-if="thumbnails.length" class="profile-moment-thumbnails"><image v-for="(image, index) in thumbnails" :key="index" :src="image" mode="aspectFill" /></view>
-                    <LoadingSkeleton v-else-if="loadingMoments" variant="inline" :rows="1" label="正在加载用户动态" />
+                    <LoadingSkeleton v-else-if="loadingMoments" variant="inline" :rows="1" :label="$ui('正在加载用户动态')" />
                     <text v-else class="profile-card-value muted">{{ momentPreview }}</text>
                     <UiIcon name="chevron-left" class="profile-row-chevron" />
                 </button>
                 <view v-if="!profile.isSelf" class="profile-card-section profile-card-information">
-                    <text class="profile-card-label">更多信息</text>
-                    <view class="profile-card-row"><text class="profile-card-label">共同群聊</text><text class="profile-card-value">{{ profile.commonGroupCount }} 个</text></view>
-                    <view v-if="profile.friendSince" class="profile-card-row"><text class="profile-card-label">添加时间</text><text class="profile-card-value">{{ friendSince }}</text></view>
+                    <text class="profile-card-label">{{ $ui('更多信息') }}</text>
+                    <view class="profile-card-row"><text class="profile-card-label">{{ $ui('共同群聊') }}</text><text class="profile-card-value">{{ $ui('{n0} 个', { n0: (profile.commonGroupCount) }) }}</text></view>
+                    <view v-if="profile.friendSince" class="profile-card-row"><text class="profile-card-label">{{ $ui('添加时间') }}</text><text class="profile-card-value">{{ friendSince }}</text></view>
                 </view>
                 <view class="profile-card-actions">
-                    <button v-if="profile.isSelf || profile.isFriend" class="profile-message-action" :disabled="startingChat" @tap="startChat"><UiIcon name="group-chat" /><text>{{ startingChat ? '正在打开...' : '发消息' }}</text></button>
-                    <button v-else class="profile-message-action" :disabled="pendingFriendRequest" @tap="showAddFriend = true"><UiIcon name="user-plus" /><text>{{ pendingFriendRequest ? '已发送申请' : '添加朋友' }}</text></button>
+                    <button v-if="profile.isSelf || profile.isFriend" class="profile-message-action" :disabled="startingChat" @tap="startChat"><UiIcon name="group-chat" /><text>{{ startingChat ? $ui('正在打开...') : $ui('发消息') }}</text></button>
+                    <button v-else class="profile-message-action" :disabled="pendingFriendRequest" @tap="showAddFriend = true"><UiIcon name="user-plus" /><text>{{ pendingFriendRequest ? $ui('已发送申请') : $ui('添加朋友') }}</text></button>
                 </view>
                 <text v-if="actionError" class="profile-card-error" role="alert">{{ actionError }}</text>
             </template>
@@ -39,6 +39,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import UiIcon from '@/components/UiIcon.vue';
 import CopyableAccount from '@/components/CopyableAccount.vue';
 import { formatProfileRegion } from '@/utils/userProfile.js';
@@ -60,11 +62,11 @@ export default {
         return { profile: {}, loading: false, error: '', loadingMoments: false, momentsError: false, moments: [], editingAlias: false, aliasDraft: '', savingAlias: false, aliasError: '', startingChat: false, actionError: '', showAddFriend: false, pendingFriendRequest: false, viewport: getWebLayout(), cardHeight: 360, requestVersion: 0 };
     },
     computed: {
-        displayName() { return this.profile.alias || this.profile.nickname || this.profile.username || '用户'; },
+        displayName() { return this.profile.alias || this.profile.nickname || this.profile.username || translateUi('用户'); },
         initial() { return Array.from(this.displayName)[0]?.toUpperCase(); },
         profileRegion() { return formatProfileRegion(this.profile); },
         thumbnails() { return this.moments.flatMap(moment => moment.images || []).slice(0, 4); },
-        momentPreview() { return this.momentsError ? '动态暂时无法加载' : this.moments[0]?.content || '暂无可见动态'; },
+        momentPreview() { return this.momentsError ? translateUi('动态暂时无法加载') : this.moments[0]?.content || translateUi('暂无可见动态'); },
         friendSince() {
             const date = parseAppDate(this.profile.friendSince);
             return Number.isNaN(date?.getTime()) || !date ? '' : date.toLocaleDateString('sv-SE');

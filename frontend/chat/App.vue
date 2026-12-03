@@ -9,12 +9,15 @@ import { conversationApi, momentApi } from './utils/api.js';
 import { syncTabBarBadges } from './utils/tabbar.js';
 import { resetDesktopCacheSession } from './utils/desktopCache.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
+import { initializeLanguage, syncLanguageNavigation } from './utils/i18n.js';
 // #ifdef H5
 import { initializeDesktopUpdates } from './utils/desktopUpdates.js';
 // #endif
 
 export default {
     onLaunch() {
+        initializeLanguage();
+        syncLanguageNavigation();
         // #ifdef H5
         if (window.imDesktop?.hasTitleBarOverlay) document.documentElement.classList.add('desktop-window-overlay');
         // #endif
