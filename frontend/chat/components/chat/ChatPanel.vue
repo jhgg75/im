@@ -111,6 +111,7 @@
                                 <view
                                     class="bubble"
                                     :class="{ mine: item.senderId === currentUserId, recalled: !!item.recalledAt, media: isMediaMessage(item),
+                                        'voice-bubble': Number(item.type) === 4 && !item.recalledAt,
                                         'selectable-message': Number(item.type) === 1 && !item.recalledAt,
                                         'context-selected': messageMenu?.kind === 'message' && messageMenu.item.id === item.id }"
                                     @longpress="handleMessageLongPress(item)"
@@ -141,18 +142,37 @@
                                         object-fit="contain"
                                         @error="ensureMediaLink(item)"
                                     />
-                                    <view
-                                        v-else-if="Number(item.type) === 4"
-                                        class="voice-message"
-                                        @tap.stop="playVoiceMessage(item)"
-                                    >
-                                        <view class="voice-message-icon">
-                                            <text class="voice-message-source"></text>
-                                            <text class="voice-message-wave voice-message-wave-one"></text>
-                                            <text class="voice-message-wave voice-message-wave-two"></text>
+                                    <template v-else-if="Number(item.type) === 4">
+                                        <!-- #ifdef H5 -->
+                                        <!-- Native HTML preserves KeyboardEvent.key; uni-view normalizes it away. -->
+                                        <div class="voice-message" :class="{ 'is-playing': playingVoiceMessageId === item.id }"
+                                            role="button" tabindex="0"
+                                            :aria-label="$ui(voiceMessageId === item.id ? '停止播放语音' : '播放语音')"
+                                            :aria-pressed="voiceMessageId === item.id"
+                                            @click.stop="playVoiceMessage(item)"
+                                            @keydown.enter.stop.prevent="!$event.repeat && playVoiceMessage(item)"
+                                            @keydown.space.stop.prevent="!$event.repeat && playVoiceMessage(item)">
+                                            <view class="voice-message-icon">
+                                                <text class="voice-message-source"></text>
+                                                <text class="voice-message-wave voice-message-wave-one"></text>
+                                                <text class="voice-message-wave voice-message-wave-two"></text>
+                                            </view>
+                                            <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
+                                        </div>
+                                        <!-- #endif -->
+                                        <!-- #ifndef H5 -->
+                                        <view class="voice-message" :class="{ 'is-playing': playingVoiceMessageId === item.id }"
+                                            :aria-label="$ui(voiceMessageId === item.id ? '停止播放语音' : '播放语音')"
+                                            @tap.stop="playVoiceMessage(item)">
+                                            <view class="voice-message-icon">
+                                                <text class="voice-message-source"></text>
+                                                <text class="voice-message-wave voice-message-wave-one"></text>
+                                                <text class="voice-message-wave voice-message-wave-two"></text>
+                                            </view>
+                                            <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
                                         </view>
-                                        <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
-                                    </view>
+                                        <!-- #endif -->
+                                    </template>
                                     <button v-else-if="Number(item.type) === 3" class="file-message" role="button"
                                         :aria-label="$ui('下载文件 {n0}', { n0: (getFileName(item)) })" :disabled="!!downloadingFileId" :aria-disabled="!!downloadingFileId"
                                         @click.stop="downloadFileMessage(item)">
@@ -623,6 +643,7 @@ import UserProfilePopover from '@/components/UserProfilePopover.vue';
 // #endif
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
+import { markRaw } from 'vue';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
 import { chooseImage, chooseVideo, chooseFile } from '@/utils/mediaPicker.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
@@ -785,6 +806,10 @@ export default {
             recordingCanceled: false,
             h5MediaRecorder: null,
             h5RecordChunks: [],
+            voiceAudio: null,
+            voiceMessageId: '',
+            playingVoiceMessageId: '',
+            voicePlaybackRevision: 0,
             pasteHandler: null,
             emojiList
         };
@@ -961,6 +986,9 @@ export default {
         }
     },
     watch: {
+        conversationId() {
+            this.stopVoicePlayback();
+        },
         historyLoading(loading) {
             clearTimeout(this.historySkeletonTimer);
             this.historySkeletonVisible = false;
@@ -987,6 +1015,7 @@ export default {
                 this.queueMarkAllRead();
             }
             if (!visible) {
+                this.stopVoicePlayback();
                 this.fileDragDepth = 0;
                 if (!this.dropSending) this.droppedFiles = [];
                 this.profilePopover = null;
@@ -1065,6 +1094,7 @@ export default {
         this.mediaPicker?.cancel?.();
         this.filePicker = null;
         this.disposed = true;
+        this.stopVoicePlayback();
         this.favoritesRequest += 1;
         this.preferencesRequest += 1;
         // #ifdef H5
@@ -2139,6 +2169,7 @@ export default {
         },
 
         async applyGroupDissolution() {
+            this.stopVoicePlayback();
             const epoch = ++this.historyEpoch;
             this.conversation = { ...this.conversation, isDissolved: true, members: [], memberCount: 0 };
             this.messages = []; this.historyMessageIds.clear(); this.hasMore = false;
@@ -2156,6 +2187,8 @@ export default {
             if (payload.conversationId !== this.conversationId) {
                 return;
             }
+
+            if (payload.messageId === this.voiceMessageId) this.stopVoicePlayback();
 
             const recalledAt = payload.recalledAt || new Date().toISOString();
             for (const message of this.messages) {
@@ -2577,6 +2610,7 @@ export default {
             if (this.sending || this.isRecording) {
                 return;
             }
+            this.stopVoicePlayback();
 
             // #ifdef H5
             if (!this.canUseH5VoiceRecorder()) {
@@ -3825,22 +3859,83 @@ export default {
             return item.pendingMediaLink;
         },
 
+        stopVoicePlayback() {
+            this.voicePlaybackRevision += 1;
+            this.voiceMessageId = '';
+            this.playingVoiceMessageId = '';
+            const audio = this.voiceAudio;
+            this.voiceAudio = null;
+            if (!audio) return;
+            // #ifdef H5
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            // #endif
+            // #ifndef H5
+            audio.stop();
+            audio.destroy();
+            // #endif
+        },
+
         async playVoiceMessage(item) {
-            if (this.messageMenu) return;
-            if (!await this.ensureMediaLink(item)) {
+            if (this.messageMenu || this.disposed || !this.active || this.chatUnavailable || item.recalledAt) return;
+            if (this.voiceMessageId === item.id) { this.stopVoicePlayback(); return; }
+            this.stopVoicePlayback();
+            const revision = this.voicePlaybackRevision, conversationId = this.conversationId;
+            this.voiceMessageId = item.id;
+            const valid = () => revision === this.voicePlaybackRevision && !this.disposed && this.active &&
+                conversationId === this.conversationId && !item.recalledAt;
+            const ready = await this.ensureMediaLink(item);
+            if (!valid()) return;
+            if (!ready) {
+                this.stopVoicePlayback();
                 showToast('语音暂不可用');
                 return;
             }
-
-            const audio = uni.createInnerAudioContext();
-            audio.src = item.content;
-            audio.autoplay = true;
-            audio.onError((error) => {
-                console.error('播放语音失败', error);
-                showToast('语音播放失败');
-                audio.destroy();
-            });
-            audio.onEnded(() => audio.destroy());
+            try {
+                // H5 uses actual "playing" events and the play promise, so buffering or rejected autoplay never fakes animation.
+                // #ifdef H5
+                const audio = markRaw(new Audio());
+                // #endif
+                // #ifndef H5
+                const audio = markRaw(uni.createInnerAudioContext());
+                // #endif
+                this.voiceAudio = audio;
+                const current = () => valid() && this.voiceAudio === audio;
+                const playing = () => { if (current()) this.playingVoiceMessageId = item.id; };
+                const waiting = () => { if (current()) this.playingVoiceMessageId = ''; };
+                const finished = () => { if (current()) this.stopVoicePlayback(); };
+                const failed = () => {
+                    if (!current()) return;
+                    this.stopVoicePlayback();
+                    showToast('语音播放失败');
+                };
+                // #ifdef H5
+                audio.addEventListener('playing', playing);
+                audio.addEventListener('waiting', waiting);
+                audio.addEventListener('pause', finished);
+                audio.addEventListener('ended', finished);
+                audio.addEventListener('error', failed);
+                audio.src = item.content;
+                await audio.play().catch(failed);
+                // #endif
+                // #ifndef H5
+                audio.onPlay(playing);
+                audio.onWaiting(waiting);
+                audio.onCanplay(() => { if (!audio.paused) playing(); });
+                audio.onPause(finished);
+                audio.onStop(finished);
+                audio.onEnded(finished);
+                audio.onError(failed);
+                audio.src = item.content;
+                audio.play();
+                // #endif
+            } catch (error) {
+                if (valid()) {
+                    this.stopVoicePlayback();
+                    showToast('语音播放失败');
+                }
+            }
         },
 
         async previewImageMessage(item) {
@@ -3907,6 +4002,7 @@ export default {
         },
 
         goBack() {
+            this.stopVoicePlayback();
             this.$emit('close');
         }
     }

@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["修复 HTTPS 升级后历史 HTTP 头像无法显示，覆盖聊天记录、会话、群成员、朋友圈、个人资料及本地缓存。", "取消新消息和好友申请的 Windows 系统消息弹窗，保留托盘闪烁与未读角标。"],
+  "desktopReleaseNotes": ["语音播放时显示声波逐段循环动画，结束、停止、缓冲或失败时自动复位。", "同时只播放一条语音，再次点击可停止；切换会话、录音或撤回消息时及时停止播放。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

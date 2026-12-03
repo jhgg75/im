@@ -838,5 +838,7 @@
   "文件内容为空": "The file is empty",
   "请选择目录或取消当前窗口": "Choose a folder or cancel the current dialog",
   "原缓存目录当前不可访问，新目录已启用。": "The previous cache folder is currently unavailable. The new folder is now in use.",
-  "无法读取缓存目录，请检查磁盘和访问权限": "The cache folder could not be read. Check the drive and folder permissions."
+  "无法读取缓存目录，请检查磁盘和访问权限": "The cache folder could not be read. Check the drive and folder permissions.",
+  "播放语音": "Play voice message",
+  "停止播放语音": "Stop voice message"
 }
