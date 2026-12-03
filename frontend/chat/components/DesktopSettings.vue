@@ -49,7 +49,8 @@
                 <text class="settings-section-title settings-section-gap">{{ $ui('聊天') }}</text>
                 <view class="settings-row"><text>{{ $ui('发送消息') }}</text><select class="settings-select" :aria-label="$ui('发送消息快捷键')" :value="sendShortcut" @change="changeSendShortcut($event.target.value)"><option value="enter">{{ $ui('Enter 发送') }}</option><option value="modifier-enter">{{ $ui('Ctrl / ⌘ + Enter 发送') }}</option></select></view>
                 <text class="settings-description settings-shortcut-hint">{{ sendShortcut === 'enter' ? $ui('Shift + Enter 换行') : $ui('Enter 换行') }}</text>
-                <template v-if="cacheSupported"><view class="settings-row"><view><text>{{ $ui('本地聊天缓存') }}</text><text class="settings-description">{{ $ui('按账号和日期加密保存，最多300 MB，90天未使用自动清理。') }}</text></view><button class="settings-small-button" :disabled="clearingCache" @tap="clearCache">{{ clearingCache ? $ui('清理中...') : $ui('清理缓存') }}</button></view><text v-if="cacheMessage" class="settings-description" role="status">{{ $ui(cacheMessage) }}</text></template>
+                <DesktopStorageSettings v-if="storageSupported" @busy-change="storageBusy = $event" />
+                <template v-else-if="cacheSupported"><view class="settings-row"><view><text>{{ $ui('本地聊天缓存') }}</text><text class="settings-description">{{ $ui('按账号和日期加密保存，最多300 MB，90天未使用自动清理。') }}</text></view><button class="settings-small-button" :disabled="clearingCache" @tap="clearCache">{{ clearingCache ? $ui('清理中...') : $ui('清理缓存') }}</button></view><text class="settings-description">{{ $ui('请更新客户端后使用存储设置') }}</text><text v-if="cacheMessage" class="settings-description" role="status">{{ $ui(cacheMessage) }}</text></template>
             </view>
             <view v-else class="settings-page-inner settings-about">
                 <view class="settings-row"><view><text>{{ $ui('版本信息') }}</text><text class="settings-description rail-update-version">{{ updateState.version ? 'IM ' + updateState.version : 'IM Web' }}</text></view><button v-if="updateSupported" class="settings-small-button rail-check-update" role="button" tabindex="0" :disabled="updateChecking || ['checking', 'downloading', 'installing'].includes(updateState.status)" @tap="$emit('check-updates')"><UiIcon name="refresh" /><text>{{ updateState.status === 'downloaded' ? $ui('重启并更新') : $ui('检查更新') }}</text></button></view>
@@ -75,12 +76,13 @@ import { setUserInfo } from '@/utils/request.js';
 import { emailValidationError } from '@/utils/registrationValidation.js';
 import { appearancePreference, setAppearanceMode } from '@/utils/theme.js';
 import { desktopFontSize, desktopSendShortcut, setDesktopFontSize, setDesktopSendShortcut } from '@/utils/desktopPreferences.js';
-import { clearLocalChatCache } from '@/utils/desktopCache.js';
+import { clearLocalChatCache, desktopStorageSupported } from '@/utils/desktopCache.js';
+import DesktopStorageSettings from './DesktopStorageSettings.vue';
 import { chooseImage } from '@/utils/mediaPicker.js';
 import LanguageSettings from '@/components/LanguageSettings.vue';
 
 export default {
-    components: { UiIcon, CopyableAccount, LanguageSettings },
+    components: { UiIcon, CopyableAccount, LanguageSettings, DesktopStorageSettings },
     props: {
         profile: { type: Object, required: true },
         updateState: { type: Object, required: true },
@@ -93,11 +95,12 @@ export default {
         return {
             tabs: [{ id: 'account', label: '账号设置', icon: 'person' }, { id: 'general', label: '通用', icon: 'settings' }, { id: 'about', label: '关于 IM', icon: 'info' }],
             activeTab: 'account', editingProfile: false, form: { nickname: '', email: '', country: '', region: '' }, formError: '', clearingCache: false, cacheMessage: '',
-            profileLoading: false, profileSaving: false, avatarUploading: false, profileError: '', savedMessage: '', showHelp: false
+            profileLoading: false, profileSaving: false, avatarUploading: false, profileError: '', savedMessage: '', showHelp: false, storageBusy: false
         };
     },
     computed: {
-        busy() { return this.profileSaving || this.avatarUploading; },
+        busy() { return this.profileSaving || this.avatarUploading || this.storageBusy; },
+        storageSupported: desktopStorageSupported,
         themePreference() { return appearancePreference.value; },
         fontSize() { return desktopFontSize.value; },
         sendShortcut() { return desktopSendShortcut.value; },

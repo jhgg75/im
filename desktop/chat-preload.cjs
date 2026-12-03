@@ -38,7 +38,13 @@ contextBridge.exposeInMainWorld('imDesktop', {
         invalidate: (handle, id) => ipcRenderer.invoke('chat:cache-invalidate', handle, id),
         image: (handle, image) => ipcRenderer.invoke('chat:cache-image', handle, image),
         clear: handle => ipcRenderer.invoke('chat:cache-clear', handle),
-        stats: handle => ipcRenderer.invoke('chat:cache-stats', handle)
+        stats: handle => ipcRenderer.invoke('chat:cache-stats', handle),
+        file: (handle, descriptor) => ipcRenderer.invoke('chat:cache-file', handle, descriptor),
+        storage: handle => ipcRenderer.invoke('chat:cache-storage', handle),
+        configureStorage: (handle, value) => ipcRenderer.invoke('chat:cache-configure-storage', handle, value),
+        chooseDirectory: handle => ipcRenderer.invoke('chat:cache-choose-directory', handle),
+        openDirectory: handle => ipcRenderer.invoke('chat:cache-open-directory', handle),
+        saveFile: (handle, descriptor) => ipcRenderer.invoke('chat:cache-save-file', handle, descriptor)
     },
     onUpdateState: callback => {
         const listener = (_event, state) => callback(state);

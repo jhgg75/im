@@ -4,10 +4,10 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../utils/api.js'), 'utf8').replace(/^import .*$/mg, '').replace(/export /g, '');
 let cached, token = 'owner', response, writes = 0;
 const calls = [];
-const api = new Function('getToken', 'readCachedPage', 'liveHistoryLease', 'postEncrypted', 'rememberValidatedHistory', 'writeCachedPage', 'normalizeChatMessage', 'applyCachedRecalls', source + ';return messageApi;')(
+const api = new Function('getToken', 'readCachedPage', 'liveHistoryLease', 'postEncrypted', 'rememberValidatedHistory', 'writeCachedPage', 'normalizeChatMessage', 'applyCachedRecalls', 'cacheReceivedFiles', source + ';return messageApi;')(
     () => token, async () => cached, () => ({}), async (route, purpose, query) => {
         calls.push({ route, purpose, query }); if (response instanceof Error) throw response; return structuredClone(response);
-    }, () => writes++, async () => {}, item => item, items => items
+    }, () => writes++, async () => {}, item => item, items => items, () => {}
 );
 api.renewMedia = async () => assert.fail('History must not depend on per-attachment renewal');
 (async () => {

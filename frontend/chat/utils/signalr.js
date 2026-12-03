@@ -1,6 +1,6 @@
 import { getBaseUrl, getToken } from './request.js';
 import { normalizeChatMessage, openChatEnvelope } from './chatWire.js';
-import { resetLiveHistory, rememberLiveMessage, rememberMessageRecall, invalidateLiveConversation } from './desktopCache.js';
+import { resetLiveHistory, rememberLiveMessage, rememberMessageRecall, invalidateLiveConversation, cacheReceivedFiles } from './desktopCache.js';
 
 class SignalRManager {
     constructor() {
@@ -35,6 +35,7 @@ class SignalRManager {
             try {
                 const message = normalizeChatMessage(await openChatEnvelope('realtime', envelope));
                 rememberLiveMessage(message);
+                cacheReceivedFiles([message]);
                 this.emit('ReceiveMessage', message);
             } catch (error) {
                 console.error('实时消息解密失败', error);

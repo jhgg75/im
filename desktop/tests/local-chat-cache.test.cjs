@@ -50,6 +50,18 @@ test('Cache quota evicts data and a clear removes stored bodies',async()=>{
     await store.clear();assert.equal((await store.stats()).bytes,0);
 });
 
+test('Older GUID account folders retain their keys and cached messages when promoted to IM account folders',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-cache-legacy-')),user=randomUUID();
+    const factory=()=>createLocalChatCache({root,protectKey,unprotectKey});
+    const store=factory().open('https://one.test',user),conversationId=randomUUID(),query={conversationId,count:30};
+    const page={cacheVersion:'D'.repeat(64),messages:[{id:randomUUID(),conversationId,type:1,content:'Preserve older encrypted history',createdAt:'2026-12-01'}]};
+    await store.putPage(query,page,0);
+    const legacy=path.join(root,path.basename(store.folder),user.toLowerCase());await fs.mkdir(path.dirname(legacy),{recursive:true});await fs.rename(store.folder,legacy);
+    const promoted=factory().open('https://one.test',user);
+    assert.equal((await promoted.getPage(query)).page.messages[0].content,page.messages[0].content);
+    assert.equal(path.basename(path.dirname(promoted.folder)),'im_'+user.replace(/-/g,''));await assert.rejects(fs.access(legacy));
+});
+
 test('WebP cache reads bounded container dimensions when nativeImage cannot decode it',async()=>{
     const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-webp-cache-')),user=randomUUID();
     const bytes=Buffer.alloc(30);bytes.write('RIFF');bytes.writeUInt32LE(22,4);bytes.write('WEBPVP8X',8);bytes.writeUInt32LE(10,16);bytes.writeUIntLE(31,24,3);bytes.writeUIntLE(23,27,3);

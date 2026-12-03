@@ -143,3 +143,41 @@ export async function localChatCacheStats() {
     const context = await desktopCacheContext();
     return context ? context.api.stats(context.handle) : null;
 }
+
+export function desktopStorageSupported() { return typeof host()?.storage === 'function'; }
+
+async function storageCall(method, ...args) {
+    const context = await desktopCacheContext();
+    if (!context || typeof context.api[method] !== 'function') throw Error('请更新客户端后使用存储设置');
+    try { return await context.api[method](context.handle, ...args); }
+    catch (error) { throw Error(error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')); }
+}
+export const readDesktopStorage = () => storageCall('storage');
+export const configureDesktopStorage = value => storageCall('configureStorage', value);
+export const chooseDesktopStorageDirectory = () => storageCall('chooseDirectory');
+export const openDesktopStorageDirectory = () => storageCall('openDirectory');
+
+export function fileCacheDescriptor(message, url = message.content) {
+    let extra = message.extraData;
+    if (typeof extra === 'string') { try { extra = JSON.parse(extra); } catch { extra = {}; } }
+    return { id: message.id, conversationId: message.conversationId, url, createdAt: message.createdAt,
+        size: Number(extra?.fileSize) || 0, fileName: extra?.fileName || '文件' };
+}
+
+export function cacheReceivedFiles(messages) {
+    if (!host()?.file || !getToken()) return;
+    const userId = getUserInfo()?.id || getUserInfo()?.userId;
+    for (const message of messages) {
+        if (Number(message.type) !== 3 || message.recalledAt || message.senderId === userId || !message.mediaReference) continue;
+        const descriptor = fileCacheDescriptor(message);
+        if (!descriptor.size) continue;
+        desktopCacheContext().then(context => context?.api.file(context.handle, { ...descriptor, automatic: true }))
+            .catch(error => console.warn('文件自动缓存未完成，可手动下载', error.message));
+    }
+}
+
+export async function saveDesktopCachedFile(message, url) {
+    if (!host()?.saveFile) return false;
+    await storageCall('saveFile', fileCacheDescriptor(message, url));
+    return true;
+}

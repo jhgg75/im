@@ -1,7 +1,7 @@
 import { getBaseUrl, getToken, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
-import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory } from './desktopCache.js';
+import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory, cacheReceivedFiles } from './desktopCache.js';
 // #ifdef H5
 import { optimizeMomentImage } from './momentImageOptimizer.js';
 // #endif
@@ -208,6 +208,7 @@ export const messageApi = {
         applyCachedRecalls(page.messages);
         rememberValidatedHistory(query, page, lease);
         void writeCachedPage(query, page, cached);
+        cacheReceivedFiles(page.messages);
         return page;
     },
 

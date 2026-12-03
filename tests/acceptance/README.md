@@ -113,6 +113,12 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 `desktop/tests/loading-skeleton-smoke.cjs` 还会调用 `moments-options-locales-smoke.cjs`，验证发布范围与提醒的取消和确认、仅自己清空提醒、Esc 只关闭子弹窗、真实发布名单和提醒详情跳转、双击复制完整消息（含表情和换行）、收藏“发送”、中英繁即时切换与重启保存、用户正文和草稿不变、快速历史无骨架闪烁及无加载文字，并覆盖窄屏选择与接口失败重试。设置 `IM_TEST_FOCUS_MOMENTS=true` 可单独验证这一组交互。
 
+## 存储目录、普通文件缓存与网址
+
+`node --test desktop/tests/cache-storage.test.cjs desktop/tests/local-chat-cache.test.cjs` 覆盖设置持久化、大小边界、目录逐文件迁移与原数据保留、目标冲突和链接、失败回滚、旧账号目录兼容、迁移时排队读取、小文件缓存复用、真实字节大小限制、失效链接、撤回及账号隔离。`node frontend/chat/tests/message-links-checks.cjs` 验证网址、标点、括号、换行、表情原文及不安全协议。
+
+构建 H5 后设置 `IM_TEST_FOCUS_STORAGE=true` 运行 `node desktop/tests/loading-skeleton-smoke.cjs`，会使用独立数据库、配置和临时目录调用 `storage-links-smoke.cjs`。它以真实上传和实时投递验证文件自动缓存、开关及大小输入、目录选择取消和实际迁移、系统保存窗口导出原始字节、进程重启后的配置及缓存复用、撤回和清理；网址测试拦截默认浏览器启动并验证点击跳转与双击整条复制。截图覆盖中英文、深浅色，不更改正式客户端配置或用户文件。
+
 ## 客户端版本与升级验收
 
 `node tests/acceptance/desktop-releases-acceptance.mjs` 使用临时 SQLite 数据库，验证旧库升级、管理员权限、上传与大小边界、版本顺序、不可变发布、撤回、签名、Range 和差分 blockmap 路径，以及重启后的密钥与记录保留。`IM_TEST_HOST_DLL` 可指定当前发布的 Host。设置 `IM_RELEASE_UI_SCRIPT=desktop/tests/admin-releases-smoke.cjs` 可在同一隔离流程中验收后台真实上传与发布页面。SQL Server 的同等迁移尚需在对应环境验证。

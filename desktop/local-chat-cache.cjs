@@ -32,13 +32,14 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
     return {
         open(origin, userId) {
             if (!guid(userId)) throw Error('缓存账号无效');
-            const folder = path.join(root, digest(new URL(origin).origin).slice(0,24), userId.toLowerCase());
-            if (!stores.has(folder)) stores.set(folder, createStore(folder));
+            const serverFolder = path.join(root, digest(new URL(origin).origin).slice(0,24));
+            const folder = path.join(root, 'im_' + userId.toLowerCase().replace(/-/g, ''), path.basename(serverFolder));
+            if (!stores.has(folder)) stores.set(folder, createStore(folder, path.join(serverFolder, userId.toLowerCase())));
             return stores.get(folder);
         }
     };
 
-    function createStore(folder) {
+    function createStore(folder, legacyFolder) {
         let key, index, queue = Promise.resolve(), epoch = 0;
         const revisions = new Map();
         const run = task => {
@@ -62,7 +63,14 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             await fs.rename(temporary,target);
         }
         async function init() {
-            if (key) return;
+            if (key && index) return;
+            try { await fs.access(folder); }
+            catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+                await fs.mkdir(path.dirname(folder),{recursive:true});
+                try { await fs.rename(legacyFolder, folder); await fs.rmdir(path.dirname(legacyFolder)).catch(()=>{}); }
+                catch (legacyError) { if (legacyError.code !== 'ENOENT') throw legacyError; }
+            }
             await fs.mkdir(folder,{recursive:true});
             try { key=Buffer.from(unprotectKey(await fs.readFile(path.join(folder,'key.protected'))),'base64'); }
             catch(error) {
@@ -98,10 +106,11 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             catch {await remove(name);await saveIndex();return null;}
         }
         async function write(name,kind,date,bytes,conversationId) {
-            const encrypted=seal(bytes), file=path.join(kind,day(date),digest(name)+'.enc');
+            const dateFolder = day(date), prefix = kind === 'messages' ? 'Msg' : kind === 'images' ? 'Img' : 'File';
+            const encrypted=seal(bytes), file=path.join(kind,dateFolder,`${prefix}_${dateFolder.replace(/-/g,'')}_${digest(name).slice(0,32)}.enc`);
             if(index[name]?.file!==file) await remove(name);
             await atomic(file,encrypted);
-            index[name]={file,bytes:encrypted.length,used:Date.now(),conversationId};
+            index[name]={file,kind,bytes:encrypted.length,used:Date.now(),conversationId};
             await trim(); await saveIndex();
         }
         return {
@@ -130,23 +139,58 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
                 await write('image:'+name,'images',date,Buffer.from(JSON.stringify(image)),conversationId);return true;
             }),
             removeImage: name => run(async()=>{await remove('image:'+name);await saveIndex();}),
+            getFile: id => run(async()=>read('file:'+id)),
+            putFile: (id,date,bytes,conversationId,expectedRevision) => run(async()=>{
+                if(epoch+(revisions.get(conversationId)||0)!==expectedRevision) return false;
+                await write('file:'+id,'FileStorage/File',date,bytes,conversationId); return true;
+            }),
+            removeFile: id => run(async()=>{await remove('file:'+id);await saveIndex();}),
             clear() {epoch+=1000000;revisions.clear();return run(async()=>{for(const name of Object.keys(index))await remove(name);await saveIndex();});},
-            stats: () => run(()=>({bytes:Object.values(index).reduce((sum,item)=>sum+item.bytes,0),entries:Object.keys(index).length})),
+            stats: () => run(()=>{
+                const categories = { messages: {bytes:0,entries:0}, images: {bytes:0,entries:0}, files: {bytes:0,entries:0} };
+                for (const [name,item] of Object.entries(index)) {
+                    const category = categories[name.startsWith('file:') ? 'files' : name.startsWith('image:') ? 'images' : 'messages'];
+                    category.bytes += item.bytes; category.entries++;
+                }
+                return {bytes:Object.values(index).reduce((sum,item)=>sum+item.bytes,0),entries:Object.keys(index).length,categories,maxBytes,folder};
+            }),
             folder
         };
     }
 }
 
-function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeImage }) {
-    const disk=createLocalChatCache({root,protectKey:value=>safeStorage.encryptString(value),unprotectKey:value=>safeStorage.decryptString(value)});
+function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeImage, storage }) {
+    let disk;
+    const diskReady = async () => {
+        if (!disk) {
+            const directory = storage ? (await storage.settings()).directory : root;
+            if (!disk) disk = createLocalChatCache({root:directory,protectKey:value=>safeStorage.encryptString(value),unprotectKey:value=>safeStorage.decryptString(value)});
+        }
+        return disk;
+    };
     let current, revision=0;
     const active = handle => {if(!current||current.handle!==handle||current.origin!==getOrigin())throw Error('缓存会话已失效');return current;};
     const stillActive = context => {if(context!==current)throw Error('缓存会话已切换');};
     const imageJobs=new Map();
+    const fileJobs=new Map(), pending = new Set();
+    let moving;
+    const operation = async action => {
+        if (moving) await moving;
+        const job = Promise.resolve().then(action); pending.add(job);
+        try { return await job; } finally { pending.delete(job); }
+    };
+    const describeStorage = async context => {
+        const value = await storage.settings(); stillActive(context);
+        try { const stats = await context.store.stats(); stillActive(context); return {...value,...stats,available:true}; }
+        catch (error) {
+            stillActive(context);
+            return {...value,bytes:0,entries:0,maxBytes:300*1024*1024,categories:{},available:false,notice:value.notice||'无法读取缓存目录，请检查磁盘和访问权限'};
+        }
+    };
     let imageCount=0;const imageWaiting=[];
     async function imageSlot(){if(imageCount<2)imageCount++;else await new Promise(resolve=>imageWaiting.push(resolve));return()=>{const next=imageWaiting.shift();if(next)next();else imageCount--;};}
     return {
-        async open(token) {
+        open(token) { return operation(async () => {
             if(!safeStorage.isEncryptionAvailable()) return null;
             if(typeof token!=='string'||token.length<20||token.length>16000) throw Error('缓存登录无效');
             const origin=getOrigin(); if(current?.token===token&&current.origin===origin) return current.handle;
@@ -155,16 +199,38 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             if(!response.ok) throw Error('无法验证本地缓存账号');
             const result=await response.json(); if(!result.success||!guid(result.data?.id)) throw Error('缓存账号无效');
             if(requestRevision!==revision||origin!==getOrigin())throw Error('缓存登录已切换');
-            current={handle:randomBytes(24).toString('hex'),token,origin,store:disk.open(origin,result.data.id)};
+            const cache = await diskReady();
+            if(requestRevision!==revision||origin!==getOrigin())throw Error('缓存登录已切换');
+            current={handle:randomBytes(24).toString('hex'),token,origin,userId:result.data.id,store:cache.open(origin,result.data.id)};
             return current.handle;
-        },
+        }); },
         reset(){revision++;current=null;},
-        async getPage(handle,query){const context=active(handle),value=await context.store.getPage(query);stillActive(context);return value;},
-        async putPage(handle,query,page,version){const context=active(handle);return context.store.putPage(query,page,version);},
-        invalidate(handle,id){return active(handle).store.invalidate(id);},
-        clear(handle){return active(handle).store.clear();},
-        stats(handle){return active(handle).store.stats();},
-        async image(handle,{key,url,createdAt,conversationId}) {
+        getPage(handle,query){return operation(async()=>{const context=active(handle),value=await context.store.getPage(query);stillActive(context);return value;});},
+        putPage(handle,query,page,version){return operation(()=>active(handle).store.putPage(query,page,version));},
+        invalidate(handle,id){return operation(()=>active(handle).store.invalidate(id));},
+        clear(handle){return operation(()=>active(handle).store.clear());},
+        stats(handle){return operation(()=>active(handle).store.stats());},
+        storage(handle){return operation(()=>describeStorage(active(handle)));},
+        configureStorage(handle,value) { return operation(async()=>{
+            active(handle);
+            const result = await storage.configure(value);
+            for (const job of fileJobs.values()) if(job.automatic && (!result.autoDownload || job.size >= result.autoDownloadMB*1024*1024)) job.controller.abort();
+            return result;
+        }); },
+        async moveStorage(handle,parent) {
+            if (moving) throw Error('正在迁移缓存，请稍候');
+            active(handle);
+            let unlock; moving = new Promise(resolve => {unlock=resolve;});
+            for(const job of fileJobs.values()) if(job.automatic)job.controller.abort();
+            try {
+                await Promise.allSettled([...pending]); active(handle);
+                await storage.move(parent); disk=null; const cache=await diskReady();
+                if(current)current.store=cache.open(current.origin,current.userId);
+                return describeStorage(active(handle));
+            } finally {moving=null;unlock();}
+        },
+        image(handle,image) { return operation(async()=>{
+            const {key,url,createdAt,conversationId}=image;
             const context=active(handle), target=new URL(url,context.origin);
             if(target.origin!==context.origin||target.username||target.password||!/^\/api\/(?:messages|moments)\/media\/[a-zA-Z\d_.~-]+$/.test(target.pathname)||
                 typeof key!=='string'||key.length>160||!key.startsWith('moment:')&&!key.startsWith('chat:'))throw Error('图片缓存来源无效');
@@ -196,7 +262,40 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
                 } finally {release();}
             })().finally(()=>imageJobs.delete(jobKey));
             imageJobs.set(jobKey,job);return job;
-        }
+        }); },
+        file(handle,descriptor) { return operation(async()=>{
+            const context=active(handle), {id,url,createdAt,conversationId,size,automatic=false}=descriptor||{};
+            if(!guid(id)||!guid(conversationId)||!Number.isSafeInteger(size)||size<0||size>100*1024*1024||typeof automatic!=='boolean')throw Error('文件缓存参数无效');
+            const target=new URL(url,context.origin);
+            if(target.origin!==context.origin||target.username||target.password||!/^\/api\/messages\/media\/[a-zA-Z\d_.~-]+$/.test(target.pathname))throw Error('文件缓存来源无效');
+            const settings=storage?await storage.settings():{autoDownload:true,autoDownloadMB:20};
+            if(automatic&&(!size||!settings.autoDownload||size>=settings.autoDownloadMB*1024*1024))return {skipped:true};
+            const jobKey=context.handle+':'+id;
+            const resultForCaller = value => automatic ? {...value,bytes:undefined} : value;
+            if(fileJobs.has(jobKey))return resultForCaller(await fileJobs.get(jobKey).task);
+            const controller=new AbortController();
+            const task=(async()=>{
+                const release=await imageSlot();
+                try {
+                    stillActive(context); controller.signal.throwIfAborted();
+                    const fileRevision=context.store.revision(conversationId);
+                    let bytes=await context.store.getFile(id);stillActive(context);
+                    const response=await fetch(target.href,{headers:bytes?{Range:'bytes=0-0'}:{},redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])});
+                    if(!response.ok){await context.store.removeFile(id);throw Error('文件不可访问或已撤回');}
+                    if(bytes){await response.body?.cancel();stillActive(context);if(context.store.revision(conversationId)!==fileRevision)throw Error('原消息状态已变化');return {bytes,cacheHit:true,size:bytes.length};}
+                    const maximum=automatic?Math.min(100*1024*1024,settings.autoDownloadMB*1024*1024-1):100*1024*1024;
+                    const length=Number(response.headers.get('content-length'));
+                    if(Number.isFinite(length)&&length>maximum){await response.body?.cancel();throw Error('文件超过自动下载或缓存上限');}
+                    const reader=response.body.getReader(),parts=[];let total=0;
+                    while(true){const value=await reader.read();if(value.done)break;total+=value.value.length;if(total>maximum){await reader.cancel();throw Error('文件超过自动下载或缓存上限');}parts.push(Buffer.from(value.value));}
+                    if(!total)throw Error('文件内容为空');
+                    bytes=Buffer.concat(parts);stillActive(context);controller.signal.throwIfAborted();
+                    if(!await context.store.putFile(id,createdAt,bytes,conversationId,fileRevision))throw Error('原消息状态已变化');
+                    return {bytes,cacheHit:false,size:bytes.length};
+                } finally {release();}
+            })().finally(()=>fileJobs.delete(jobKey));
+            fileJobs.set(jobKey,{task,controller,automatic,size});return resultForCaller(await task);
+        }); }
     };
 }
 module.exports={createLocalChatCache,createDesktopChatCache};

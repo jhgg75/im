@@ -7,6 +7,7 @@ const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
 const { createDesktopChatCache } = require('./local-chat-cache.cjs');
+const { createCacheStorage } = require('./cache-storage.cjs');
 const { createUpdateWindow } = require('./update-window.cjs');
 const { createUpdatePresenter } = require('./update-presenter.cjs');
 const { scheme: oauthScheme, createOAuthReturn } = require('./oauth-return.cjs');
@@ -98,7 +99,9 @@ function createChatWindow() {
             oauthTrial = isSameOrigin(url, activeOrigin) && target.protocol === 'http:' && !target.username && !target.password &&
                 /^\/api\/auth\/(github|gitee)\/authorize$/.test(target.pathname) && /^[\w-]{43}$/.test(target.searchParams.get('ticket') || '');
         } catch { /* Non-web popup requests remain denied. */ }
-        if (/^https:\/\//i.test(url) || oauthTrial) shell.openExternal(url).catch(() => {});
+        let webLink = false;
+        try { const target = new URL(url); webLink = ['http:', 'https:'].includes(target.protocol) && !!target.hostname && !target.username && !target.password && !/[\u0000-\u0020]/.test(url); } catch { /* Invalid links remain inside neither the app nor the browser. */ }
+        if (webLink || oauthTrial) shell.openExternal(url).catch(() => {});
         return { action: 'deny' };
     });
     for (const eventName of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
@@ -324,8 +327,10 @@ else {
         // Isolated review profiles must never replace the user's installed protocol handler.
         if (app.isPackaged && !process.argv.some(value => value.startsWith('--user-data-dir'))) app.setAsDefaultProtocolClient(oauthScheme);
         oauthReturn = createOAuthReturn({ file: path.join(app.getPath('userData'), 'pending-oauth.dat'), safeStorage, getOrigin: () => activeOrigin });
+        const cacheStorage = createCacheStorage({ defaultRoot: path.join(app.getPath('userData'), 'chat-cache'), settingsFile: path.join(app.getPath('userData'), 'cache-settings.json') });
+        await cacheStorage.ready;
         localChatCache = createDesktopChatCache({ root: path.join(app.getPath('userData'), 'chat-cache'), safeStorage,
-            fetch: (...args) => net.fetch(...args), getOrigin: () => activeOrigin, nativeImage });
+            fetch: (...args) => net.fetch(...args), getOrigin: () => activeOrigin, nativeImage, storage: cacheStorage });
         Menu.setApplicationMenu(null);
         createTray();
         imageViewer = createImageViewer({ getOrigin: () => activeOrigin });
@@ -419,6 +424,35 @@ else {
         cacheHandler('image', (handle, image) => localChatCache.image(handle, image));
         cacheHandler('clear', handle => localChatCache.clear(handle));
         cacheHandler('stats', handle => localChatCache.stats(handle));
+        cacheHandler('file', (handle, descriptor) => localChatCache.file(handle, descriptor));
+        cacheHandler('storage', handle => localChatCache.storage(handle));
+        cacheHandler('configure-storage', (handle, value) => localChatCache.configureStorage(handle, value));
+        let directoryPickerOpen = false;
+        cacheHandler('choose-directory', async handle => {
+            if (directoryPickerOpen) throw Error('请选择目录或取消当前窗口');
+            directoryPickerOpen = true;
+            try {
+                const settings = await localChatCache.storage(handle);
+                const choice = await dialog.showOpenDialog(window, { title: '更改缓存存储位置', defaultPath: settings.directory, properties: ['openDirectory', 'createDirectory'] });
+                if (choice.canceled || !choice.filePaths.length) return { canceled: true };
+                return await localChatCache.moveStorage(handle, choice.filePaths[0]);
+            } finally { directoryPickerOpen = false; }
+        });
+        cacheHandler('open-directory', async handle => {
+            const settings = await localChatCache.storage(handle);
+            await fs.promises.mkdir(settings.directory, { recursive: true });
+            const error = await shell.openPath(settings.directory); if (error) throw Error('无法打开缓存目录');
+        });
+        cacheHandler('save-file', async (handle, descriptor) => {
+            await localChatCache.storage(handle);
+            const fileName = typeof descriptor?.fileName === 'string' ? path.basename(descriptor.fileName).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 180) : '';
+            if (!fileName || fileName === '.' || fileName === '..') throw Error('文件名称无效');
+            const choice = await dialog.showSaveDialog(window, { title: '保存聊天文件', defaultPath: fileName });
+            if (choice.canceled || !choice.filePath) return { canceled: true };
+            const result = await localChatCache.file(handle, { ...descriptor, automatic: false });
+            await fs.promises.writeFile(choice.filePath, result.bytes);
+            return { saved: true, cacheHit: result.cacheHit };
+        });
         ipcMain.on('chat:close-image-viewer', event => { if (trustedChatSender(event)) imageViewer?.close(); });
         ipcMain.handle('chat:check-updates', event => {
             if (!trustedChatSender(event)) throw new Error('无效请求');

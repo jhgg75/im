@@ -99,6 +99,15 @@ const { _electron: electron } = require('playwright');
         await skeleton('正在加载会话列表', 'list');
         await releaseList(); await page.locator('.conversation-row').filter({ hasText: group.title }).waitFor();
         console.log('PASS: first conversation request shows a structured skeleton and then real conversations');
+        if (process.env.IM_TEST_FOCUS_STORAGE === 'true') {
+            await require('./storage-links-smoke.cjs')({ page, application, api, reader, friend, group, base, work, restart: async () => {
+                await application.close();
+                application = await electron.launch({ executablePath: require('electron'), args: [path.resolve('desktop'), '--user-data-dir=' + path.join(work, 'profile')], env });
+                const restarted = await application.firstWindow(); restarted.setDefaultTimeout(7000);
+                return { page: restarted, application };
+            } });
+            assert.deepEqual(warnings, []); console.log('Diagnostics directory: ' + work); return;
+        }
         if (process.env.IM_TEST_FOCUS_MOMENTS === 'true') {
             await theme('dark');
             await require('./moments-options-locales-smoke.cjs')({ page, application, api, reader, friend, group, base, work });

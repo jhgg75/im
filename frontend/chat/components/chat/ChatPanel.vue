@@ -166,7 +166,7 @@
                                             class="mention-text"
                                             @tap.stop="openMentionMessages(part, item)"
                                         >{{ part.text }}</text>
-                                        <EmojiText v-else :text="part.text" />
+                                        <MessageText v-else :text="part.text" />
                                     </block>
                                 </view>
                                 <button
@@ -607,6 +607,9 @@ import { translateUi } from '@/utils/i18n.js';
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
+import MessageText from '@/components/MessageText.vue';
+import { splitMessageLinks } from '@/utils/messageLinks.js';
+import { saveDesktopCachedFile } from '@/utils/desktopCache.js';
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
 import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
@@ -636,6 +639,7 @@ export default {
         ContextMenu,
         UiIcon,
         EmojiText,
+        MessageText,
         ProgressiveImage,
         FavoriteCollectionDialog,
         CreateGroupDialog,
@@ -2408,6 +2412,10 @@ export default {
             this.downloadingFileId = item.id;
             try {
                 // #ifdef H5
+                if (window.imDesktop?.chatCache?.saveFile) {
+                    const link = await messageApi.renewMedia(item.mediaReference);
+                    if (await saveDesktopCachedFile(item, link.url)) return;
+                }
                 const bytes = await messageApi.downloadFile(item.mediaReference);
                 if (this.disposed) return;
                 const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
@@ -3631,10 +3639,16 @@ export default {
 
             const parts = [];
             let cursor = 0;
+            let linkOffset = 0;
+            const linkRanges = splitMessageLinks(content).flatMap(part => {
+                const start = linkOffset; linkOffset += part.text.length;
+                return part.href ? [{ start, end: linkOffset }] : [];
+            });
             const pattern = this.mentionPattern(names);
             let match;
 
             while ((match = pattern.exec(content)) !== null) {
+                if (linkRanges.some(link => match.index >= link.start && match.index < link.end)) continue;
                 if (match.index > cursor) {
                     parts.push({
                         type: 'text',
