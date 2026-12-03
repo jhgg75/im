@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { configuredServer, isSameOrigin } = require('./server-url.cjs');
+const { configureSessionPermissions } = require('./session-permissions.cjs');
 const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
@@ -28,6 +29,7 @@ let attentionTimer;
 let attentionSummaryTimer;
 let attentionPendingUntil = 0;
 let trayHovered = false;
+let trayIcon;
 let blankTrayIcon;
 let unreadCount = 0;
 let unreadSender = '';
@@ -111,11 +113,8 @@ function createChatWindow() {
     }
     contents.on('render-process-gone', () => showConnection('页面已停止响应，请重新连接'));
     if (!sessionConfigured) {
-        contents.session.setPermissionRequestHandler((requester, permission, callback, details) => {
-            callback(requester === window?.webContents && permission === 'notifications' && isSameOrigin(details.requestingUrl, activeOrigin));
-        });
-        contents.session.setPermissionCheckHandler((requester, permission, origin) =>
-            requester === window?.webContents && permission === 'notifications' && isSameOrigin(origin, activeOrigin));
+        configureSessionPermissions({ session: contents.session, dialog,
+            getWindow: () => window, getOrigin: () => activeOrigin, development: !app.isPackaged });
         contents.session.on('will-download', (event, item, requester) => {
             if (requester !== window?.webContents) { event.preventDefault(); return; }
             item.setSaveDialogOptions({ title: '保存聊天文件' });
@@ -148,6 +147,8 @@ function restoreWindow(target = connectionWindow || window) {
 
 function createTray() {
     const image = nativeImage.createFromPath(iconPath);
+    // Keep the decoded image alive: installers can replace app.asar while the old process is closing.
+    trayIcon = image;
     const smallIcon = image.resize({ width: 24 });
     const bitmap = Buffer.alloc(smallIcon.toBitmap().length);
     blankTrayIcon = nativeImage.createFromBitmap(bitmap, smallIcon.getSize());
@@ -167,7 +168,7 @@ function createTray() {
     tray.on('double-click', () => restoreWindow());
     tray.on('mouse-enter', () => {
         trayHovered = true;
-        if (attentionTimer) tray.setImage(iconPath);
+        if (attentionTimer && !tray.isDestroyed()) tray.setImage(trayIcon);
         trayNotice?.show(tray.getBounds()).catch(error => console.error('无法显示未读消息窗口', error));
     });
     tray.on('mouse-leave', () => { trayHovered = false; });
@@ -231,7 +232,7 @@ function stopAttention() {
     clearInterval(attentionTimer);
     attentionTimer = null;
     if (window && !window.isDestroyed()) window.flashFrame(false);
-    if (tray && !tray.isDestroyed()) tray.setImage(iconPath);
+    if (tray && !tray.isDestroyed()) tray.setImage(trayIcon);
 }
 
 function requestAttention(sender, preview) {
@@ -250,7 +251,7 @@ function requestAttention(sender, preview) {
             if (trayHovered) { visible = true; return; }
         }
         visible = !visible;
-        tray.setImage(visible ? iconPath : blankTrayIcon);
+        tray.setImage(visible ? trayIcon : blankTrayIcon);
     }, 600);
 }
 

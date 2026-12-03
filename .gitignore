@@ -41,6 +41,8 @@ backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads/
 # Local secrets and encrypted media
 .env
 .oauth.env
+deploy/.ip-https/
+deploy/__pycache__/
 desktop/node_modules/
 desktop/build-config.json
 desktop/app-update.yml

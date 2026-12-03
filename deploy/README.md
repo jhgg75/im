@@ -19,6 +19,29 @@ docker compose --env-file .env -p imapp-current -f deploy/docker-compose.http.ym
 
 对应的桌面试用包需要显式设置 `IM_DESKTOP_ALLOW_HTTP=true`、`IM_DESKTOP_SERVER_URL=http://server:8080` 后运行 `npm run dist:win`。不设置这个开关的桌面包仍然只接受 HTTPS。
 
+## 已有 HTTP 实例增加免费 IP HTTPS
+
+公网语音使用 `getUserMedia`，需要浏览器信任的 HTTPS；Nginx 终止 TLS 后转发 API 和 WSS。Let's Encrypt 的公网 IP 证书使用 `shortlived` profile，有效期约六天，必须自动续期。使用 Certbot 5.4 或以上版本的 webroot 验证，需要先接受当前订户协议。IP 的 80 端口只增加 `/.well-known/acme-challenge/` 静态路径；保留该端口其他项目的代理路由。443 端口需在服务器及云防火墙放行。
+
+```sh
+# IM_PUBLIC_IP 是实际公网 IP；目录只保存 IM 自己的 ACME 账号和证书，不与其他项目共用。
+sudo /opt/im-certbot/bin/certbot certonly --preferred-profile shortlived \
+  --webroot --webroot-path /var/lib/imapp-acme --ip-address "$IM_PUBLIC_IP" \
+  --cert-name imapp-ip --config-dir /var/lib/imapp-letsencrypt \
+  --work-dir /var/lib/imapp-letsencrypt-work --logs-dir /var/log/imapp-letsencrypt
+sudo python3 deploy/install-ip-tls.py --ip "$IM_PUBLIC_IP" \
+  --lineage /var/lib/imapp-letsencrypt/live/imapp-ip --tls-dir /var/lib/imapp-tls
+python3 deploy/render-ip-https.py --output deploy/.ip-https/nginx.conf
+```
+
+私有 `.env` 增加 `IM_HTTPS_PORT=443`、`IM_TLS_DIRECTORY=/var/lib/imapp-tls`、`IM_HTTPS_NGINX_CONFIG`（上述生成配置的绝对路径）和 `IM_TRUSTED_PROXY_IPV4`（现有 IM 网络内为 Web 保留的固定 IPv4）。使用当前容器 Compose labels 中的完整文件列表，追加 `-f deploy/docker-compose.ip-https.yml`；继续加载 `.env`、`.oauth.env`，先运行 `config --quiet`，再 `up -d --no-build api web`。不要切换 Compose 项目名、数据库、密钥或数据卷。该覆盖保留旧 HTTP 端口，供旧版客户端发现并下载 HTTPS 新版；新客户端构建不再设置 HTTP 例外。
+
+HTTPS 覆盖复用 `frontend/nginx.conf` 的所有生产路由，共用 HTTP 配置中的 WebSocket upgrade map。API 仅信任固定的 Web 容器发送的 `X-Forwarded-Proto`，不将任意客户端 Header 作为 HTTPS 证明。证书目录整体只读挂载；证书安装器校验系统信任链、IP SAN、有效期及公私钥匹配后原子切换 `current`，Nginx 检查或重载失败则恢复前一代证书。运行 `python3 deploy/test-ip-https.py` 验证配置生成和失败回退规则。
+
+systemd timer 每六小时运行同一组私有目录下的 `certbot renew --quiet`，保留 `Persistent=true`；deploy hook 调用上述安装器并追加 `--reload-container imapp-web`。hook 和安装器应以 root 所有的文件安装到 `/usr/local`，私钥及 ACME 状态目录只允许 root 访问。启用后执行 `certbot renew --dry-run`，并核对 timer 下次运行时间及日志。不能只签发一次后依赖手工续期。
+
+切换后验证公网证书信任、安全上下文、登录、WSS、语音上传及播放。GitHub/Gitee OAuth 应用的精确回调和服务端私有 CallbackUrl 一同更新为 HTTPS，保留现有 Client ID、Secret 及权限。HTTPS 是新的浏览器 Origin，Web 存储不会从 HTTP 自动继承，用户需要重新登录一次。
+
 ## 已构建后端产物
 
 服务器下载 SDK 受阻时，可以在开发机完成 `dotnet publish -c Release` 和业务验收，再上传发布产物。使用 `Dockerfile.api-artifact` 构建 `imapp-current-api:artifact`，并在上面的 Compose 命令追加 `-f deploy/docker-compose.api-artifact.yml`。发布包的 `api/` 只包含运行程序集、依赖、运行时配置和已核对的 `appsettings.json`，不包含本地数据库、上传、日志或开发密钥。

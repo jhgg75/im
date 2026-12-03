@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.31",
+  "version": "1.0.32",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["通用设置新增存储空间管理、缓存目录更改及小文件自动下载，迁移前校验文件并保留原有缓存。", "缓存按账号和日期分类，普通文件支持自动缓存和本地复用，访问权限与撤回状态仍由服务器校验。", "聊天网址可点击跳转默认浏览器，双击仍可选中整条消息并复制表情、网址和换行。"],
+  "desktopReleaseNotes": ["服务连接升级为受信任的 HTTPS，支持线上录制和发送语音。", "首次录音询问麦克风权限，仅允许当前 IM 主窗口使用音频，拒绝摄像头及外部页面访问。", "修复停止未读闪烁时重新读取托盘图标失败导致的主进程异常。", "服务器免费 IP 证书自动续期，保留旧版客户端检查更新入口。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
@@ -46,6 +46,7 @@
       "tray-notice.css",
       "tray-notice.js",
       "server-url.cjs",
+      "session-permissions.cjs",
       "connection.html",
       "connection.css",
       "connection.js",
