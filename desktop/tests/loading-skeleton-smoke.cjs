@@ -153,6 +153,7 @@ const { _electron: electron } = require('playwright');
             assert.equal(await page.getByRole('status', { name: '正在加载会话列表', exact: true }).count(), 0);
             console.log('PASS: ' + mode + ' startup, lazy route, contacts, requests, groups, messages and feed skeletons; cached data stays visible');
         }
+        await require('./media-picker-recovery-smoke.cjs')({ page, application, base, group, work });
         const releasePicker = await hold('**/api/contacts');
         await page.locator('.desktop-add-btn').click(); await page.locator('.quick-item').filter({ hasText: '发起群聊' }).click();
         await skeleton('正在加载联系人');
@@ -198,6 +199,10 @@ const { _electron: electron } = require('playwright');
         await page.route('**/api/messages/history', failHistory);
         await page.locator('.conversation-row').filter({ hasText: emptyGroup.title }).click();
         await page.locator('.message-load-error').filter({ hasText: '聊天记录暂时不可用' }).waitFor();
+        const retry = page.locator('.message-retry');
+        const retryBox = await retry.boundingBox();
+        assert(retryBox.height <= 28 && retryBox.width <= 90, 'Retry should be a compact action');
+        await page.screenshot({ path: path.join(work, 'compact-history-retry.png') });
         assert.equal(await page.getByRole('status', { name: '正在加载聊天消息', exact: true }).count(), 0);
         assert(await page.locator('.native-scroll').evaluate(element => element.scrollHeight - element.clientHeight <= 1));
         await page.unroute('**/api/messages/history', failHistory);

@@ -173,6 +173,7 @@
 <script>
 import signalr from '@/utils/signalr.js';
 import { momentApi } from '@/utils/api.js';
+import { supportsCameraCapture } from '@/utils/mediaPicker.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
@@ -403,9 +404,11 @@ export default {
                 this.openDesktopComposer();
                 return;
             }
+            const camera = supportsCameraCapture();
+            const sources = camera ? ['', 'camera', 'album'] : ['', 'album'];
             uni.showActionSheet({
-                itemList: ['写文字', '拍摄', '从手机相册选择'],
-                success: ({ tapIndex }) => this.openCompose(['', 'camera', 'album'][tapIndex])
+                itemList: camera ? ['写文字', '拍摄', '从手机相册选择'] : ['写文字', '从电脑选择图片'],
+                success: ({ tapIndex }) => this.openCompose(sources[tapIndex])
             });
         },
 

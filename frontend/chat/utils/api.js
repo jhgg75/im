@@ -191,13 +191,15 @@ export const messageApi = {
         const lease = liveHistoryLease(query);
         if (lease.page) return lease.page;
         const cached = await readCachedPage(query);
-        let page = await postEncrypted('/api/messages/history', 'history', { ...query, cacheVersion: cached?.page?.cacheVersion });
+        // Disk pages deliberately omit signed media URLs. Re-fetch that page in one
+        // request instead of renewing every attachment and failing all history if one fails.
+        const cachedMediaReady = cached?.page?.messages?.every(item => !item.mediaReference || item.recalledAt ||
+            (item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 30000));
+        let page = await postEncrypted('/api/messages/history', 'history', {
+            ...query, cacheVersion: cachedMediaReady ? cached?.page?.cacheVersion : undefined
+        });
         if (page.notModified && cached?.page) {
             page = { ...cached.page, ...page, messages: cached.page.messages };
-            await Promise.all(page.messages.filter(item => item.mediaReference && !item.recalledAt).map(async item => {
-                const link = await this.renewMedia(item.mediaReference);
-                item.content = link.url; item.mediaExpiresAt = link.expiresAt;
-            }));
         } else if (page.notModified) {
             page = await postEncrypted('/api/messages/history', 'history', query);
         }

@@ -619,6 +619,7 @@ import UserProfilePopover from '@/components/UserProfilePopover.vue';
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
+import { chooseImage, chooseVideo, chooseFile } from '@/utils/mediaPicker.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
 import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
@@ -1042,7 +1043,8 @@ export default {
         // #endif
         this.unbindFileDrop?.();
         this.unbindHistoryScroll?.();
-        this.filePicker?.remove();
+        this.filePicker?.cancel?.();
+        this.mediaPicker?.cancel?.();
         this.filePicker = null;
         this.disposed = true;
         this.favoritesRequest += 1;
@@ -1702,8 +1704,9 @@ export default {
                 }
             } catch (error) {
                 console.error('加载历史消息失败', error);
-                if (!this.disposed && epoch === this.historyEpoch) this.historyError = error.message || '加载消息失败';
-                showToast(error.message || '加载消息失败');
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                this.historyError = error.message || '加载消息失败';
+                if (this.messages.length) showToast(this.historyError);
             } finally {
                 if (shouldPreservePosition && !nativeScrollState && epoch === this.historyEpoch) nativeScrollState = this.captureNativeScrollState();
                 this.historyLoading = false;
@@ -2296,19 +2299,15 @@ export default {
             this.showEmojiPanel = false;
             this.showMentionPanel = false;
             const conversationId = this.conversationId;
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.hidden = true;
-            this.filePicker = input;
-            const cleanup = () => { input.remove(); if (this.filePicker === input) this.filePicker = null; };
-            input.addEventListener('cancel', cleanup, { once: true });
-            input.addEventListener('change', () => {
-                const file = input.files?.[0];
-                cleanup();
-                if (file && !this.disposed && conversationId === this.conversationId) this.sendFileMessage(file);
-            }, { once: true });
-            document.body.appendChild(input);
-            input.click();
+            const selection = chooseFile({ count: 1,
+                success: ({ tempFiles }) => {
+                    const file = tempFiles?.[0];
+                    if (file && !this.disposed && conversationId === this.conversationId) this.sendFileMessage(file);
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择文件失败'); },
+                complete: () => { this.filePicker = null; }
+            });
+            this.filePicker = selection?.pending ? selection : null;
             // #endif
         },
 
@@ -2394,29 +2393,33 @@ export default {
         },
 
         chooseImageMessage() {
-            uni.chooseImage({
+            const conversationId = this.conversationId;
+            this.mediaPicker = chooseImage({
                 count: 1,
                 sizeType: ['compressed', 'original'],
                 sourceType: ['album', 'camera'],
-                success: ({ tempFilePaths }) => {
-                    const filePath = tempFilePaths?.[0];
-                    if (filePath) {
-                        this.sendMediaMessage(filePath, 2);
-                    }
-                }
+                success: async result => {
+                    try {
+                        const filePath = result.tempFilePaths?.[0];
+                        if (filePath && !this.disposed && conversationId === this.conversationId) await this.sendMediaMessage(filePath, 2);
+                    } finally { result.release?.(); }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择图片失败'); }
             });
         },
 
         chooseVideoMessage() {
-            uni.chooseVideo({
+            const conversationId = this.conversationId;
+            this.mediaPicker = chooseVideo({
                 sourceType: ['album', 'camera'],
                 compressed: true,
                 maxDuration: 60,
-                success: ({ tempFilePath }) => {
-                    if (tempFilePath) {
-                        this.sendMediaMessage(tempFilePath, 5);
-                    }
-                }
+                success: async result => {
+                    try {
+                        if (result.tempFilePath && !this.disposed && conversationId === this.conversationId) await this.sendMediaMessage(result.tempFilePath, 5);
+                    } finally { result.release?.(); }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择视频失败'); }
             });
         },
 

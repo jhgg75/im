@@ -127,8 +127,10 @@
     visibility: hidden;
 }
 
-.message-load-error { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 20px; color: var(--wx-text-2); font-size: 13px; }
-.message-load-error .message-retry { margin: 0; padding: 6px 16px; border-radius: 5px; background: var(--wx-input); color: var(--wx-text); font-size: 13px; line-height: 20px; }
+.message-load-error { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 20px; color: var(--wx-text-2); font-size: 13px; }
+.message-load-error .message-retry { display: inline-flex; align-items: center; justify-content: center; flex: none; width: auto; min-width: 68px; height: 26px; min-height: 26px; margin: 0; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--wx-link); font-size: 12px; line-height: 18px; }
+.message-load-error .message-retry:hover { background: var(--wx-pressed); }
+.message-load-error .message-retry:focus-visible { outline: 1px solid var(--wx-link); outline-offset: 2px; }
 
 .message-list {
     display: flex;

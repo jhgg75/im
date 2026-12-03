@@ -29,9 +29,9 @@
                         <image class="preview-image" :src="image" mode="aspectFill" />
                         <button class="remove-image" :disabled="publishing" :aria-label="`移除第 ${index + 1} 张图片`" @click="removeImage(index)">×</button>
                     </view>
-                    <button v-if="selectedImages.length < 9" class="add-cell" :disabled="publishing" aria-label="添加图片" @click="chooseImages('album')">
+                    <button v-if="selectedImages.length < 9" class="add-cell" :disabled="publishing" :aria-label="imageSource === 'camera' ? '拍摄图片' : '添加图片'" @click="chooseImages(imageSource)">
                         <text class="plus-mark" aria-hidden="true">＋</text>
-                        <text class="add-label">添加图片</text>
+                        <text class="add-label">{{ imageSource === 'camera' ? '拍摄图片' : '添加图片' }}</text>
                     </button>
                 </view>
             </view>
@@ -42,6 +42,7 @@
 <script>
 import { momentApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
+import { chooseImage, supportsCameraCapture } from '@/utils/mediaPicker.js';
 
 export default {
     data() {
@@ -50,6 +51,8 @@ export default {
             draft: '',
             selectedImages: [],
             selectedFiles: {},
+            selectedReleases: {},
+            imageSource: 'album',
             publishing: false
         };
     },
@@ -61,28 +64,36 @@ export default {
     onLoad(options = {}) {
         const info = uni.getSystemInfoSync();
         this.statusBarHeight = info.statusBarHeight || 0;
-        if (options.source === 'camera' || options.source === 'album') {
-            this.$nextTick(() => this.chooseImages(options.source));
-        }
+        // A lazy route can outlive transient user activation. Open native pickers
+        // from the visible button's click, never automatically during page loading.
+        this.imageSource = options.source === 'camera' && supportsCameraCapture() ? 'camera' : 'album';
+    },
+    onUnload() {
+        this.imagePicker?.cancel?.();
+        this.selectedImages.forEach(path => this.selectedReleases[path]?.(path));
     },
     methods: {
         chooseImages(source = 'album') {
-            if (this.publishing) return;
-            uni.chooseImage({
+            if (this.publishing || this.selectedImages.length >= 9) return;
+            this.imagePicker = chooseImage({
                 count: Math.max(1, 9 - this.selectedImages.length),
                 sizeType: ['compressed'],
                 sourceType: [source],
                 success: (res) => {
                     const paths = res?.tempFilePaths || [];
-                    paths.forEach((path, index) => { this.selectedFiles[path] = res.tempFiles?.[index]; });
+                    paths.forEach((path, index) => { this.selectedFiles[path] = res.tempFiles?.[index]; this.selectedReleases[path] = res.release; });
                     this.selectedImages = [...this.selectedImages, ...paths].slice(0, 9);
-                }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择图片失败'); }
             });
         },
 
         removeImage(index) {
             if (this.publishing) return;
-            this.selectedImages.splice(index, 1);
+            const [path] = this.selectedImages.splice(index, 1);
+            this.selectedReleases[path]?.(path);
+            delete this.selectedReleases[path];
+            delete this.selectedFiles[path];
         },
 
         async publishMoment() {

@@ -105,6 +105,8 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 构建 H5 后运行 `node desktop/tests/loading-skeleton-smoke.cjs`。脚本启动临时 SQLite API、同源代理和独立 Electron 配置，创建本次专用账号及数据，分别暂停首屏模块、懒加载页面和业务接口，检查深浅色启动、通讯录各分组、首次消息、朋友圈与缓存刷新、选择和资料弹窗、群邀请的加载取消边界、接口失败重试及空消息状态。还覆盖窄屏群列表、好友申请和聊天消息，以及页面模块失败后的主题与重试。截图和诊断仅写入被 Git 忽略的 `.dbg/loading-skeleton-*`，不操作正式客户端和线上账号。
 
+同一脚本会调用 `desktop/tests/media-picker-recovery-smoke.cjs`，在真实隔离 Electron 中验证聊天发送文件、账号头像、朋友圈多图与窄屏头像的取消后重选、旧 WebView 焦点回退、实际上传预览、临时 URL 释放以及紧凑重试按钮。`node frontend/chat/tests/media-picker-recovery-checks.cjs` 覆盖取消、重复点击、路由切换和 PC/移动拍摄参数；`node frontend/chat/tests/history-media-cache-checks.cjs` 覆盖文本缓存验证、媒体缓存单次读取、撤回和权限失败。
+
 ## 客户端版本与升级验收
 
 `node tests/acceptance/desktop-releases-acceptance.mjs` 使用临时 SQLite 数据库，验证旧库升级、管理员权限、上传与大小边界、版本顺序、不可变发布、撤回、签名、Range 和差分 blockmap 路径，以及重启后的密钥与记录保留。`IM_TEST_HOST_DLL` 可指定当前发布的 Host。设置 `IM_RELEASE_UI_SCRIPT=desktop/tests/admin-releases-smoke.cjs` 可在同一隔离流程中验收后台真实上传与发布页面。SQL Server 的同等迁移尚需在对应环境验证。

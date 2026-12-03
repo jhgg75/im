@@ -37,6 +37,7 @@ import EmojiText from '@/components/EmojiText.vue';
 import { emojiList } from '@/utils/emoji.js';
 import { momentApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
+import { chooseImage } from '@/utils/mediaPicker.js';
 
 let imageSequence = 0;
 const emojis = emojiList;
@@ -51,6 +52,10 @@ export default {
         canPublish() {
             return !!this.draft.trim() || this.selectedImages.length > 0;
         }
+    },
+    beforeUnmount() {
+        this.imagePicker?.cancel?.();
+        this.selectedImages.forEach(image => image.release?.(image.path));
     },
     methods: {
         rememberSelection() {
@@ -87,13 +92,14 @@ export default {
         chooseImages() {
             if (this.publishing || this.selectedImages.length >= 9) return;
             this.showEmoji = false;
-            uni.chooseImage({
+            this.imagePicker = chooseImage({
                 count: 9 - this.selectedImages.length,
                 sizeType: ['compressed'],
                 sourceType: ['album'],
                 success: result => {
-                    const images = (result.tempFilePaths || []).map((path, index) => ({ id: ++imageSequence, path, file: result.tempFiles?.[index], size: result.tempFiles?.[index]?.size || 0 }));
+                    const images = (result.tempFilePaths || []).map((path, index) => ({ id: ++imageSequence, path, file: result.tempFiles?.[index], size: result.tempFiles?.[index]?.size || 0, release: result.release }));
                     const acceptable = images.filter(image => image.size <= 20 * 1024 * 1024);
+                    images.filter(image => image.size > 20 * 1024 * 1024).forEach(image => image.release?.(image.path));
                     if (acceptable.length !== images.length) this.error = '部分图片超过20 MB，未添加；请确认下方图片后再发布。';
                     this.selectedImages = [...this.selectedImages, ...acceptable].slice(0, 9);
                     if (acceptable.length === images.length) this.error = '';
@@ -104,7 +110,10 @@ export default {
             });
         },
         removeImage(index) {
-            if (!this.publishing) this.selectedImages.splice(index, 1);
+            if (!this.publishing) {
+                const [image] = this.selectedImages.splice(index, 1);
+                image?.release?.(image.path);
+            }
         },
         previewImage(index) {
             uni.previewImage({ current: index, urls: this.selectedImages.map(image => image.path) });

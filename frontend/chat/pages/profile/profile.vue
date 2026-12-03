@@ -54,6 +54,7 @@ import { userApi } from '@/utils/api.js';
 import { getToken, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
+import { chooseImage } from '@/utils/mediaPicker.js';
 
 export default {
     // #ifdef H5
@@ -86,6 +87,7 @@ export default {
         this.bootstrap();
     },
     onUnload() {
+        this.avatarPicker?.cancel?.();
         this.stopWebLayout?.();
         this.stopWebLayout = null;
     },
@@ -126,7 +128,8 @@ export default {
         },
 
         chooseAvatar() {
-            uni.chooseImage({
+            if (this.avatarUploading) return;
+            this.avatarPicker = chooseImage({
                 count: 1,
                 sizeType: ['compressed'],
                 sourceType: ['album', 'camera'],
@@ -151,10 +154,12 @@ export default {
                         console.error('上传头像失败', error);
                         showToast(error.message || '上传失败');
                     } finally {
+                        res.release?.();
                         this.avatarUploading = false;
                         uni.hideLoading();
                     }
-                }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择头像失败'); }
             });
         },
 

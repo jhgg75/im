@@ -74,6 +74,7 @@ import { emailValidationError } from '@/utils/registrationValidation.js';
 import { appearancePreference, setAppearanceMode } from '@/utils/theme.js';
 import { desktopFontSize, desktopSendShortcut, setDesktopFontSize, setDesktopSendShortcut } from '@/utils/desktopPreferences.js';
 import { clearLocalChatCache } from '@/utils/desktopCache.js';
+import { chooseImage } from '@/utils/mediaPicker.js';
 
 export default {
     components: { UiIcon, CopyableAccount },
@@ -102,7 +103,7 @@ export default {
     },
     watch: { busy(value) { this.$emit('busy-change', value); } },
     mounted() { this.loadCurrentProfile(); },
-    beforeUnmount() { this.disposed = true; this.$emit('busy-change', false); },
+    beforeUnmount() { this.disposed = true; this.avatarPicker?.cancel?.(); this.$emit('busy-change', false); },
     methods: {
         clearCache() {
             if (this.clearingCache) return;
@@ -157,10 +158,12 @@ export default {
         },
         chooseAvatar() {
             if (this.busy) return;
-            uni.chooseImage({ count: 1, sizeType: ['compressed'], sourceType: ['album'], success: result => {
-                const file = result.tempFilePaths?.[0];
-                if (file && !this.disposed) this.uploadAvatar(file);
-            } });
+            this.avatarPicker = chooseImage({ count: 1, sizeType: ['compressed'], sourceType: ['album'], success: async result => {
+                try {
+                    const file = result.tempFilePaths?.[0];
+                    if (file && !this.disposed) await this.uploadAvatar(file);
+                } finally { result.release?.(); }
+            }, fail: error => { if (!this.disposed && !error.errMsg?.includes('cancel')) this.profileError = error.errMsg || '选择头像失败'; } });
         },
         async uploadAvatar(file) {
             if (this.busy) return;
