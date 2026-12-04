@@ -646,6 +646,8 @@
   "语言": "Language",
   "语音发送中...": "Sending voice message...",
   "语音播放失败": "Could not play the voice message",
+  "请再次点击播放语音": "Tap the voice message again to play",
+  "语音加载超时，请重试": "Voice message loading timed out. Please try again",
   "语音暂不可用": "Voice message temporarily unavailable",
   "请使用 HTTPS 访问 IM 服务": "Use HTTPS to connect to IM",
   "请允许浏览器访问麦克风": "Allow your browser to access the microphone",
