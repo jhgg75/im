@@ -899,5 +899,6 @@
   "待发送消息过多，请稍后再试": "Too many pending messages. Please try again shortly",
   "登录状态已改变，请重新登录后发送": "Your login session changed. Sign in again before sending",
   "消息发送标识无效": "Invalid message send identifier",
-  "消息发送标识已用于另一条消息": "This send identifier belongs to another message"
+  "消息发送标识已用于另一条消息": "This send identifier belongs to another message",
+  "企业微信": "WeCom"
 }

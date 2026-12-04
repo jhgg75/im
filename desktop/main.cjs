@@ -46,6 +46,7 @@ let oauthReturn;
 let pendingOAuthLaunch;
 let localChatCache;
 let trayActionTimer;
+let activeAppearance;
 const iconPath = path.join(__dirname, 'assets/icon.ico');
 const connectionUrl = pathToFileURL(path.join(__dirname, 'connection.html')).href;
 function readConfiguration() {
@@ -76,6 +77,7 @@ function showConnection(error = '') {
 
 function createChatWindow() {
     if (window && !window.isDestroyed()) return;
+    activeAppearance = undefined;
     window = new BrowserWindow({
         width: 1180, height: 800, minWidth: 960, minHeight: 640, show: false,
         title: '', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
@@ -383,12 +385,13 @@ else {
             pendingTrayAction = null; clearTimeout(trayActionTimer); restoreWindow(window);
         });
         ipcMain.on('chat:appearance', (event, mode) => {
-            if (trustedChatSender(event) && (mode === 'light' || mode === 'dark') && nativeTheme.themeSource !== mode) {
-                nativeTheme.themeSource = mode;
-                window.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#ededed');
-                if (process.platform === 'win32') window.setTitleBarOverlay({ color: mode === 'dark' ? '#252526' : '#e0e0e0', symbolColor: mode === 'dark' ? '#ddd' : '#333', height: 30 });
-                connectionWindow?.setBackgroundColor(mode === 'dark' ? '#1e1e1f' : '#f5f5f5');
-            }
+            if (!trustedChatSender(event) || !['light', 'dark', 'wecom'].includes(mode) || activeAppearance === mode) return;
+            activeAppearance = mode;
+            const dark = mode === 'dark';
+            nativeTheme.themeSource = dark ? 'dark' : 'light';
+            window.setBackgroundColor(dark ? '#1e1e1f' : mode === 'wecom' ? '#f5f7fa' : '#ededed');
+            if (process.platform === 'win32') window.setTitleBarOverlay({ color: dark ? '#252526' : mode === 'wecom' ? '#f5f7fa' : '#e0e0e0', symbolColor: dark ? '#ddd' : '#333', height: 30 });
+            connectionWindow?.setBackgroundColor(dark ? '#1e1e1f' : '#f5f5f5');
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
         ipcMain.handle('chat:oauth-register', (event, flow) => {

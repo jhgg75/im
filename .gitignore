@@ -48,6 +48,7 @@ backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads/
 .oauth.env
 deploy/.ip-https/
 deploy/__pycache__/
+tests/load/__pycache__/
 desktop/node_modules/
 desktop/build-config.json
 desktop/app-update.yml

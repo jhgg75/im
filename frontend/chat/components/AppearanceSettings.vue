@@ -17,7 +17,7 @@
                 <view
                     v-if="!compact"
                     class="mode-symbol"
-                    :class="choice.value === 'light' ? 'mode-symbol-light' : 'mode-symbol-dark'"
+                    :class="`mode-symbol-${choice.value}`"
                     aria-hidden="true"
                 ><text>{{ choice.icon }}</text></view>
                 <text class="mode-label">{{ $ui(choice.label) }}</text>
@@ -28,11 +28,13 @@
 </template>
 
 <script>
-import { appearanceMode, setAppearanceMode } from '@/utils/theme.js';
+import { appearancePreference, setAppearanceMode } from '@/utils/theme.js';
 
 const choices = [
     { value: 'light', label: '浅色模式', icon: '☀' },
-    { value: 'dark', label: '深色模式', icon: '☾' }
+    { value: 'dark', label: '深色模式', icon: '☾' },
+    { value: 'wecom', label: '企业微信', icon: '▦' },
+    { value: 'system', label: '跟随系统', icon: '◐' }
 ];
 
 export default {
@@ -44,7 +46,7 @@ export default {
     },
     computed: {
         mode() {
-            return appearanceMode.value;
+            return appearancePreference.value;
         }
     },
     methods: {
@@ -116,6 +118,9 @@ export default {
     color: var(--wx-link);
     background: var(--wx-input);
 }
+
+.mode-symbol-wecom { color: #2785f5; background: #dbeaf7; }
+.mode-symbol-system { color: var(--wx-text-2); background: var(--wx-input); }
 
 .mode-label {
     flex: 1;
