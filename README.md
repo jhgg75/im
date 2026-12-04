@@ -34,6 +34,8 @@
 <details>
 <summary>查看更多页面</summary>
 
+![Vben 默认登录页](docs/images/admin-login.png)
+
 ![Vben 系统概览](docs/images/admin-overview.png)
 
 ![ChineseBQB 表情库](docs/images/sticker-library.png)

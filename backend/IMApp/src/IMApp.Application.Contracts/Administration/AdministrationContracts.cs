@@ -53,7 +53,7 @@ public sealed class AdministrationPage
     public int PageNumber { get; init; } = 1;
 
     [Range(1, 100)]
-    public int PageSize { get; init; } = 20;
+    public int PageSize { get; init; } = 10;
 
     [StringLength(100)]
     public string? Keyword { get; init; }

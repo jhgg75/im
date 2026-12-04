@@ -14,7 +14,12 @@ export const menus: MenuRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/login', name: 'Login', component: () => import('./views/LoginView.vue'), meta: { title: '登录' } },
+    {
+      path: '/login', component: () => import('./auth-layout.vue'),
+      children: [
+        { path: '', name: 'Login', component: () => import('./views/LoginView.vue'), meta: { title: '登录' } },
+      ],
+    },
     { path: '/', component: () => import('./layout.vue'), redirect: '/overview', children: [
       { path: 'overview', name: 'Overview', component: () => import('./views/OverviewView.vue'), meta: { title: '系统概览' } },
       { path: 'users', name: 'Users', component: () => import('./views/DirectoryView.vue'), props: { kind: 'users' }, meta: { title: '用户管理' } },
