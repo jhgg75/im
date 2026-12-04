@@ -6,26 +6,28 @@
                     class="back-button"
                     role="button"
                     tabindex="0"
-                    aria-label="返回"
+                    :aria-label="$ui('返回')"
                     @tap="goBack"
                     @keydown.enter.prevent="goBack"
                     @keydown.space.prevent="goBack"
                 >
                     <view class="back-chevron" aria-hidden="true"></view>
                 </button>
-                <text class="settings-title">设置</text>
+                <text class="settings-title">{{ $ui('设置') }}</text>
             </view>
         </view>
 
         <view class="settings-content">
+            <LanguageSettings />
             <AppearanceSettings />
-            <view class="account-settings"><text class="account-title">账号</text><button class="logout-button" :disabled="loggingOut" @tap="logout">{{ loggingOut ? '正在退出...' : '退出登录' }}</button></view>
+            <view class="account-settings"><text class="account-title">{{ $ui('账号') }}</text><button class="logout-button" :disabled="loggingOut" @tap="logout">{{ loggingOut ? $ui('正在退出...') : $ui('退出登录') }}</button></view>
         </view>
     </view>
 </template>
 
 <script>
 import AppearanceSettings from '@/components/AppearanceSettings.vue';
+import LanguageSettings from '@/components/LanguageSettings.vue';
 import { authApi } from '@/utils/api.js';
 import { clearAuth } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
@@ -34,7 +36,7 @@ import { getWebLayout } from '@/utils/webLayout.js';
 // #endif
 
 export default {
-    components: { AppearanceSettings },
+    components: { AppearanceSettings, LanguageSettings },
     data() {
         return {
             statusBarHeight: 0,

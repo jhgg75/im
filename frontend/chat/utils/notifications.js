@@ -12,23 +12,8 @@ export function notifyIncomingFriendRequest(payload) {
 
 export async function ensureNotificationPermission() {
     // #ifdef H5
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-        return false;
-    }
-
-    if (Notification.permission === 'granted') {
-        uni.setStorageSync(NOTIFICATION_PERMISSION_KEY, true);
-        return true;
-    }
-
-    if (Notification.permission === 'denied') {
-        return false;
-    }
-
-    const permission = await Notification.requestPermission();
-    const granted = permission === 'granted';
-    uni.setStorageSync(NOTIFICATION_PERMISSION_KEY, granted);
-    return granted;
+    // PC/Web reminders stay inside IM; do not request permission for OS message toasts.
+    return false;
     // #endif
 
     // #ifdef APP-PLUS
@@ -48,25 +33,6 @@ export async function notifyIncomingMessage(payload, desktopSender = payload?.se
     // #ifdef H5
     // The desktop host owns taskbar/tray attention, including on the HTTP trial site.
     if (typeof window !== 'undefined') window.imDesktop?.notifyIncomingMessage(desktopSender, desktopSender ? body : '');
-    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        return;
-    }
-
-    const granted = await ensureNotificationPermission();
-    if (!granted || typeof window === 'undefined' || !('Notification' in window)) {
-        return;
-    }
-
-    const notification = new Notification(title, {
-        body,
-        tag: payload.conversationId || payload.id,
-        renotify: true
-    });
-
-    notification.onclick = () => {
-        window.focus();
-        notification.close();
-    };
     return;
     // #endif
 

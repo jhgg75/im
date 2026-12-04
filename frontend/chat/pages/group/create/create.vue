@@ -5,17 +5,16 @@
         <!-- #endif -->
         <template v-if="!desktop">
         <view class="top-bar">
-            <button class="cancel-btn" @tap="goBack">取消</button>
-            <text class="headline title">发起群聊</text>
-            <button class="done-btn" :disabled="!canCreate" @tap="createGroupConversation">
-                完成{{ selectedMemberIds.length ? `（${selectedMemberIds.length}）` : '' }}
+            <button class="cancel-btn" @tap="goBack">{{ $ui('取消') }}</button>
+            <text class="headline title">{{ $ui('发起群聊') }}</text>
+            <button class="done-btn" :disabled="!canCreate" @tap="createGroupConversation">{{ $ui('完成{n0}', { n0: (selectedMemberIds.length ? `（${selectedMemberIds.length}）` : '') }) }}
             </button>
         </view>
 
         <view class="search-box">
             <view class="search-inner">
                 <view class="search-icon" aria-hidden="true"></view>
-                <input v-model.trim="keyword" class="search-input" placeholder="搜索联系人" placeholder-class="field-placeholder" confirm-type="search" />
+                <input v-model.trim="keyword" class="search-input" :placeholder="$ui('搜索联系人')" placeholder-class="field-placeholder" confirm-type="search" />
             </view>
         </view>
 
@@ -26,10 +25,11 @@
             scroll-with-animation
         >
             <view class="scroll-content member-scroll-content">
-                <view class="section-caption">选择联系人</view>
+                <view class="section-caption">{{ $ui('选择联系人') }}</view>
 
-                <view v-if="loading" class="empty-card">正在加载通讯录...</view>
-                <view v-else-if="!contactSections.length" class="empty-card">没有可选择的好友</view>
+                <LoadingSkeleton v-if="loading && !contacts.length" :label="$ui('正在加载通讯录')" :rows="6" />
+                <view v-else-if="loadError && !contacts.length" class="empty-card" role="alert"><text>{{ $ui(loadError) }}</text><button @tap="loadContacts">{{ $ui('重新加载') }}</button></view>
+                <view v-else-if="!contactSections.length" class="empty-card">{{ $ui('没有可选择的好友') }}</view>
                 <view v-else class="member-list">
                     <view v-for="section in contactSections" :key="section.letter" class="contact-section">
                         <view class="section-letter" :id="sectionId(section.letter)">{{ section.letter }}</view>
@@ -51,7 +51,7 @@
         </scroll-view>
 
         <view v-if="indexLetters.length" class="alphabet-index">
-            <button class="alphabet-item search-index" aria-label="跳回联系人列表顶部" @tap.stop="scrollToTop">⌕</button>
+            <button class="alphabet-item search-index" :aria-label="$ui('跳回联系人列表顶部')" @tap.stop="scrollToTop">⌕</button>
             <button
                 v-for="letter in indexLetters"
                 :key="letter"
@@ -66,6 +66,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import { contactApi, conversationApi } from '@/utils/api.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 // #ifdef H5
@@ -84,6 +86,7 @@ export default {
             stopWebLayout: null,
             currentUserId: '',
             loading: false,
+            loadError: '',
             creating: false,
             contacts: [],
             keyword: '',
@@ -167,9 +170,11 @@ export default {
         async loadContacts() {
             if (this.loading) return;
             this.loading = true;
+            this.loadError = '';
             try {
                 this.contacts = await contactApi.getMine();
             } catch (error) {
+                this.loadError = error.message || '加载联系人失败';
                 showToast(error.message || '加载联系人失败');
             } finally {
                 this.loading = false;
@@ -221,7 +226,7 @@ export default {
             });
         },
         displayContactName(item) {
-            return item.alias || item.nickname || item.username || '好友';
+            return item.alias || item.nickname || item.username || translateUi('好友');
         },
         getInitialLetter(value) {
             const firstChar = (value || '').trim().charAt(0);

@@ -46,14 +46,19 @@ public class Message : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomai
         MessageType type,
         string content,
         string? extraData = null,
-        Guid? replyToMessageId = null)
+        Guid? replyToMessageId = null,
+        Guid? messageId = null)
     {
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("消息内容不能为空", nameof(content));
+        if (messageId == Guid.Empty)
+        {
+            throw new ArgumentException("消息发送标识无效", nameof(messageId));
+        }
         
         var message = new Message
         {
-            Id = Guid.NewGuid(),
+            Id = messageId ?? Guid.NewGuid(),
             ConversationId = conversationId,
             SenderId = senderId,
             Sequence = sequence,
@@ -68,6 +73,16 @@ public class Message : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomai
         message.AddDomainEvent(new Events.MessageCreatedEvent(message.Id, conversationId, senderId, type));
         
         return message;
+    }
+
+    public void EnsureSameSend(Guid senderId, Guid conversationId, MessageType type,
+        string content, string? extraData, Guid? replyToMessageId)
+    {
+        if (SenderId != senderId || ConversationId != conversationId || Type != type ||
+            Content != content || ExtraData != extraData || ReplyToMessageId != replyToMessageId)
+        {
+            throw new InvalidOperationException("消息发送标识已用于另一条消息");
+        }
     }
     
     public void UpdateStatus(MessageStatus status)

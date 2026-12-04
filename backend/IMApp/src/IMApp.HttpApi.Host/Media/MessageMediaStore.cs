@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
 using IMApp.HttpApi.Media;
 using IMApp.EntityFrameworkCore.Services;
 
@@ -9,17 +11,24 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
 {
     private const int BlockSize = 64 * 1024;
     private const int HeaderSize = sizeof(long) + MessageContentProtector.BlockOverhead;
-    private static readonly string[] Categories = ["images", "videos", "audios"];
+    private static readonly string[] Categories = ["images", "videos", "audios", "files"];
+    private readonly SemaphoreSlim[] _indexLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private readonly string _root = configuration["ChatEncryption:MediaPath"]
         ?? Path.Combine(environment.ContentRootPath, "data", "message-media");
 
     public async Task<long> SaveAsync(string category, string name, Stream source, long maxLength, CancellationToken cancellationToken)
+        => (await SaveCoreAsync(category, name, source, maxLength, null, null, cancellationToken)).Size;
+
+    private async Task<StoredMediaUpload> SaveCoreAsync(string category, string name, Stream source, long maxLength,
+        string? expectedHash, long? expectedSize, CancellationToken cancellationToken)
     {
         var path = GetPath(category, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var identity = $"{category}/{name}";
         long length = 0;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        string digest;
         try
         {
             await using (var target = System.IO.File.Create(temporaryPath))
@@ -39,6 +48,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
                     {
                         throw new InvalidDataException("聊天附件超出大小限制");
                     }
+                    hash.AppendData(buffer, 0, size);
                     await target.WriteAsync(protector.ProtectBytes(buffer.AsSpan(0, size), AssociatedData(identity, index)), cancellationToken);
                 }
 
@@ -47,19 +57,104 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
                     throw new InvalidDataException("请选择要发送的文件");
                 }
 
+                digest = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                if ((expectedSize.HasValue && expectedSize != length) ||
+                    (expectedHash != null && !string.Equals(expectedHash, digest, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidDataException("文件校验失败，请重新选择文件");
+                }
+
                 var header = new byte[sizeof(long)];
                 BinaryPrimitives.WriteInt64LittleEndian(header, length);
                 target.Position = 0;
                 await target.WriteAsync(protector.ProtectBytes(header, AssociatedData(identity, -1)), cancellationToken);
             }
             System.IO.File.Move(temporaryPath, path, overwrite: true);
-            return length;
+            return new StoredMediaUpload(name, length, digest, false);
         }
         finally
         {
             System.IO.File.Delete(temporaryPath);
         }
     }
+
+    public async Task<StoredMediaUpload> SaveUploadAsync(Guid owner, string category, string extension, Stream source,
+        long maxLength, string? expectedHash, long? expectedSize, CancellationToken cancellationToken)
+    {
+        var name = $"{owner:N}_{Guid.NewGuid():N}{extension}";
+        var saved = await SaveCoreAsync(category, name, source, maxLength, expectedHash, expectedSize, cancellationToken);
+        var gate = IndexLock(saved.Sha256);
+        var committed = false;
+        var entered = false;
+        try
+        {
+            await gate.WaitAsync(cancellationToken);
+            entered = true;
+            var existing = await FindUploadAsync(owner, category, extension, saved.Sha256, saved.Size, cancellationToken);
+            if (existing != null)
+            {
+                return existing;
+            }
+            var index = IndexPath(owner, category, extension, saved.Sha256);
+            Directory.CreateDirectory(Path.GetDirectoryName(index)!);
+            var temporary = index + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await File.WriteAllTextAsync(temporary, protector.Protect(JsonSerializer.Serialize(saved), IndexPurpose(owner, category, extension, saved.Sha256)), cancellationToken);
+                File.Move(temporary, index, true);
+                committed = true;
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+            return saved;
+        }
+        finally
+        {
+            if (entered)
+            {
+                gate.Release();
+            }
+            if (!committed)
+            {
+                File.Delete(GetPath(category, saved.Name));
+            }
+        }
+    }
+
+    public async Task<StoredMediaUpload?> FindUploadAsync(Guid owner, string category, string extension, string hash, long size,
+        CancellationToken cancellationToken)
+    {
+        if (owner == Guid.Empty || hash.Length != 64 || !hash.All(Uri.IsHexDigit) || size <= 0 ||
+            !MessageMediaName.IsValid(category, $"{owner:N}_{Guid.Empty:N}{extension}"))
+        {
+            throw new InvalidDataException("文件校验参数无效");
+        }
+        hash = hash.ToLowerInvariant();
+        var index = IndexPath(owner, category, extension, hash);
+        if (!File.Exists(index))
+        {
+            return null;
+        }
+        await using var indexStream = new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, true);
+        using var indexReader = new StreamReader(indexStream);
+        var saved = JsonSerializer.Deserialize<StoredMediaUpload>(protector.Unprotect(await indexReader.ReadToEndAsync(cancellationToken), IndexPurpose(owner, category, extension, hash)));
+        if (saved == null || saved.Sha256 != hash || saved.Size != size || !saved.Name.StartsWith($"{owner:N}_", StringComparison.Ordinal) ||
+            !MessageMediaName.IsValid(category, saved.Name) || !File.Exists(GetPath(category, saved.Name)))
+        {
+            return null;
+        }
+        // Read and authenticate the stored length without decrypting the whole attachment.
+        using var stream = Open(category, saved.Name);
+        return stream?.Length == size ? saved with { Reused = true } : null;
+    }
+
+    private SemaphoreSlim IndexLock(string hash) => _indexLocks[Convert.ToByte(hash[..2], 16) % _indexLocks.Length];
+    private string IndexPath(Guid owner, string category, string extension, string hash) =>
+        Path.Combine(_root, "upload-index", owner.ToString("N"), category, hash + extension + ".enc");
+    private static string IndexPurpose(Guid owner, string category, string extension, string hash) =>
+        $"upload-index:v1:{owner:N}:{category}:{extension}:{hash}";
 
     public Stream? Open(string category, string name)
     {

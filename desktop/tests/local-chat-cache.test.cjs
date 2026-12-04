@@ -1,0 +1,72 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');const path=require('node:path');
+const {randomUUID,randomBytes,createCipheriv,createDecipheriv}=require('node:crypto');
+const {createLocalChatCache,createDesktopChatCache}=require('../local-chat-cache.cjs');
+const protector=randomBytes(32);
+const protectKey=text=>{const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',protector,iv);return Buffer.concat([iv,cipher.update(text),cipher.final(),cipher.getAuthTag()]);};
+const unprotectKey=bytes=>{const cipher=createDecipheriv('aes-256-gcm',protector,bytes.subarray(0,12));cipher.setAuthTag(bytes.subarray(-16));return Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]).toString();};
+const safeStorage={encryptString:protectKey,decryptString:unprotectKey,isEncryptionAvailable:()=>true};
+test('Date folders persist encrypted pages, isolate server/account, and reject stale recall writes and traversal',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-cache-unit-'));
+    const user=randomUUID(),conversationId=randomUUID(),query={conversationId,beforeSequence:null,count:30};
+    const page={cacheVersion:'A'.repeat(64),messages:[{id:randomUUID(),conversationId,sequence:1,type:1,content:'private-cache-secret-测试',createdAt:'2026-11-30T12:00:00Z'}],hasMore:false};
+    const factory=()=>createLocalChatCache({root,protectKey,unprotectKey});
+    const disk=factory(),store=disk.open('https://one.test',user);
+    assert.equal(await store.putPage(query,page,0),true);
+    assert.equal((await factory().open('https://one.test',user).getPage(query)).page.messages[0].content,page.messages[0].content);
+    assert.equal((await disk.open('https://two.test',user).getPage(query)).page,null);
+    assert.equal((await disk.open('https://one.test',randomUUID()).getPage(query)).page,null);
+    const files=await fs.readdir(store.folder,{recursive:true});assert(files.some(name=>name.includes('2026-11-30')));
+    for(const file of files){const target=path.join(store.folder,file);if((await fs.stat(target)).isFile())assert(!(await fs.readFile(target)).includes(Buffer.from(page.messages[0].content)));}
+    await store.invalidate(conversationId);assert.equal(await store.putPage(query,page,0),false);assert.equal((await store.getPage(query)).page,null);
+    await assert.rejects(store.getPage({...query,conversationId:'../../other'}));
+    await store.putPage(query,{...page,messages:[{...page.messages[0],recalledAt:new Date().toISOString(),mediaReference:'secret-ref'}]},1);
+    const recalled=(await store.getPage(query)).page.messages[0];assert.equal(recalled.content,'');assert.equal(recalled.mediaReference,null);
+    const entry=(await fs.readdir(path.join(store.folder,'messages','2026-11-30')))[0];await fs.writeFile(path.join(store.folder,'messages','2026-11-30',entry),'corrupt');
+    assert.equal((await store.getPage(query)).page,null);
+});
+test('Protected image cache revalidates every hit and rejects revocation, wrong origin and old account handles',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-image-cache-unit-'));const user=randomUUID();let allowed=true,full=0,ranges=0;
+    const token='test-'.repeat(10),url='https://one.test/api/messages/media/protected_ticket';
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://one.test',nativeImage:{createFromBuffer:()=>({getSize:()=>({width:2,height:1})})},fetch:async(url,options)=>{
+        if(url.endsWith('/api/users/me'))return Response.json({success:true,data:{id:user}});
+        if(!allowed)return new Response('',{status:403});
+        if(options.headers.Range){ranges++;return new Response(Buffer.from([1]),{status:206,headers:{'content-type':'image/png'}});}
+        full++;return new Response(Buffer.from([1,2,3,4]),{headers:{'content-type':'image/png'}});
+    }});
+    const handle=await controller.open(token),image={key:'chat:sample',url,createdAt:'2026-12-01'};
+    assert.equal((await controller.image(handle,image)).cacheHit,false);assert.equal((await controller.image(handle,image)).cacheHit,true);assert.equal(full,1);assert.equal(ranges,1);
+    await assert.rejects(controller.image(handle,{...image,url:'https://other.test/api/messages/media/ticket'}));
+    allowed=false;await assert.rejects(controller.image(handle,image),/撤回/);
+    controller.reset();await assert.rejects(controller.image(handle,image),/失效/);
+});
+test('Cache quota evicts data and a clear removes stored bodies',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-cache-quota-'));
+    const store=createLocalChatCache({root,protectKey,unprotectKey,maxBytes:80}).open('https://one.test',randomUUID());
+    const query={conversationId:randomUUID(),count:30,beforeSequence:null};
+    await store.putPage(query,{cacheVersion:'B'.repeat(64),messages:[]},0);assert.equal((await store.stats()).entries,0);
+    await store.clear();assert.equal((await store.stats()).bytes,0);
+});
+
+test('Older GUID account folders retain their keys and cached messages when promoted to IM account folders',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-cache-legacy-')),user=randomUUID();
+    const factory=()=>createLocalChatCache({root,protectKey,unprotectKey});
+    const store=factory().open('https://one.test',user),conversationId=randomUUID(),query={conversationId,count:30};
+    const page={cacheVersion:'D'.repeat(64),messages:[{id:randomUUID(),conversationId,type:1,content:'Preserve older encrypted history',createdAt:'2026-12-01'}]};
+    await store.putPage(query,page,0);
+    const legacy=path.join(root,path.basename(store.folder),user.toLowerCase());await fs.mkdir(path.dirname(legacy),{recursive:true});await fs.rename(store.folder,legacy);
+    const promoted=factory().open('https://one.test',user);
+    assert.equal((await promoted.getPage(query)).page.messages[0].content,page.messages[0].content);
+    assert.equal(path.basename(path.dirname(promoted.folder)),'im_'+user.replace(/-/g,''));await assert.rejects(fs.access(legacy));
+});
+
+test('WebP cache reads bounded container dimensions when nativeImage cannot decode it',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-webp-cache-')),user=randomUUID();
+    const bytes=Buffer.alloc(30);bytes.write('RIFF');bytes.writeUInt32LE(22,4);bytes.write('WEBPVP8X',8);bytes.writeUInt32LE(10,16);bytes.writeUIntLE(31,24,3);bytes.writeUIntLE(23,27,3);
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://one.test',nativeImage:{createFromBuffer:()=>({getSize:()=>({width:0,height:0})})},fetch:async url=>url.endsWith('/api/users/me')?Response.json({success:true,data:{id:user}}):new Response(bytes,{headers:{'content-type':'image/webp'}})});
+    const handle=await controller.open('webp-token-'.repeat(5)),image={key:'moment:sample',url:'https://one.test/api/moments/media/ticket'};
+    const cached=await controller.image(handle,image);assert.equal(cached.width,32);assert.equal(cached.height,24);assert(cached.dataUrl.startsWith('data:image/webp;base64,'));
+    assert.equal((await controller.image(handle,image)).cacheHit,true);
+});

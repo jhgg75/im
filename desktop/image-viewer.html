@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src http: https:; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+    <title>图片预览</title>
+    <link rel="stylesheet" href="image-viewer.css">
+</head>
+<body>
+    <header class="toolbar" aria-label="图片工具栏">
+        <button id="previous" aria-label="上一张" title="上一张">←</button>
+        <button id="next" aria-label="下一张" title="下一张">→</button>
+        <span id="position" class="position"></span>
+        <span class="separator"></span>
+        <button id="zoom-out" aria-label="缩小" title="缩小">−</button>
+        <span id="scale" class="scale"></span>
+        <button id="zoom-in" aria-label="放大" title="放大">＋</button>
+        <button id="actual" aria-label="原始尺寸" title="原始尺寸">1:1</button>
+        <button id="fit" aria-label="适应窗口" title="适应窗口">适应窗口</button>
+        <span class="separator"></span>
+        <button id="save" aria-label="图片另存为" title="图片另存为">另存为</button>
+        <span id="notice" role="status"></span>
+    </header>
+    <main id="canvas" class="canvas"><div class="surface"><img id="picture" alt="预览图片" draggable="false" hidden><p id="status" role="status">图片加载中…</p></div></main>
+    <script src="image-viewer.js"></script>
+</body>
+</html>

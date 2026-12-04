@@ -11,6 +11,8 @@ public class UserResponse
     public string? Avatar { get; set; }
     public string? PhoneNumber { get; set; }
     public string? Email { get; set; }
+    public string? Country { get; set; }
+    public string? Region { get; set; }
     public int Status { get; set; }
     public DateTime? LastSeenAt { get; set; }
     public DateTime CreatedAt { get; set; }

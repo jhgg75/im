@@ -1,3 +1,7 @@
+import { clearConversationCache } from './conversationCache.js';
+import { translateUi } from './i18n.js';
+import { normalizeAvatarFields } from './avatarUrl.js';
+
 const LOCAL_BASE_URL = import.meta.env.VITE_IM_API_URL || 'http://localhost:58034';
 const PRODUCTION_BASE_URL = import.meta.env.VITE_IM_API_URL || '';
 // #ifdef H5
@@ -61,6 +65,11 @@ export function setBaseUrl(url) {
     uni.setStorageSync(BASE_URL_KEY, normalizeBaseUrl(url));
 }
 
+export function normalizeResponseAvatars(value) {
+    const service = getBaseUrl() || (typeof window !== 'undefined' ? window.location?.origin : '');
+    return normalizeAvatarFields(value, service);
+}
+
 export function getToken() {
     return uni.getStorageSync(TOKEN_KEY) || '';
 }
@@ -84,11 +93,11 @@ export function getUserInfo() {
     }
 
     if (typeof raw === 'object') {
-        return raw;
+        return normalizeResponseAvatars(raw);
     }
 
     try {
-        return JSON.parse(raw);
+        return normalizeResponseAvatars(JSON.parse(raw));
     } catch (error) {
         console.error('解析用户信息失败', error);
         return null;
@@ -96,26 +105,45 @@ export function getUserInfo() {
 }
 
 export function setUserInfo(userInfo) {
-    uni.setStorageSync(USER_INFO_KEY, JSON.stringify(userInfo || {}));
+    uni.setStorageSync(USER_INFO_KEY, JSON.stringify(normalizeResponseAvatars(userInfo || {})));
     uni.$emit('my-profile-changed');
 }
 
 export function clearAuth() {
+    clearConversationCache();
+    // #ifdef H5
+    window.imDesktop?.closeImageViewer?.();
+    window.imDesktop?.chatCache?.reset?.().catch(error => console.warn('关闭缓存会话失败', error.message));
+    // #endif
     uni.removeStorageSync(TOKEN_KEY);
     uni.removeStorageSync(REFRESH_TOKEN_KEY);
     uni.removeStorageSync(USER_INFO_KEY);
     // #ifdef H5
     if (typeof window !== 'undefined') window.imDesktop?.setUnreadSummary?.(0, '');
+    if (typeof window !== 'undefined') window.imDesktop?.setPendingFriends?.(0);
     // #endif
     uni.$emit('my-profile-changed');
 }
 
 export function showToast(title, icon = 'none') {
     uni.showToast({
-        title,
+        title: translateUi(title),
         icon,
         duration: 1800
     });
+}
+
+export function showLoading(options) {
+    return uni.showLoading({ ...options, title: translateUi(options.title) });
+}
+
+export function showModal(options) {
+    return uni.showModal({ ...options, title: translateUi(options.title), content: translateUi(options.content),
+        confirmText: translateUi(options.confirmText || '确定'), cancelText: translateUi(options.cancelText || '取消') });
+}
+
+export function showActionSheet(options) {
+    return uni.showActionSheet({ ...options, itemList: options.itemList.map(item => translateUi(item)) });
 }
 
 function redirectToLogin() {
@@ -332,7 +360,9 @@ async function baseRequest({
     data,
     header = {},
     withAuth = true,
-    retryOnUnauthorized = true
+    retryOnUnauthorized = true,
+    responseType = 'text',
+    timeout = TIMEOUT
 }) {
     const requestHeader = {
         'Content-Type': 'application/json',
@@ -353,7 +383,9 @@ async function baseRequest({
             url: url.startsWith('http') ? url : `${getBaseUrl()}${url}`,
             method,
             data,
-            header: requestHeader
+            header: requestHeader,
+            responseType,
+            timeout
         });
     } catch (error) {
         console.error('网络请求失败', error);
@@ -377,6 +409,8 @@ async function baseRequest({
                 data,
                 header,
                 withAuth,
+                responseType,
+                timeout,
                 retryOnUnauthorized: false
             });
         } catch (error) {
@@ -398,13 +432,23 @@ async function baseRequest({
             throw new Error(extractErrorMessage(payload.data, extractErrorMessage(payload, '请求失败', statusCode), statusCode));
         }
 
-        return payload.data;
+        return normalizeResponseAvatars(payload.data);
     }
 
-    return payload;
+    return normalizeResponseAvatars(payload);
 }
 
 export const request = {
+    downloadFile(url) {
+        return new Promise((resolve, reject) => uni.downloadFile({
+            url: url.startsWith('http') ? url : `${getBaseUrl()}${url}`,
+            timeout: 120000,
+            success: response => response.statusCode === 200
+                ? resolve(response.tempFilePath)
+                : reject(new Error(getStatusMessage(response.statusCode, '下载失败'))),
+            fail: error => reject(new Error(normalizeNetworkError(error)))
+        }));
+    },
     get(url, data = {}, options = {}) {
         return baseRequest({
             url,
@@ -450,7 +494,7 @@ export const request = {
                 filePath,
                 name,
                 formData,
-                timeout: TIMEOUT,
+                timeout: options.timeout || TIMEOUT,
                 header: buildAuthHeader(options.header),
                 success: async (response) => {
                     const payload = parsePayload(response.data);
@@ -485,18 +529,18 @@ export const request = {
                             return;
                         }
 
-                        resolve(payload.data);
+                        resolve(normalizeResponseAvatars(payload.data));
                         return;
                     }
 
-                    resolve(payload);
+                    resolve(normalizeResponseAvatars(payload));
                 },
                 fail: (error) => reject(new Error(normalizeNetworkError(error)))
             });
         });
     },
 
-    async uploadBlob(url, file, name = 'file', formData = {}) {
+    async uploadBlob(url, file, name = 'file', formData = {}, options = {}) {
         if (typeof FormData === 'undefined' || typeof fetch === 'undefined') {
             throw new Error('当前环境不支持粘贴文件上传');
         }
@@ -505,14 +549,19 @@ export const request = {
         Object.keys(formData || {}).forEach((key) => body.append(key, formData[key]));
         body.append(name, file, file.name || 'clipboard-image.png');
 
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), options.timeout || 180000);
         let response;
         try {
             response = await fetch(url.startsWith('http') ? url : `${getBaseUrl()}${url}`, {
                 method: 'POST',
-                headers: buildAuthHeader(),
-                body
+                headers: buildAuthHeader(options.header),
+                body,
+                signal: controller.signal
             });
         } catch (error) {
+            clearTimeout(timer);
+            if (controller.signal.aborted) throw new Error('文件上传超时，请检查网络后重试');
             console.error('文件上传失败', error);
             throw new Error(normalizeNetworkError(error));
         }
@@ -521,9 +570,19 @@ export const request = {
         try {
             payload = await response.json();
         } catch (error) {
+            if (controller.signal.aborted) throw new Error('文件上传超时，请检查网络后重试');
             throw new Error('上传响应解析失败');
-        }
+        } finally { clearTimeout(timer); }
 
+        if (response.status === 401 && options.retryOnUnauthorized !== false) {
+            try {
+                await refreshAccessToken();
+                return await request.uploadBlob(url, file, name, formData, { ...options, retryOnUnauthorized: false });
+            } catch (error) {
+                redirectToLogin();
+                throw error;
+            }
+        }
         if (response.status === 401) {
             redirectToLogin();
             throw new Error('登录已过期');
@@ -538,10 +597,10 @@ export const request = {
                 throw new Error(extractErrorMessage(payload, '上传失败', response.status));
             }
 
-            return payload.data;
+            return normalizeResponseAvatars(payload.data);
         }
 
-        return payload;
+        return normalizeResponseAvatars(payload);
     }
 };
 

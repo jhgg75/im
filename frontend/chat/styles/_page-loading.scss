@@ -1,0 +1,38 @@
+/* The framework loader appears before a lazy page and its own CSS are ready. */
+.uni-async-loading,
+.uni-async-error {
+    box-sizing: border-box;
+    min-height: 100%;
+    background: var(--wx-bg);
+    color: var(--wx-text-2);
+}
+.uni-async-loading {
+    display: block;
+    padding: 32px 20px;
+}
+.uni-async-loading > .uni-loading {
+    display: block;
+    width: min(480px, 100%);
+    height: 300px;
+    margin: 0 auto;
+    border: 0;
+    border-radius: 0;
+    background:
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 0 0 / 36px 36px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 50px 3px / 36% 11px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 50px 24px / 65% 9px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 0 72px / 36px 36px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 50px 75px / 42% 11px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 50px 96px / 54% 9px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 0 144px / 36px 36px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 50px 147px / 30% 11px,
+        linear-gradient(var(--wx-skeleton), var(--wx-skeleton)) 50px 168px / 60% 9px;
+    background-repeat: no-repeat;
+    -webkit-mask: none;
+    mask: none;
+    animation: im-page-loading-pulse 1.6s ease-in-out infinite;
+}
+@keyframes im-page-loading-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+    .uni-async-loading > .uni-loading { animation: none; }
+}

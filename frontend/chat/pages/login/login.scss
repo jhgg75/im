@@ -29,6 +29,8 @@
 .oauth-icon { width: 23px; height: 23px; }
 .oauth-icon-btn:hover { background: #f5f5f5; }
 .oauth-status { display: block; margin-top: 12px; color: var(--wx-text-3); text-align: center; font-size: 10px; line-height: 1.7; }
+.oauth-cancel { width: auto; margin: 8px auto 0; padding: 4px 8px; color: var(--wx-link); background: transparent; font-size: 12px; line-height: 1.6; }
+.oauth-icon-btn[disabled] { opacity: .5; }
 .register-row { display: flex; justify-content: center; gap: 4px; margin-top: 24px; font-size: 12px; }
 .submit-btn:focus-visible, .oauth-icon-btn:focus-visible { outline: 2px solid var(--wx-brand); outline-offset: 3px; }
 @media (min-width: 860px) and (max-height: 800px) {

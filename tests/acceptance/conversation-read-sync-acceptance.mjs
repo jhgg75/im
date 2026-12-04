@@ -33,6 +33,13 @@ async function main(){
  const send=()=>encrypted(sender,'/api/messages','send',{conversationId:group.id,messageType:1,content:'跨端已读同步验收消息'});
  const read=(actor,ids)=>encrypted(actor,'/api/messages/read','read',{conversationId:group.id,...(ids===undefined?{}:{messageIds:ids})});
  const messages=[await send(),await send(),await send()];
+ await check('Single-conversation read position matches the full summary without returning other conversations',async()=>{
+  const position=await api(pc,`/api/conversations/${group.id}/read-position`),summary=await state(pc);
+  assert(position.id===group.id&&position.lastReadSequence===summary.lastReadSequence&&position.lastMessageSequence===summary.lastMessageSequence&&position.unreadCount===summary.unreadCount,'Single boundary differs from summary');
+ });
+ await check('Read-position endpoint rejects anonymous callers and non-members',async()=>{
+  for(const actor of [null,outsider]){const response=await fetch(base+`/api/conversations/${group.id}/read-position`,{headers:actor?{Authorization:`Bearer ${actor.token}`}:{}});assert(response.status===(actor?403:401),'Unauthorized boundary disclosed');}
+ });
  await check('Both device sessions initially see the same unread messages',async()=>{assert((await state(pc)).unreadCount===3&&(await state(mobile)).unreadCount===3,'Initial unread counts differ');});
  await check('PC partial read is pushed to both sessions with the committed remaining count',async()=>{
   await read(pc,[messages[0].id]);await until(()=>mobile.reads.some(event=>event.lastReadSequence===messages[0].sequence));

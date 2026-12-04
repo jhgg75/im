@@ -5,12 +5,12 @@
         <!-- #endif -->
         <view class="conversation-pane">
             <!-- #ifdef H5 -->
-            <DesktopResizeHandle v-if="desktop" axis="x" label="调整会话列表宽度" :value="boundedConversationWidth" :min="220" :max="maxConversationWidth"
+            <DesktopResizeHandle v-if="desktop" axis="x" :label="$ui('调整会话列表宽度')" :value="boundedConversationWidth" :min="220" :max="maxConversationWidth"
                 @update:value="conversationWidth = $event" @change="saveConversationWidth" />
             <!-- #endif -->
             <view v-if="!desktop" class="top-bar">
-                <text class="headline page-title">聊天</text>
-                <button class="add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
+                <text class="headline page-title">{{ $ui('聊天') }}</text>
+                <button class="add-btn" :aria-label="$ui('聊天操作')" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
                     <UiIcon name="plus" />
                 </button>
             </view>
@@ -18,12 +18,12 @@
             <view class="conversation-search-row">
               <view class="search-entry">
                 <UiIcon name="search" />
-                <input v-model="keyword" class="search-input" placeholder="搜索聊天" placeholder-class="search-placeholder" aria-label="搜索聊天" />
-                <button v-if="keyword" class="clear-search" aria-label="清空搜索" @click="keyword = ''">
+                <input v-model="keyword" class="search-input" :placeholder="$ui('搜索聊天')" placeholder-class="search-placeholder" :aria-label="$ui('搜索聊天')" />
+                <button v-if="keyword" class="clear-search" :aria-label="$ui('清空搜索')" @click="keyword = ''">
                     <UiIcon name="close" />
                 </button>
               </view>
-              <button v-if="desktop" class="add-btn desktop-add-btn" aria-label="聊天操作" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
+              <button v-if="desktop" class="add-btn desktop-add-btn" :aria-label="$ui('聊天操作')" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
                   <UiIcon name="plus" />
               </button>
             </view>
@@ -37,18 +37,20 @@
                 :refresher-triggered="refreshing"
                 @refresherrefresh="refreshList"
             >
-                <view v-if="loading && !conversations.length" class="empty-wrap">
-                    <text class="muted">正在加载会话...</text>
+                <LoadingSkeleton v-if="loading && !conversationsLoaded" :label="$ui('正在加载会话列表')" :rows="7" />
+
+                <view v-else-if="conversationsError && !conversations.length" class="empty-wrap" role="alert">
+                    <text class="muted">{{ $ui(conversationsError) }}</text><button class="contacts-link" @click="loadConversations">{{ $ui('重新加载') }}</button>
                 </view>
 
                 <view v-else-if="!conversations.length" class="empty-wrap">
-                    <text class="empty-title">暂无聊天记录</text>
-                    <button class="contacts-link" @click="goDiscover">去通讯录找朋友</button>
+                    <text class="empty-title">{{ $ui('暂无聊天记录') }}</text>
+                    <button class="contacts-link" @click="goDiscover">{{ $ui('去通讯录找朋友') }}</button>
                 </view>
 
                 <view v-else-if="!visibleConversations.length" class="empty-wrap">
-                    <text class="empty-title">没有匹配的聊天</text>
-                    <button class="contacts-link" @click="goDiscover">去通讯录找朋友</button>
+                    <text class="empty-title">{{ $ui('没有匹配的聊天') }}</text>
+                    <button class="contacts-link" @click="goDiscover">{{ $ui('去通讯录找朋友') }}</button>
                 </view>
 
                 <view v-else class="conversation-list">
@@ -64,10 +66,10 @@
                     >
                         <view class="swipe-actions">
                             <view class="swipe-btn pin-btn" @tap.stop="togglePin(item)">
-                                <text>{{ item.isPinned ? '取消置顶' : '置顶' }}</text>
+                                <text>{{ item.isPinned ? $ui('取消置顶') : $ui('置顶') }}</text>
                             </view>
                             <view class="swipe-btn delete-btn" @tap.stop="deleteConversation(item)">
-                                <text>删除</text>
+                                <text>{{ $ui('删除') }}</text>
                             </view>
                         </view>
 
@@ -92,23 +94,23 @@
                                     <image v-else-if="item.avatar" class="avatar-image" :src="item.avatar" mode="aspectFill" />
                                     <text v-else>{{ getAvatarText(item.title) }}</text>
                                 </view>
-                                <view v-if="item.unreadCount > 0" class="badge" :class="{ 'badge-muted': item.isMuted }" :aria-label="item.unreadCount + ' 条未读消息'">
+                                <view v-if="item.unreadCount > 0" class="badge" :class="{ 'badge-muted': item.isMuted }" :aria-label="item.unreadCount + $ui(' 条未读消息')">
                                     <text v-if="!item.isMuted">{{ item.unreadCount > 99 ? '99+' : item.unreadCount }}</text>
                                 </view>
                             </view>
 
                             <view class="conversation-main">
                                 <view class="row-top">
-                                    <text class="headline name ellipsis">{{ item.title || '未命名会话' }}</text>
-                                    <text class="time">{{ formatTime(item.lastMessageTime) }}</text>
+                                    <text class="headline name ellipsis">{{ item.title || $ui('未命名会话') }}</text>
+                                    <text class="time">{{ $ui(formatTime(item.lastMessageTime)) }}</text>
                                 </view>
                                 <view class="row-bottom">
                                     <view class="preview-line">
-                                        <text v-if="item.hasUnreadMention" class="mention-alert">[有人@我]</text>
-                                        <text class="preview">{{ formatPreview(item) }}</text>
+                                        <text v-if="item.hasUnreadMention" class="mention-alert">{{ $ui('[有人@我]') }}</text>
+                                        <EmojiText class="preview" :text="formatPreview(item)" single-line />
                                     </view>
-                                    <view v-if="item.isMuted" class="mute-indicator" role="img" aria-label="消息免打扰"></view>
-                                    <text v-else-if="item.isPinned" class="status-tip">置顶</text>
+                                    <view v-if="item.isMuted" class="mute-indicator" role="img" :aria-label="$ui('消息免打扰')"></view>
+                                    <text v-else-if="item.isPinned" class="status-tip">{{ $ui('置顶') }}</text>
                                 </view>
                             </view>
                         </view>
@@ -124,6 +126,7 @@
                 :key="activeConversation.id"
                 :conversation-id="activeConversation.id"
                 :route-title="activeConversation.title || ''"
+                :initial-conversation="activeConversation"
                 :active="pageVisible"
                 embedded
                 @close="activeConversation = null"
@@ -131,12 +134,12 @@
             />
             <view v-else class="chat-placeholder">
                 <image class="empty-chat-icon" src="/static/tabbar/chat.svg" mode="aspectFit" />
-                <text>选择一个聊天</text>
+                <text>{{ $ui('选择一个聊天') }}</text>
             </view>
         </view>
         <!-- #endif -->
 
-        <ContextMenu v-if="conversationMenu" :menu="conversationMenu" label="会话操作"
+        <ContextMenu v-if="conversationMenu" :menu="conversationMenu" :label="$ui('会话操作')"
             @close="closeConversationMenu" @select="selectConversationAction" />
         <!-- #ifdef H5 -->
         <AddFriendDialog v-if="desktop && showAddFriendDialog" @close="showAddFriendDialog = false" @open-chat="openDialogConversation" />
@@ -147,11 +150,11 @@
             <view class="quick-menu" @click.stop>
                 <button class="quick-item" @click="handleQuickAction('create-group')">
                     <UiIcon name="group-chat" />
-                    <text>发起群聊</text>
+                    <text>{{ $ui('发起群聊') }}</text>
                 </button>
                 <button class="quick-item" @click="handleQuickAction('add-friend')">
                     <UiIcon name="user-plus" />
-                    <text>添加朋友</text>
+                    <text>{{ $ui('添加朋友') }}</text>
                 </button>
             </view>
         </view>
@@ -159,8 +162,12 @@
 </template>
 
 <script>
+import { showModal } from '@/utils/request.js';
+import { translateUi } from '@/utils/i18n.js';
+
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import EmojiText from '@/components/EmojiText.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
@@ -171,7 +178,9 @@ import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
 // #endif
 import signalr from '@/utils/signalr.js';
 import { conversationApi, friendRequestApi, messageApi, momentApi } from '@/utils/api.js';
-import { getToken, showToast } from '@/utils/request.js';
+import { getToken, getUserInfo, showToast } from '@/utils/request.js';
+import { tokenSessionId } from '@/utils/clientSession.js';
+import { conversationCache, clearConversationCache } from '@/utils/conversationCache.js';
 import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
 import { formatMessagePreview } from '@/utils/notifications.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
@@ -183,6 +192,7 @@ let observingPage = null;
 
 export default {
     components: {
+        EmojiText,
         ContextMenu,
         UiIcon,
         GroupAvatar,
@@ -204,7 +214,10 @@ export default {
             keyword: '',
             reloadRequested: false,
             conversations: [],
+            conversationsLoaded: false,
+            cacheOwner: '',
             loading: false,
+            conversationsError: '',
             refreshing: false,
             conversationRefreshTimer: null,
             conversationRefreshStartedAt: 0,
@@ -258,12 +271,23 @@ export default {
         this.$nextTick(syncAppearanceChrome);
         this.pageVisible = true;
         if (!getToken()) {
+            clearConversationCache();
             uni.reLaunch({
                 url: '/pages/login/login'
             });
             return;
         }
 
+        const user = getUserInfo();
+        const owner = `${user?.id || user?.userId || ''}:${tokenSessionId(getToken())}`;
+        if (conversationCache.owner !== owner) { clearConversationCache(); conversationCache.owner = owner; }
+        if (this.cacheOwner !== owner) {
+            this.cacheOwner = owner;
+            this.conversations = conversationCache.items;
+            this.conversationsLoaded = conversationCache.loaded;
+            this.keyword = conversationCache.keyword;
+            this.activeConversation = this.desktop ? this.conversations.find(item => item.id === conversationCache.activeId) || null : null;
+        }
         if (this.desktop) {
             const conversation = uni.getStorageSync('desktopOpenConversation');
             if (conversation && typeof conversation === 'object' && conversation.id) {
@@ -275,7 +299,13 @@ export default {
 
         this.observeConversations();
         this.ensureRealtimeConnected();
-        this.loadConversations();
+        if (!conversationCache.loaded || conversationCache.dirty) this.loadConversations();
+        this.$nextTick(() => {
+            // #ifdef H5
+            const scroller = this.$el?.querySelector('.conversation-scroll .uni-scroll-view > .uni-scroll-view');
+            if (scroller && conversationCache.owner === owner) scroller.scrollTop = conversationCache.scrollTop;
+            // #endif
+        });
         syncTabBarBadges({
             pendingFriendCount: this.pendingFriendCount,
             momentNotificationCount: this.momentNotificationCount
@@ -285,6 +315,7 @@ export default {
         }
     },
     onHide() {
+        this.saveConversationCacheView();
         this.pageVisible = false;
         this.closeQuickMenu();
         this.showAddFriendDialog = false;
@@ -297,10 +328,20 @@ export default {
         this.updateWindowLayout(size.windowWidth);
     },
     onUnload() {
+        this.saveConversationCacheView();
         this.stopWebLayout?.();
         this.stopObservingConversations();
     },
     methods: {
+        saveConversationCacheView() {
+            if (this.cacheOwner !== conversationCache.owner || !getToken()) return;
+            conversationCache.activeId = this.activeConversation?.id || '';
+            conversationCache.keyword = this.keyword;
+            // #ifdef H5
+            const scroller = this.$el?.querySelector('.conversation-scroll .uni-scroll-view > .uni-scroll-view');
+            if (scroller) conversationCache.scrollTop = scroller.scrollTop;
+            // #endif
+        },
         saveConversationWidth() { uni.setStorageSync('im-desktop-conversation-width', this.boundedConversationWidth); },
         updateWindowLayout(width) {
             this.screenWidth = width || 375;
@@ -330,6 +371,8 @@ export default {
             signalr.on('Reconnected', this.handleReconnect);
             uni.$on('conversation-refresh', this.queueConversationRefresh);
             uni.$on('moments-notification-refresh', this.updateMomentBadge);
+            uni.$on('desktop-tray-open', this.openTrayConversation);
+            uni.$on('desktop-tray-list', this.showTrayConversationList);
         },
 
         stopObservingConversations() {
@@ -347,6 +390,8 @@ export default {
             signalr.off('Reconnected', this.handleReconnect);
             uni.$off('conversation-refresh', this.queueConversationRefresh);
             uni.$off('moments-notification-refresh', this.updateMomentBadge);
+            uni.$off('desktop-tray-open', this.openTrayConversation);
+            uni.$off('desktop-tray-list', this.showTrayConversationList);
         },
 
         queueConversationRefresh(payload) {
@@ -370,6 +415,8 @@ export default {
             }
 
             // Group message and read events without delaying the list indefinitely during a burst.
+            conversationCache.dirty = true;
+            conversationCache.revision += 1;
             const now = Date.now();
             this.conversationRefreshStartedAt ||= now;
             const wait = Math.min(260, Math.max(0, 550 - (now - this.conversationRefreshStartedAt)));
@@ -390,10 +437,13 @@ export default {
             }
 
             this.loading = true;
+            this.conversationsError = '';
+            const ownerAtStart = this.cacheOwner;
+            const cacheRevision = conversationCache.revision;
             const openRevisionAtStart = this.conversationOpenRevision;
             try {
                 const data = await conversationApi.getMine();
-                if (observingPage !== this) {
+                if (observingPage !== this || conversationCache.owner !== ownerAtStart || !getToken()) {
                     return;
                 }
                 const previousOrder = new Map(this.conversations.map((item, index) => [item.id, index]));
@@ -421,8 +471,13 @@ export default {
                     else if (openRevisionAtStart === this.conversationOpenRevision) this.activeConversation = null;
                 }
                 syncConversationBadges(this.conversations);
+                this.conversationsLoaded = true;
+                conversationCache.items = this.conversations;
+                conversationCache.loaded = true;
+                conversationCache.dirty = conversationCache.revision !== cacheRevision;
             } catch (error) {
                 console.error('加载会话失败', error);
+                this.conversationsError = error.message || '加载会话失败';
                 showToast(error.message || '加载会话失败');
             } finally {
                 this.loading = false;
@@ -503,6 +558,19 @@ export default {
             uni.switchTab({
                 url: '/pages/contacts/contacts'
             });
+        },
+
+        openTrayConversation() {
+            const conversation = uni.getStorageSync('desktopOpenConversation');
+            if (!conversation?.id) return;
+            uni.removeStorageSync('desktopOpenConversation');
+            this.openDialogConversation(conversation);
+        },
+
+        showTrayConversationList() {
+            this.activeConversation = null;
+            this.keyword = '';
+            this.loadConversations();
         },
 
         openDialogConversation(conversation) {
@@ -664,7 +732,7 @@ export default {
         async deleteConversation(item) {
             try {
                 const confirmed = await new Promise((resolve) => {
-                    uni.showModal({
+                    showModal({
                         title: '删除聊天',
                         content: `将“${item.title || '未命名会话'}”从聊天列表移除？历史消息会保留。`,
                         confirmColor: '#fa5151',
@@ -697,7 +765,7 @@ export default {
 
         formatPreview(item) {
             if (!item.lastMessageContent) {
-                return item.type === 2 ? '群聊已创建' : '开始打个招呼吧';
+                return item.type === 2 ? translateUi('群聊已创建') : translateUi('开始打个招呼吧');
             }
 
             const content = formatMessagePreview(item.lastMessageType, item.lastMessageContent);
@@ -726,14 +794,14 @@ export default {
 
             const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
             if (date.toDateString() === yesterday.toDateString()) {
-                return '昨天';
+                return translateUi('昨天');
             }
 
             if (date.getFullYear() !== now.getFullYear()) {
                 return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
             }
 
-            return `${date.getMonth() + 1}月${date.getDate()}日`;
+            return translateUi('{n0}月{n1}日', { n0: (date.getMonth() + 1), n1: (date.getDate()) });
         },
 
         updateFriendBadge({ pendingReceivedCount } = {}) {
@@ -744,11 +812,11 @@ export default {
             }
         },
 
-        updateMomentBadge({ unreadNotificationCount } = {}) {
+        updateMomentBadge({ unreadNotificationCount, hasUnseenMoments } = {}) {
             if (typeof unreadNotificationCount === 'number') {
                 this.momentBadgeRevision += 1;
                 this.momentNotificationCount = unreadNotificationCount;
-                syncTabBarBadges({ momentNotificationCount: unreadNotificationCount });
+                syncTabBarBadges({ momentNotificationCount: unreadNotificationCount, hasUnseenMoments });
             }
         },
 
@@ -1045,6 +1113,8 @@ export default {
 }
 
 .preview {
+    flex: 1;
+    min-width: 0;
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1125,13 +1195,29 @@ export default {
         border-right: 1px solid var(--wx-line);
     }
 
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view) { scrollbar-gutter: stable; }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar) { width: 6px; }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar-track) { background: transparent; }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar-thumb) { min-height: 40px; border-radius: 3px; background: var(--wx-scrollbar-thumb); }
+    .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view::-webkit-scrollbar-thumb:hover) { background: var(--wx-scrollbar-thumb-hover); }
+    @supports not selector(::-webkit-scrollbar) {
+        .conversation-scroll :deep(.uni-scroll-view > .uni-scroll-view) { scrollbar-width: thin; scrollbar-color: var(--wx-scrollbar-thumb) transparent; }
+    }
+
     .top-bar { min-height: 54px; padding: 0 14px 0 16px; background: var(--list-surface); }
     .page-title { font-size: 17px; }
     .add-btn { width: 32px; height: 32px; border-radius: 8px; }
-    .add-btn:hover, .quick-item:hover { background: var(--wx-pressed); }
+    .add-btn:hover { background: var(--wx-pressed); }
+    .quick-item:hover, .quick-item:focus-visible, .quick-item:active {
+        outline: none;
+        background: var(--wx-conversation-selected);
+        color: var(--wx-conversation-selected-title);
+
+        :deep(.ui-icon) { filter: var(--wx-conversation-selected-icon-filter); }
+    }
 
     .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 8px; padding: 0 12px; }
-    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-card); }
+    .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-list-search); }
     .search-input { font-size: 12px; }
     .clear-search { width: 25px; margin-right: -8px; }
     .desktop-add-btn { --ui-icon-size: 17px; width: 30px; height: 30px; border: 1px solid var(--wx-line-soft); border-radius: 7px; color: var(--wx-text-2); }
@@ -1143,16 +1229,23 @@ export default {
         min-height: 65px;
         padding: 10px var(--row-gutter);
         cursor: pointer;
+        transition: none;
 
         &:hover { background: var(--wx-pressed); }
         &.selected {
-            background: var(--wx-accent-muted);
-            box-shadow: inset 3px 0 var(--wx-brand);
+            background: var(--wx-conversation-selected);
+            color: var(--wx-conversation-selected-title);
+            box-shadow: none;
         }
-        &.selected .name { color: var(--wx-brand-deep); font-weight: 600; }
+        &.selected .name { color: var(--wx-conversation-selected-title); font-weight: 400; }
+        &.selected .preview { color: var(--wx-conversation-selected-meta); }
+        &.selected .time, &.selected .status-tip { color: var(--wx-conversation-selected-time); }
+        &.selected .mention-alert { color: var(--wx-conversation-selected-mention, var(--wx-danger)); }
+        &.selected .badge { box-shadow: 0 0 0 3rpx var(--wx-conversation-selected); }
     }
 
     .swipe-row.with-divider .conversation-row::after { height: 1px; }
+    .swipe-row.with-divider .conversation-row.selected::after { display: none; }
     .avatar { border-radius: 5px; font-size: 16px; }
     .badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
     .badge-muted { width: 8px; min-width: 8px; height: 8px; padding: 0; }

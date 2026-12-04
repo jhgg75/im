@@ -1,0 +1,4 @@
+Noto Emoji PNG assets from googlefonts/noto-emoji
+Revision 99701e07d3d1fe1bdbcdb14964547f0fd592966f
+Source directory 2D/png/128
+License SIL Open Font License 1.1, see LICENSE-Noto-Emoji.txt

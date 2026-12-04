@@ -1,22 +1,5 @@
 namespace IMApp.Application.DTOs.Responses;
 
-public class MomentResponse
-{
-    public Guid Id { get; set; }
-    public Guid UserId { get; set; }
-    public string Username { get; set; } = string.Empty;
-    public string? Nickname { get; set; }
-    public string? Avatar { get; set; }
-    public string Content { get; set; } = string.Empty;
-    public List<string> Images { get; set; } = new();
-    public int LikeCount { get; set; }
-    public int CommentCount { get; set; }
-    public bool IsLikedByMe { get; set; }
-    public List<MomentLikeResponse> Likes { get; set; } = new();
-    public List<MomentCommentResponse> Comments { get; set; } = new();
-    public DateTime CreatedAt { get; set; }
-}
-
 public class MomentLikeResponse
 {
     public string? Avatar { get; set; }
@@ -66,4 +49,6 @@ public class MomentNotificationResponse
 public class MomentStatsResponse
 {
     public int UnreadNotificationCount { get; set; }
+    public bool HasUnseenMoments { get; set; }
+    public Guid? LatestFriendMomentId { get; set; }
 }

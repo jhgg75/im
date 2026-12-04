@@ -1,36 +1,30 @@
 <template>
     <view v-if="desktop && (profile.id || profile.userId)" class="desktop-rail-tools" :class="appThemeClass">
-        <view class="rail-profile" role="button" tabindex="0" :aria-label="`当前账号：${profile.nickname || profile.username || '我'}`" :aria-expanded="profileCardOpen" @tap="openProfileCard">
+        <view class="rail-profile" role="button" tabindex="0" :aria-label="$ui('当前账号：{n0}', { n0: (profile.nickname || profile.username || $ui('我')) })" :aria-expanded="profileCardOpen" @tap="openProfileCard">
             <image v-if="profile.avatar" class="rail-avatar" :src="profile.avatar" mode="aspectFill" />
             <text v-else>{{ initial }}</text>
         </view>
         <UserProfilePopover v-if="profileCardOpen" :user-id="profile.id || profile.userId" :user="profile" :anchor="profileAnchor" @close="profileCardOpen = false" @open-chat="openProfileChat" @open-moments="openProfileMoments" />
-        <button class="rail-menu-button" role="button" tabindex="0" aria-label="更多" aria-haspopup="menu" :aria-expanded="menuOpen" @tap="toggleMenu">
+        <button class="rail-menu-button" role="button" tabindex="0" :aria-label="$ui('更多')" aria-haspopup="menu" :aria-expanded="menuOpen" @tap="toggleMenu">
             <UiIcon name="menu" />
         </button>
         <view v-if="menuOpen" class="rail-menu-host">
-            <ContextMenu :menu="menu" label="更多菜单" @close="closeMenu" @select="openPanel" />
+            <ContextMenu :menu="menu" :label="$ui('更多菜单')" @close="closeMenu" @select="openPanel" />
         </view>
         <view v-if="panel" class="rail-dialog-overlay" @tap="closePanel">
-            <view class="rail-dialog" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? '设置' : '意见反馈'" @tap.stop>
+            <view class="rail-dialog" :class="{ 'rail-settings-dialog': panel === 'settings' }" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? $ui('设置') : $ui('意见反馈')" @tap.stop>
                 <view class="rail-dialog-heading">
-                    <text>{{ panel === 'settings' ? '设置' : '意见反馈' }}</text>
-                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut" aria-label="关闭窗口" @tap="closePanel"><UiIcon name="close" /></button>
+                    <text v-if="panel !== 'settings'">{{ $ui('意见反馈') }}</text>
+                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut || submittingFeedback" :aria-label="$ui('关闭窗口')" @tap="closePanel"><UiIcon name="close" /></button>
                 </view>
-                <view v-if="panel === 'settings'" class="rail-dialog-content">
-                    <AppearanceSettings ref="appearance" compact />
-                    <view class="rail-account-settings">
-                        <text class="rail-section-label">账号</text>
-                        <button class="rail-logout" role="button" tabindex="0" :disabled="loggingOut" @tap="logout"><text>{{ loggingOut ? '正在退出...' : '退出登录' }}</text></button>
-                    </view>
-                </view>
+                <DesktopSettings v-if="panel === 'settings'" :profile="profile" :update-state="updateState" :update-supported="desktopUpdateSupported" :update-checking="updateChecking" :logging-out="loggingOut" @busy-change="settingsBusy = $event" @logout="logout" @check-updates="checkDesktopUpdates" @feedback="openPanel('feedback')" />
                 <view v-else class="rail-dialog-content">
-                    <text class="feedback-description">描述遇到的问题或建议，复制后可发送给项目负责人。</text>
-                    <textarea v-model="feedback" class="feedback-input" aria-label="反馈内容" placeholder="请填写问题描述或改进建议" maxlength="1000" :disabled="copying" @input="feedbackCopied = false; feedbackError = ''" />
+                    <text class="feedback-description">{{ $ui('描述遇到的问题或建议，提交后由管理员查看和处理。') }}</text>
+                    <textarea v-model="feedback" class="feedback-input" :aria-label="$ui('反馈内容')" :placeholder="$ui('请填写问题描述或改进建议')" maxlength="1000" :disabled="submittingFeedback" @input="feedbackSubmitted = false; feedbackError = ''" />
                     <text class="feedback-count">{{ feedback.length }}/1000</text>
                     <text v-if="feedbackError" class="feedback-error" role="alert">{{ feedbackError }}</text>
-                    <text v-else-if="feedbackCopied" class="feedback-success" role="status">反馈内容已复制</text>
-                    <button class="feedback-copy" role="button" tabindex="0" :disabled="!feedback.trim() || copying" @tap="copyFeedback"><UiIcon name="copy" /><text>{{ copying ? '复制中...' : '复制反馈内容' }}</text></button>
+                    <text v-else-if="feedbackSubmitted" class="feedback-success" role="status">{{ $ui('反馈已提交，感谢你的建议。') }}</text>
+                    <button class="feedback-submit" role="button" tabindex="0" :disabled="!feedback.trim() || submittingFeedback" @tap="submitFeedback"><text>{{ submittingFeedback ? $ui('提交中...') : $ui('提交反馈') }}</text></button>
                 </view>
             </view>
         </view>
@@ -38,19 +32,20 @@
 </template>
 
 <script>
-import AppearanceSettings from '@/components/AppearanceSettings.vue';
+import DesktopSettings from '@/components/DesktopSettings.vue';
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
-import { authApi } from '@/utils/api.js';
+import { authApi, feedbackApi } from '@/utils/api.js';
 import { clearAuth, getUserInfo } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
-    components: { AppearanceSettings, UserProfilePopover, ContextMenu, UiIcon },
+    components: { DesktopSettings, UserProfilePopover, ContextMenu, UiIcon },
     data() {
-        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', copying: false, feedbackCopied: false, feedbackError: '', loggingOut: false };
+        return { profile: {}, desktop: false, profileCardOpen: false, profileAnchor: {}, menuOpen: false, panel: '', feedback: '', submittingFeedback: false, feedbackSubmitted: false, feedbackError: '', loggingOut: false, settingsBusy: false,
+            desktopUpdateSupported: false, updateChecking: false, updateState: { version: '', status: 'idle' } };
     },
     computed: {
         initial() {
@@ -60,13 +55,17 @@ export default {
             return {
                 style: { left: '22px', bottom: '62px', width: '148px' },
                 actions: [
-                    { id: 'settings', label: '设置', icon: 'settings' },
-                    { id: 'feedback', label: '意见反馈', icon: 'group-chat' }
+                    { id: 'settings', label: '设置', icon: 'settings' }
                 ]
             };
         }
     },
     mounted() {
+        this.desktopUpdateSupported = typeof window.imDesktop?.checkForUpdates === 'function';
+        if (this.desktopUpdateSupported) {
+            window.imDesktop.getUpdateState().then(state => { if (state) this.updateState = state; }).catch(() => {});
+            this.stopUpdateState = window.imDesktop.onUpdateState(state => { if (state) this.updateState = state; });
+        }
         this.loadProfile();
         uni.$on('my-profile-changed', this.loadProfile);
         this.stopWebLayout = subscribeWebLayout(({ desktop }) => {
@@ -76,11 +75,19 @@ export default {
         window.addEventListener('keydown', this.handleKey);
     },
     beforeUnmount() {
+        this.stopUpdateState?.();
         uni.$off('my-profile-changed', this.loadProfile);
         this.stopWebLayout?.();
         window.removeEventListener('keydown', this.handleKey);
     },
     methods: {
+        async checkDesktopUpdates() {
+            if (this.updateChecking) return;
+            this.updateChecking = true;
+            try { const state = await window.imDesktop.checkForUpdates(); if (state) this.updateState = state; }
+            catch { this.updateState = { ...this.updateState, status: 'error', error: '检查更新失败，请稍后重试' }; }
+            finally { this.updateChecking = false; }
+        },
         loadProfile() {
             this.profile = getUserInfo() || {};
         },
@@ -117,22 +124,22 @@ export default {
             this.$nextTick(() => this.$el.querySelector('.rail-dialog textarea, .rail-dialog [tabindex="0"]:not([disabled])')?.focus());
         },
         closePanel() {
-            if (this.loggingOut || this.copying) return;
+            if (this.loggingOut || this.submittingFeedback || this.settingsBusy) return;
             this.panel = '';
             this.restoreMenuFocus();
         },
         handleKey(event) {
             if (!this.desktop || !this.$el?.contains?.(event.target)) return;
             if (!event.defaultPrevented && (event.key === 'Enter' || event.key === ' ')) {
-                const control = event.target.closest('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-copy, .appearance-row');
+                const control = event.target?.closest?.('.rail-profile, .rail-menu-button, .context-menu-action, .rail-dialog-close, .rail-logout, .feedback-submit, .rail-check-update');
                 if (control && !control.hasAttribute('disabled')) {
                     event.preventDefault();
                     if (control.matches('.rail-profile')) this.openProfileCard();
                     else if (control.matches('.rail-menu-button')) this.toggleMenu();
                     else if (control.matches('.rail-dialog-close')) this.closePanel();
                     else if (control.matches('.rail-logout')) this.logout();
-                    else if (control.matches('.feedback-copy')) this.copyFeedback();
-                    else if (control.matches('.appearance-row')) this.$refs.appearance?.changeMode(control.dataset.mode);
+                    else if (control.matches('.rail-check-update')) this.checkDesktopUpdates();
+                    else if (control.matches('.feedback-submit')) this.submitFeedback();
                     else if (this.menuOpen) {
                         const actions = [...this.$el.querySelectorAll('.context-menu-action')];
                         const action = this.menu.actions[actions.indexOf(control)];
@@ -146,23 +153,26 @@ export default {
                 this.closePanel();
             }
             if (event.key === 'Tab') {
-                const focusable = [...this.$el.querySelectorAll('.rail-dialog [tabindex="0"]:not([disabled]), .rail-dialog textarea:not([disabled])')];
+                const focusable = [...this.$el.querySelectorAll('.rail-dialog [tabindex="0"]:not([disabled]), .rail-dialog textarea:not([disabled]), .rail-dialog input:not([disabled]), .rail-dialog select:not([disabled])')].filter(element => element.getClientRects().length);
                 const first = focusable[0];
                 const last = focusable[focusable.length - 1];
                 if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
                 else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
             }
         },
-        copyFeedback() {
-            if (!this.feedback.trim() || this.copying) return;
-            this.copying = true;
+        async submitFeedback() {
+            if (!this.feedback.trim() || this.submittingFeedback) return;
+            this.submittingFeedback = true;
             this.feedbackError = '';
-            uni.setClipboardData({
-                data: this.feedback.trim(),
-                success: () => { this.feedbackCopied = true; },
-                fail: () => { this.feedbackError = '复制失败，请选中文字手动复制。'; },
-                complete: () => { this.copying = false; }
-            });
+            const content = this.feedback.trim();
+            if (!this.feedbackSubmission || this.feedbackSubmission.content !== content) {
+                this.feedbackSubmission = { content, requestId: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) };
+            }
+            try {
+                await feedbackApi.submit({ ...this.feedbackSubmission, clientVersion: this.updateState.version || 'Web' });
+                this.feedbackSubmitted = true; this.feedback = ''; this.feedbackSubmission = null;
+            } catch (error) { this.feedbackError = error.message || '提交失败，请重试'; }
+            finally { this.submittingFeedback = false; }
         },
         async logout() {
             if (this.loggingOut) return;
@@ -199,8 +209,17 @@ export default {
     .rail-dialog-heading { position: relative; display: flex; align-items: center; justify-content: center; min-height: 50px; border-bottom: 1px solid var(--wx-line-soft); font-size: 15px; }
     .rail-dialog-close { position: absolute; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border-radius: 4px; --ui-icon-size: 17px; }
     .rail-dialog-content { padding: 22px; }
+    .rail-settings-dialog { --settings-surface: #fafafa; --settings-sidebar: #eeeef0; display: flex; flex-direction: column; width: 640px; height: min(560px, calc(100dvh - 40px)); overflow: hidden; background: var(--settings-surface); }
+    .im-theme-dark .rail-settings-dialog { --settings-surface: #2b2b2c; --settings-sidebar: #2f2f30; }
+    .rail-settings-dialog .rail-dialog-heading { flex: 0 0 36px; min-height: 36px; border: 0; background: linear-gradient(to right, var(--settings-sidebar) 160px, var(--settings-surface) 160px); }
+    .rail-settings-dialog :deep(.desktop-settings) { flex: 1; height: auto; min-height: 0; }
     .rail-account-settings { margin-top: 24px; }
     .rail-section-label { display: block; margin-bottom: 10px; color: var(--wx-text-2); font-size: 13px; }
+    .rail-update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .rail-update-version { color: var(--wx-text-2); font-size: 13px; }
+    .rail-check-update { display: flex; align-items: center; gap: 5px; padding: 7px 10px !important; border: 1px solid var(--wx-line) !important; border-radius: 4px; font-size: 12px; --ui-icon-size: 14px; }
+    .rail-check-update[disabled] { opacity: .5; }
+    .rail-update-status { display: block; margin-top: 8px; color: var(--wx-text-3); font-size: 12px; }
     .rail-logout { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 36px; margin: 0; border: 1px solid var(--wx-line) !important; border-radius: 4px; color: var(--wx-danger) !important; font-size: 13px; --ui-icon-size: 16px; }
     .rail-logout:hover { background: var(--wx-pressed); }
     .feedback-description { display: block; margin-bottom: 14px; color: var(--wx-text-2); font-size: 13px; line-height: 1.7; }
@@ -210,7 +229,7 @@ export default {
     .feedback-error, .feedback-success { display: block; margin-top: 10px; font-size: 12px; line-height: 1.5; }
     .feedback-error { color: var(--wx-danger); }
     .feedback-success { color: var(--wx-brand-deep); }
-    .feedback-copy { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 36px; margin: 18px 0 0; border-radius: 4px; background: var(--wx-brand) !important; color: var(--wx-on-brand) !important; font-size: 13px; --ui-icon-size: 16px; }
-    .feedback-copy[disabled] { opacity: .5; }
+    .feedback-submit { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 36px; margin: 18px 0 0; border-radius: 4px; background: var(--wx-brand) !important; color: var(--wx-on-brand) !important; font-size: 13px; --ui-icon-size: 16px; }
+    .feedback-submit[disabled] { opacity: .5; }
 }
 </style>

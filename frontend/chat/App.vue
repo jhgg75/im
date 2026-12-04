@@ -1,15 +1,31 @@
 <script>
 import signalr from './utils/signalr.js';
-import { getToken, invalidateChatSession } from './utils/request.js';
+import { getToken, getUserInfo, invalidateChatSession } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
+import { conversationApi, momentApi } from './utils/api.js';
+import { syncTabBarBadges } from './utils/tabbar.js';
+import { resetDesktopCacheSession } from './utils/desktopCache.js';
+import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
+import { initializeLanguage, syncLanguageNavigation } from './utils/i18n.js';
+// #ifdef H5
+import { initializeDesktopUpdates } from './utils/desktopUpdates.js';
+// #endif
 
 export default {
     onLaunch() {
-        initializeAppearance();
+        initializeLanguage();
+        syncLanguageNavigation();
         // #ifdef H5
+        if (window.imDesktop?.hasTitleBarOverlay) document.documentElement.classList.add('desktop-window-overlay');
+        // #endif
+        initializeAppearance();
+        initializeDesktopPreferences();
+        // #ifdef H5
+        this.stopDesktopUpdates = initializeDesktopUpdates();
+        this.stopTrayActions = window.imDesktop?.onTrayAction?.(this.handleDesktopTrayAction);
         if (typeof document !== 'undefined' && (!document.title || document.title === 'undefined')) {
             document.title = 'IM即时通讯';
         }
@@ -26,25 +42,76 @@ export default {
         });
 
         signalr.on('ReceiveMessage', this.handleGlobalMessage);
+        signalr.on('ConversationChanged', this.handleGlobalGroupChange);
         signalr.on('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.on('AccountSuspended', this.handleAccountSuspended);
         signalr.on('SessionReplaced', this.handleSessionReplaced);
         signalr.on('Closed', this.checkChatSession);
+        signalr.on('MomentFeedChanged', this.refreshMomentActivity);
+        signalr.on('MomentNotificationChanged', this.refreshMomentActivity);
+        signalr.on('Reconnected', this.refreshMomentActivity);
+        uni.$on('my-profile-changed', this.refreshMomentActivity);
+        if (getToken()) this.refreshMomentActivity();
         uni.$on('chat-session-invalidated', this.clearChatSession);
     },
 
     onUnload() {
+        this.stopTrayActions?.();
+        this.stopDesktopUpdates?.();
         disposeAppearance();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
+        signalr.off('ConversationChanged', this.handleGlobalGroupChange);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
         signalr.off('AccountSuspended', this.handleAccountSuspended);
         signalr.off('SessionReplaced', this.handleSessionReplaced);
         signalr.off('Closed', this.checkChatSession);
+        signalr.off('MomentFeedChanged', this.refreshMomentActivity);
+        signalr.off('MomentNotificationChanged', this.refreshMomentActivity);
+        signalr.off('Reconnected', this.refreshMomentActivity);
+        uni.$off('my-profile-changed', this.refreshMomentActivity);
         uni.$off('chat-session-invalidated', this.clearChatSession);
     },
 
     methods: {
+        async refreshMomentActivity() {
+            const token = getToken();
+            if (!token) return;
+            const revision = this.momentActivityRevision = (this.momentActivityRevision || 0) + 1;
+            try {
+                const stats = await momentApi.getStats();
+                if (getToken() !== token || revision !== this.momentActivityRevision) return;
+                await syncTabBarBadges({ momentNotificationCount: stats.unreadNotificationCount, hasUnseenMoments: stats.hasUnseenMoments });
+                if (getToken() !== token || revision !== this.momentActivityRevision) return;
+                uni.$emit('moments-notification-refresh', { ...stats, feedOnly: true });
+            } catch (error) { console.error('同步朋友圈角标失败', error); }
+        },
+        async handleDesktopTrayAction(action) {
+            const token = getToken();
+            if (!token) return;
+            try {
+                if (action.kind === 'friends') {
+                    await new Promise((resolve, reject) => uni.navigateTo({ url: '/pages/friends/new/new', success: () => this.$nextTick(resolve), fail: reject }));
+                } else if (action.kind === 'conversation') {
+                    const conversation = await conversationApi.getDetail(action.id);
+                    if (getToken() !== token) return;
+                    uni.setStorageSync('desktopOpenConversation', conversation);
+                    await new Promise((resolve, reject) => uni.switchTab({ url: '/pages/index/index', success: () => {
+                        uni.$emit('desktop-tray-open'); this.$nextTick(resolve);
+                    }, fail: reject }));
+                } else if (action.kind === 'list') {
+                    uni.removeStorageSync('desktopOpenConversation');
+                    await new Promise((resolve, reject) => uni.switchTab({ url: '/pages/index/index', success: () => {
+                        uni.$emit('desktop-tray-list'); this.$nextTick(resolve);
+                    }, fail: reject }));
+                }
+            } catch (error) {
+                uni.showToast({ title: error.message || '无法打开会话，请重试', icon: 'none' });
+            }
+        },
         handleFriendRequestNotice(payload) {
+            // #ifdef H5
+            if (typeof window !== 'undefined') window.imDesktop?.setPendingFriends?.(payload.pendingReceivedCount);
+            // #endif
             notifyIncomingFriendRequest(payload).catch(error => console.error('好友申请提醒失败', error));
         },
         handleSessionReplaced(payload) {
@@ -66,6 +133,7 @@ export default {
         },
 
         clearChatSession() {
+            resetDesktopCacheSession();
             resetChatWire();
             signalr.stop().catch(error => console.error('停止实时连接失败', error));
         },
@@ -74,6 +142,12 @@ export default {
             notifyIncomingMessage(payload).catch((error) => {
                 console.error('系统通知发送失败', error);
             });
+        },
+        handleGlobalGroupChange(payload) {
+            const user = getUserInfo();
+            if (payload?.type === 'GroupDissolved' && payload.creatorId !== (user?.id || user?.userId)) {
+                uni.showToast({ title: `“${payload.conversationTitle || '群聊'}”已解散`, icon: 'none' });
+            }
         }
     }
 };
@@ -82,14 +156,18 @@ export default {
 <style lang="scss">
 @use './styles/appearance';
 @use './styles/mobile-pages';
+@use './styles/page-loading';
 
 page,
 .im-theme-light,
-.im-theme-dark {
+.im-theme-dark,
+.im-theme-wecom {
     background: var(--wx-bg);
     color: var(--wx-text);
-    font-family: 'PingFang SC', 'SF Pro Text', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    font-family: 'PingFang SC', 'SF Pro Text', 'Hiragino Sans GB', 'Microsoft YaHei', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
 }
+
+.emoji-item { font-family: inherit; }
 
 view,
 text,
@@ -138,6 +216,16 @@ button {
 }
 
 /* #ifdef H5 */
+.desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; background: var(--wx-window-chrome, var(--wx-rail)); -webkit-app-region: drag; }
+.desktop-window-overlay::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 999; background: var(--wx-window-chrome, var(--wx-rail)); pointer-events: none; }
+html.desktop-window-overlay body { padding-top: 30px; box-sizing: border-box; }
+html.desktop-window-overlay uni-app, html.desktop-window-overlay uni-page, html.desktop-window-overlay uni-page-wrapper, html.desktop-window-overlay uni-page-body { height: calc(100dvh - 30px); min-height: 0; }
+html.desktop-window-overlay .page-shell, html.desktop-window-overlay .page-shell.desktop, html.desktop-window-overlay .discover-page.desktop { height: calc(100dvh - 30px); min-height: calc(100dvh - 30px); }
+html.desktop-window-overlay uni-tabbar.uni-tabbar-bottom { top: 30px; }
+html.desktop-window-overlay .rail-profile { top: 48px; }
+html.desktop-window-overlay uni-page-body > .page-shell.desktop,
+html.desktop-window-overlay .desktop-discovery { top: 30px; }
+html.desktop-window-overlay uni-page-body > .chat-shell.desktop-chat { height: calc(100dvh - 30px); }
 html,
 body,
 uni-app,
@@ -150,6 +238,8 @@ uni-page-body {
     background: var(--wx-line) !important;
 }
 
+.uni-tabbar__reddot { background-color: var(--wx-badge) !important; }
+.uni-tabbar__reddot:not(.uni-tabbar__badge) { box-sizing: border-box; width: 8px !important; height: 8px !important; min-width: 0; min-height: 0; padding: 0 !important; border: 0; border-radius: 50%; }
 .uni-tabbar__badge {
     background-color: var(--wx-badge) !important;
     color: #fff !important;
@@ -183,7 +273,8 @@ uni-page-body {
 }
 
 .im-theme-light uni-button,
-.im-theme-dark uni-button {
+.im-theme-dark uni-button,
+.im-theme-wecom uni-button {
     margin: 0;
     padding: 0;
     border: 0;
@@ -192,7 +283,8 @@ uni-page-body {
 }
 
 .im-theme-light uni-button::after,
-.im-theme-dark uni-button::after {
+.im-theme-dark uni-button::after,
+.im-theme-wecom uni-button::after {
     display: none;
 }
 
@@ -247,6 +339,18 @@ uni-page-body {
 }
 
 @media (min-width: 860px) {
+    uni-actionsheet .uni-actionsheet__menu,
+    uni-actionsheet .uni-actionsheet__action { background: var(--wx-card); }
+    // uni-app sets its default item color inline.
+    uni-actionsheet .uni-actionsheet__cell { color: var(--wx-text) !important; }
+    uni-actionsheet .uni-actionsheet__cell:hover,
+    uni-actionsheet .uni-actionsheet__cell:active,
+    uni-actionsheet .uni-actionsheet__cell:focus-visible {
+        outline: none;
+        background: var(--wx-conversation-selected);
+        color: var(--wx-conversation-selected-title) !important;
+    }
+    #u-a-p > div > div:last-child { left: auto !important; right: 8px !important; top: 8px !important; width: 44px !important; border-radius: 6px; background: rgba(0, 0, 0, .35); }
     :root { --im-desktop-rail: 68px; }
 
     .uni-app--showtabbar uni-page-wrapper {
@@ -288,7 +392,7 @@ uni-page-body {
     }
 
     .uni-tabbar-bottom .uni-tabbar__bd:hover { background: var(--wx-pressed); }
-    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) { background: var(--wx-accent-muted); }
+    .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) { background: transparent; }
     .uni-tabbar-bottom .uni-tabbar__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .uni-tabbar-bottom .uni-tabbar__icon { margin-top: 0; }
     .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*="-selected-"]) .uni-tabbar__icon { background: transparent; box-shadow: none; }

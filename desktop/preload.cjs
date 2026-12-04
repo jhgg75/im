@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
-contextBridge.exposeInMainWorld('imConnection', {
+contextBridge.exposeInMainWorld('imConnectionStatus', {
     read: () => ipcRenderer.invoke('connection:read'),
-    open: value => ipcRenderer.invoke('connection:open', value)
+    retry: () => ipcRenderer.invoke('connection:retry')
 });

@@ -1,23 +1,48 @@
 {
-  "name": "im-admin",
-  "version": "1.0.0",
+  "name": "im-admin-workspace",
+  "version": "5.7.0",
   "private": true,
-  "type": "module",
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+  "keywords": [
+    "im",
+    "vben-admin",
+    "vue3",
+    "ant-design-vue"
+  ],
+  "homepage": "https://github.com/jhgg75/im",
+  "bugs": "https://github.com/jhgg75/im/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jhgg75/im.git"
   },
-  "dependencies": {
-    "@element-plus/icons-vue": "2.3.2",
-    "@pureadmin/table": "3.3.0",
-    "element-plus": "2.14.8",
-    "vue": "3.5.46",
-    "vue-router": "4.6.5"
+  "license": "UNLICENSED",
+  "author": "IMApp",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @vben/web-antd dev",
+    "build": "pnpm --filter @vben/web-antd build",
+    "typecheck": "pnpm --filter @vben/web-antd typecheck",
+    "postinstall": "pnpm -r run stub --if-present"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "6.0.11",
-    "vite": "8.4.0"
-  }
+    "@tsdown/css": "catalog:",
+    "@types/node": "catalog:",
+    "@vben/tailwind-config": "workspace:*",
+    "@vben/tsconfig": "workspace:*",
+    "@vben/vite-config": "workspace:*",
+    "@vitejs/plugin-vue": "catalog:",
+    "@vitejs/plugin-vue-jsx": "catalog:",
+    "cross-env": "catalog:",
+    "tailwindcss": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "packageManager": "pnpm@10.33.4",
+  "description": "IM administration, built on Vben Admin"
 }

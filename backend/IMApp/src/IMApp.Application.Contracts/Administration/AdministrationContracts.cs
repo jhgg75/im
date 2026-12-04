@@ -32,6 +32,8 @@ public sealed record AdministrationSession(
 
 public interface IAdministrationAppService : IApplicationService
 {
+    Task<OperationResult> ResetUserPasswordAsync(Guid userId, ResetManagedUserPasswordRequest request, CancellationToken cancellationToken);
+    Task<OperationResult> ChangeOwnPasswordAsync(ChangeAdministratorPasswordRequest request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateUserNicknameAsync(Guid userId, AdministrationName request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateUserSuspensionAsync(Guid userId, AdministrationSuspension request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateGroupTitleAsync(Guid groupId, AdministrationName request, CancellationToken cancellationToken);
@@ -51,7 +53,7 @@ public sealed class AdministrationPage
     public int PageNumber { get; init; } = 1;
 
     [Range(1, 100)]
-    public int PageSize { get; init; } = 20;
+    public int PageSize { get; init; } = 10;
 
     [StringLength(100)]
     public string? Keyword { get; init; }

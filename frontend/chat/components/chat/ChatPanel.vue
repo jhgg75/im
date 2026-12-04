@@ -1,31 +1,50 @@
 <template>
     <view class="chat-shell" :class="[appThemeClass, { embedded, 'desktop-chat': isDesktopLayout, 'details-open': showMoreSheet && isDesktopLayout }]">
+        <!-- #ifdef H5 -->
+        <view v-if="fileDragDepth > 0 && isDesktopLayout" class="file-drop-target" aria-hidden="true">
+            <UiIcon name="folder" /><text>{{ $ui('松开发送文件') }}</text><text class="file-drop-hint">{{ $ui('发送前可确认文件和接收对象') }}</text>
+        </view>
+        <view v-if="droppedFiles.length && isDesktopLayout" class="file-drop-modal" @keydown.esc.stop="cancelDroppedFiles" @click.self="cancelDroppedFiles">
+            <view class="file-drop-dialog" role="dialog" aria-modal="true" aria-labelledby="drop-files-title" tabindex="-1">
+                <text id="drop-files-title" class="file-drop-title">{{ $ui('发送文件') }}</text>
+                <text class="file-drop-recipient">{{ $ui('发送给：{n0}', { n0: (chatTitle) }) }}</text>
+                <view class="file-drop-list">
+                    <view v-for="(entry, index) in droppedFiles" :key="index" class="file-drop-entry">
+                        <UiIcon name="folder" /><view class="file-drop-meta"><text class="file-drop-name">{{ entry.file.name }}</text><text class="file-drop-hint">{{ formatFileSize(entry.file.size) }} · {{ entry.status === 'sent' ? $ui('已发送') : entry.status === 'sending' ? $ui('发送中…') : entry.status === 'failed' ? $ui('发送失败，可重试') : $ui('待发送') }}</text></view>
+                        <button v-if="!dropSending && entry.status !== 'sent'" class="file-drop-remove" :aria-label="$ui('移除 {n0}', { n0: (entry.file.name) })" @click="droppedFiles.splice(index, 1)">×</button>
+                    </view>
+                </view>
+                <text v-if="dropError" class="file-drop-error" role="alert">{{ $ui(dropError) }}</text>
+                <view class="file-drop-actions"><button :disabled="dropSending" @click="cancelDroppedFiles">{{ $ui('取消') }}</button><button class="file-drop-send" :disabled="dropSending || sending" @click="sendDroppedFiles">{{ dropSending ? $ui('发送中…') : dropError ? $ui('重试未发送文件') : $ui('发送') }}</button></view>
+            </view>
+        </view>
+        <!-- #endif -->
         <view class="chat-top" :style="{ paddingTop: (embedded ? 0 : statusBarHeight) + 'px' }">
-            <button v-if="!embedded" class="nav-btn back-btn" aria-label="返回会话" @tap="goBack">
+            <button v-if="!embedded" class="nav-btn back-btn" :aria-label="$ui('返回会话')" @tap="goBack">
                 <UiIcon name="chevron-left" />
             </button>
             <view class="chat-top-center">
                 <text class="headline chat-title ellipsis">{{ chatTitle }}<text v-if="isDesktopLayout && isGroupConversation"> ({{ conversation.memberCount || 0 }})</text></text>
-                <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ `${conversation.memberCount || 0} 位成员` }}</text>
+                <text v-if="isGroupConversation && !isDesktopLayout" class="chat-sub">{{ $ui('{n0} 位成员', { n0: (conversation.memberCount || 0) }) }}</text>
             </view>
             <view class="chat-top-actions">
-                <button v-if="isDesktopLayout" class="nav-btn" role="button" tabindex="0" aria-label="查找聊天内容"
+                <button v-if="isDesktopLayout && !isDissolved" class="nav-btn" role="button" tabindex="0" :aria-label="$ui('查找聊天内容')"
                     @click="openChatSearch" @keydown.enter.prevent="openChatSearch" @keydown.space.prevent="openChatSearch">
                     <UiIcon name="search" />
                 </button>
-                <button class="nav-btn more-btn" aria-label="聊天详情" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
+                <button v-if="!isDissolved" class="nav-btn more-btn" :aria-label="$ui('聊天详情')" :aria-expanded="showMoreSheet" @click="showMoreSheet ? closeMoreSheet() : openMoreSheet()">
                     <UiIcon name="more" />
                 </button>
             </view>
             <button v-if="aboveUnreadCount > 0" class="unread-above-pill"
                 :class="{ 'with-details': isDesktopLayout && showMoreSheet }"
                 :disabled="unreadLocating || historyLoading"
-                :aria-label="`跳到第一条未读消息，共 ${aboveUnreadCount} 条`"
+                :aria-label="$ui('跳到第一条未读消息，共 {n0} 条', { n0: (aboveUnreadCount) })"
                 :aria-busy="unreadLocating"
                 role="button" tabindex="0"
                 @tap="jumpToFirstUnread" @keydown.enter.prevent="jumpToFirstUnread" @keydown.space.prevent="jumpToFirstUnread">
                 <text class="unread-above-arrow" aria-hidden="true"></text>
-                <text>{{ unreadLocating ? '定位中…' : `${aboveUnreadCount}条新消息` }}</text>
+                <text>{{ unreadLocating ? $ui('定位中…') : $ui('{n0}条新消息', { n0: (aboveUnreadCount) }) }}</text>
             </button>
         </view>
 
@@ -33,7 +52,6 @@
         <view
             class="message-scroll native-scroll"
             :class="{ restoring: historyRestoring || historyPreserveActive }"
-            @scroll="handleNativeScroll"
             @touchstart.passive="handleHistoryTouchStart"
             @touchmove.passive="handleHistoryTouchMove"
             @touchend.passive="handleHistoryTouchEnd"
@@ -57,23 +75,26 @@
             @refresherrefresh="loadMore"
             >
         <!-- #endif -->
-            <view class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
+            <LoadingSkeleton v-if="historySkeletonVisible && !displayedMessages.length" class="message-loading-skeleton" variant="messages" :rows="5" :label="$ui('正在加载聊天消息')" />
+            <view v-if="historyError && !displayedMessages.length" class="message-load-error" role="alert">
+                <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">{{ $ui('重新加载') }}</button>
+            </view>
+            <view v-show="displayedMessages.length || (!historyLoading && !historyError)" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
                 <view
-                    v-if="historyLoading || hasMore"
+                    v-if="messages.length && (historyLoading || hasMore)"
                     class="history-tip"
                     :class="{ active: historyPullDistance >= 56, loading: historyLoading }"
                     :style="historyTipStyle"
                 >
-                    <view class="history-spinner" :style="historySpinnerStyle">
+                    <view v-if="historySkeletonVisible || historyPullDistance > 0" class="history-spinner" :style="historySpinnerStyle" role="status" :aria-label="$ui('正在加载历史消息')">
                         <text class="history-spinner-dot"></text>
                     </view>
-                    <text>{{ historyLoading ? '正在加载消息...' : historyTipText }}</text>
                 </view>
                 <view class="message-list">
-                    <template v-for="(item, index) in messages" :key="item.id">
-                        <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ formatDateTime(item.createdAt) }}</text>
+                    <template v-for="(item, index) in displayedMessages" :key="item.id">
+                        <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ $ui(formatDateTime(item.createdAt)) }}</text>
                         <view v-if="Number(item.type) === 99" :id="`message-${item.id}`" class="system-message" :class="{ highlighted: highlightedMessageId === item.id }"><text>{{ item.content }}</text></view>
-                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id }">
+                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id, 'history-message': historyMessageIds.has(item.id), 'voice-message-row': Number(item.type) === 4 && !item.recalledAt }">
                             <view v-if="item.senderId !== currentUserId" class="avatar"
                                 @tap="openMessageSenderDetail(item, $event)"
                                 @contextmenu="handleMessageContextMenu($event, item, 'avatar')"
@@ -86,10 +107,16 @@
                             </view>
 
                             <view class="message-main" :class="{ mine: item.senderId === currentUserId }">
-                                <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2 && (!isDesktopLayout || showGroupNicknames)" class="sender">{{ item.senderName || '未知用户' }}</text>
+                                <button v-if="item.deliveryState === 'failed'" class="message-send-retry" role="button"
+                                    :aria-label="$ui('重试发送消息')" :title="$ui(item.error)" @tap.stop="retryOutgoingMessage(item)">!</button>
+                                <view v-else-if="item.deliveryState && item.deliveryState !== 'sent'" class="message-send-pending"
+                                    role="status" :aria-label="$ui('发送中')"></view>
+                                <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2 && (!isDesktopLayout || showGroupNicknames)" class="sender">{{ item.senderName || $ui('未知用户') }}</text>
                                 <view
                                     class="bubble"
                                     :class="{ mine: item.senderId === currentUserId, recalled: !!item.recalledAt, media: isMediaMessage(item),
+                                        'voice-bubble': Number(item.type) === 4 && !item.recalledAt,
+                                        'selectable-message': Number(item.type) === 1 && !item.recalledAt,
                                         'context-selected': messageMenu?.kind === 'message' && messageMenu.item.id === item.id }"
                                     @longpress="handleMessageLongPress(item)"
                                     @touchend="finishMessageLongPress($event, item)"
@@ -97,12 +124,15 @@
                                     @contextmenu.prevent="handleMessageContextMenu($event, item)"
                                 >
                                     <text v-if="item.recalledAt">{{ formatMessageContent(item) }}</text>
-                                    <text v-else-if="isMediaMessage(item) && !item.content">附件不可用</text>
-                                    <image
+                                    <text v-else-if="isMediaMessage(item) && !item.content">{{ $ui('附件不可用') }}</text>
+                                    <ProgressiveImage
                                         v-else-if="Number(item.type) === 2"
                                         class="message-image"
                                         :style="getImageThumbStyle(item)"
                                         :src="item.content"
+                                        :cache-key="`chat:${conversationId}:${item.id}`"
+                                        :created-at="item.createdAt"
+                                        :conversation-id="conversationId"
                                         mode="aspectFit"
                                         @load="handleImageLoad($event, item)"
                                         @error="ensureMediaLink(item)"
@@ -116,31 +146,57 @@
                                         object-fit="contain"
                                         @error="ensureMediaLink(item)"
                                     />
-                                    <view
-                                        v-else-if="Number(item.type) === 4"
-                                        class="voice-message"
-                                        @tap.stop="playVoiceMessage(item)"
-                                    >
-                                        <view class="voice-message-icon">
-                                            <text class="voice-message-source"></text>
-                                            <text class="voice-message-wave voice-message-wave-one"></text>
-                                            <text class="voice-message-wave voice-message-wave-two"></text>
+                                    <template v-else-if="Number(item.type) === 4">
+                                        <!-- #ifdef H5 -->
+                                        <!-- Native HTML preserves KeyboardEvent.key; uni-view normalizes it away. -->
+                                        <div class="voice-message" :class="{ 'is-playing': playingVoiceMessageId === item.id }"
+                                            role="button" tabindex="0"
+                                            :aria-label="$ui(voiceMessageId === item.id ? '停止播放语音' : '播放语音')"
+                                            :aria-pressed="voiceMessageId === item.id"
+                                            @click.stop="playVoiceMessage(item)"
+                                            @keydown.enter.stop.prevent="!$event.repeat && playVoiceMessage(item)"
+                                            @keydown.space.stop.prevent="!$event.repeat && playVoiceMessage(item)">
+                                            <svg class="voice-message-icon voice-message-svg" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                                <circle class="voice-message-source" cx="3.2" cy="8" r="1.1" />
+                                                <path class="voice-message-wave voice-message-wave-one" d="M6 4.6 C8 6.3 8 9.7 6 11.4" />
+                                                <path class="voice-message-wave voice-message-wave-two" d="M9 1 C12.8 4.8 12.8 11.2 9 15" />
+                                            </svg>
+                                            <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
+                                        </div>
+                                        <!-- #endif -->
+                                        <!-- #ifndef H5 -->
+                                        <view class="voice-message" :class="{ 'is-playing': playingVoiceMessageId === item.id }"
+                                            :aria-label="$ui(voiceMessageId === item.id ? '停止播放语音' : '播放语音')"
+                                            @tap.stop="playVoiceMessage(item)">
+                                            <view class="voice-message-icon">
+                                                <text class="voice-message-source"></text>
+                                                <text class="voice-message-wave voice-message-wave-one"></text>
+                                                <text class="voice-message-wave voice-message-wave-two"></text>
+                                            </view>
+                                            <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
                                         </view>
-                                        <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
-                                    </view>
+                                        <!-- #endif -->
+                                    </template>
+                                    <button v-else-if="Number(item.type) === 3" class="file-message" role="button"
+                                        :aria-label="$ui('下载文件 {n0}', { n0: (getFileName(item)) })" :disabled="!!downloadingFileId" :aria-disabled="!!downloadingFileId"
+                                        @click.stop="downloadFileMessage(item)">
+                                        <UiIcon name="file" />
+                                        <view class="file-message-main"><text class="file-message-name ellipsis">{{ getFileName(item) }}</text>
+                                            <text class="file-message-size">{{ downloadingFileId === item.id ? $ui('下载中...') : formatFileSize(getMessageExtra(item).fileSize) }}</text></view>
+                                    </button>
                                     <block v-else v-for="(part, partIndex) in getMessageParts(item)" :key="`${item.id}-${partIndex}`">
                                         <text
                                             v-if="part.type === 'mention'"
                                             class="mention-text"
                                             @tap.stop="openMentionMessages(part, item)"
                                         >{{ part.text }}</text>
-                                        <text v-else>{{ part.text }}</text>
+                                        <MessageText v-else :text="part.text" />
                                     </block>
                                 </view>
                                 <button
                                     v-if="item.replyToMessageId && !item.recalledAt"
                                     class="message-quote"
-                                    aria-label="查看引用的原消息"
+                                    :aria-label="$ui('查看引用的原消息')"
                                     @tap.stop="openReplySource(item)"
                                 >
                                     <text class="ellipsis">{{ quotePreview(item.replyToMessage) }}</text>
@@ -154,8 +210,8 @@
                         </view>
                     </template>
 
-                    <view v-if="!messages.length && !historyLoading" class="empty-card">
-                        <text class="empty-text">发一条消息，开始今天的对话吧</text>
+                    <view v-if="!messages.length && !historyLoading && !historyError" class="empty-card">
+                        <text class="empty-text">{{ $ui('发一条消息，开始今天的对话吧') }}</text>
                     </view>
 
                     <view class="bottom-spacer" :style="{ height: isDesktopLayout ? '16px' : `${composerHeight + 14}px` }"></view>
@@ -169,26 +225,27 @@
         </scroll-view>
         <!-- #endif -->
 
-        <ContextMenu v-if="messageMenu" :menu="messageMenu" :label="messageMenu.kind === 'avatar' ? '群成员操作' : '消息操作'"
+        <ContextMenu v-if="messageMenu" :menu="messageMenu" :label="messageMenu.kind === 'avatar' ? $ui('群成员操作') : $ui('消息操作')"
             @close="closeMessageMenu" @select="selectMessageAction" />
         <!-- #ifdef H5 -->
         <UserProfilePopover v-if="profilePopover && isDesktopLayout" :user-id="profilePopover.userId" :user="profilePopover.user" :anchor="profilePopover.anchor" :group-id="profilePopover.groupId" @close="profilePopover = null" @open-chat="handleProfileOpenChat" @open-moments="handleProfileOpenMoments" />
         <!-- #endif -->
 
-        <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" @click="jumpToLatest">
-            <text class="new-message-arrow">↓</text>
-            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}</text>
+        <view v-if="newMessageCount > 0" class="new-message-pill" :style="pillStyle" role="button" tabindex="0" :aria-label="$ui('查看{n0}条新消息', { n0: (newMessageCount) })" @click="jumpToLatest" @keydown.enter.stop.prevent="jumpToLatest" @keydown.space.stop.prevent="jumpToLatest">
+            <view v-if="isDesktopLayout" class="new-message-chevrons" aria-hidden="true" />
+            <text v-else class="new-message-arrow">↓</text>
+            <text class="new-message-count">{{ newMessageCount > 99 ? '99+' : newMessageCount }}{{ isDesktopLayout ? $ui('条新消息') : '' }}</text>
         </view>
 
         <view v-if="mentionResultVisible" class="mention-result-overlay" @tap="closeMentionResults">
             <view class="mention-result-sheet" @tap.stop>
                 <view class="mention-result-head">
                     <text class="headline mention-result-title">{{ mentionResultTitle }}</text>
-                    <text class="detail-close" @tap="closeMentionResults">关闭</text>
+                    <text class="detail-close" @tap="closeMentionResults">{{ $ui('关闭') }}</text>
                 </view>
                 <scroll-view class="mention-result-list" scroll-y>
-                    <view v-if="mentionResultLoading" class="history-tip">正在查找消息...</view>
-                    <view v-else-if="!mentionResults.length" class="history-tip">没有找到相关消息</view>
+                    <LoadingSkeleton v-if="mentionResultLoading" :label="$ui('正在查找聊天消息')" :rows="4" />
+                    <view v-else-if="!mentionResults.length" class="history-tip">{{ $ui('没有找到相关消息') }}</view>
                     <block v-else>
                         <view
                             v-for="message in mentionResults"
@@ -196,9 +253,9 @@
                             class="mention-result-item"
                             @tap="jumpToMentionMessage(message)"
                         >
-                            <text class="mention-result-sender">{{ message.senderName || '未知用户' }}</text>
+                            <text class="mention-result-sender">{{ message.senderName || $ui('未知用户') }}</text>
                             <text class="mention-result-content ellipsis">{{ message.content }}</text>
-                            <text class="mention-result-time">{{ formatDateTime(message.createdAt) }}</text>
+                            <text class="mention-result-time">{{ $ui(formatDateTime(message.createdAt)) }}</text>
                         </view>
                     </block>
                 </scroll-view>
@@ -209,10 +266,10 @@
         <transition name="chat-details" @after-enter="settleDetailLayout" @after-leave="settleDetailLayout">
         <!-- #endif -->
         <view v-if="showMoreSheet" class="detail-overlay" :class="{ 'group-detail-overlay': isGroupConversation, 'desktop-detail-overlay': isDesktopLayout }" @tap="closeMoreSheet">
-            <view class="detail-sheet" role="dialog" :aria-label="isGroupConversation ? '群聊详情' : '聊天详情'" @tap.stop>
+            <view class="detail-sheet" role="dialog" :aria-label="isGroupConversation ? $ui('群聊详情') : $ui('聊天详情')" @tap.stop>
                 <view class="detail-sheet-head">
-                    <text class="headline detail-title">{{ isGroupConversation ? '群聊详情' : '聊天详情' }}</text>
-                    <button class="detail-close" aria-label="关闭聊天详情" @tap="closeMoreSheet">
+                    <text class="headline detail-title">{{ isGroupConversation ? $ui('群聊详情') : $ui('聊天详情') }}</text>
+                    <button class="detail-close" :aria-label="$ui('关闭聊天详情')" @tap="closeMoreSheet">
                         <UiIcon name="close" />
                     </button>
                 </view>
@@ -221,11 +278,11 @@
                     <view class="member-panel wx-card">
                         <view v-if="isDesktopLayout" class="detail-member-search">
                             <UiIcon name="search" />
-                            <input v-model.trim="detailMemberKeyword" placeholder="搜索群成员" aria-label="搜索群成员" />
+                            <input v-model.trim="detailMemberKeyword" :placeholder="$ui('搜索群成员')" :aria-label="$ui('搜索群成员')" />
                         </view>
                         <view v-else class="member-panel-head">
-                            <text class="section-label">群成员（{{ conversation.memberCount || 0 }}）</text>
-                            <button class="detail-text-action" @tap="openAddMemberSheet">添加成员</button>
+                            <text class="section-label">{{ $ui('群成员（{n0}）', { n0: (conversation.memberCount || 0) }) }}</text>
+                            <button class="detail-text-action" @tap="openAddMemberSheet">{{ $ui('添加成员') }}</button>
                         </view>
                         <view class="member-grid">
                             <view
@@ -241,67 +298,67 @@
                                     <text v-else>{{ getAvatarText(memberDisplayName(member)) }}</text>
                                 </view>
                                 <text class="member-name ellipsis">{{ memberDisplayName(member) }}</text>
-                                <text v-if="member.userId === conversation.creatorId" class="member-role">群主</text>
-                                <text v-else-if="member.isSpeechRestricted" class="member-role member-restricted">已禁言</text>
+                                <text v-if="member.userId === conversation.creatorId" class="member-role">{{ $ui('群主') }}</text>
+                                <text v-else-if="member.isSpeechRestricted" class="member-role member-restricted">{{ $ui('已禁言') }}</text>
                             </view>
-                            <button class="member-tile add-member-tile" aria-label="添加群成员" @tap="openAddMemberSheet">
+                            <button class="member-tile add-member-tile" :aria-label="$ui('添加群成员')" @tap="openAddMemberSheet">
                                 <view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view>
-                                <text class="member-name">添加</text>
+                                <text class="member-name">{{ $ui('添加') }}</text>
                             </button>
                         </view>
-                        <text v-if="!visibleDetailMembers.length" class="detail-members-empty">没有匹配的群成员</text>
+                        <text v-if="!visibleDetailMembers.length" class="detail-members-empty">{{ $ui('没有匹配的群成员') }}</text>
                         <button v-if="hasMoreDetailMembers || detailMemberExpanded" class="more-members-row" @tap="expandDetailMembers">
-                            <text>{{ detailMemberExpanded ? '收起' : '查看更多' }}⌄</text>
+                            <text>{{ detailMemberExpanded ? $ui('收起') : $ui('查看更多') }}⌄</text>
                         </button>
                     </view>
 
                     <view class="detail-list wx-card">
                         <view class="detail-line" @tap="editGroupField('title')">
-                            <text class="detail-line-label">群聊名称</text>
-                            <text class="detail-line-value ellipsis">{{ conversation.title || '群聊' }}</text>
+                            <text class="detail-line-label">{{ $ui('群聊名称') }}</text>
+                            <text class="detail-line-value ellipsis">{{ conversation.title || $ui('群聊') }}</text>
                             <text v-if="isGroupOwner" class="detail-chevron">›</text>
                         </view>
                         <view class="detail-line" @tap="editGroupField('announcement')">
-                            <text class="detail-line-label">群公告</text>
-                            <text class="detail-line-value ellipsis">{{ conversation.announcement || '未设置' }}</text>
+                            <text class="detail-line-label">{{ $ui('群公告') }}</text>
+                            <text class="detail-line-value ellipsis">{{ conversation.announcement || $ui('未设置') }}</text>
                             <text class="detail-chevron">›</text>
                         </view>
-                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">备注</text><text class="detail-line-value">未设置</text></view>
-                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">我在本群的昵称</text><text class="detail-line-value">{{ currentGroupMember.nicknameInGroup || currentGroupMember.nickname || currentGroupMember.username || '-' }}</text></view>
+                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">{{ $ui('备注') }}</text><text class="detail-line-value">{{ $ui('未设置') }}</text></view>
+                        <view v-if="isDesktopLayout" class="detail-line detail-readonly" aria-readonly="true"><text class="detail-line-label">{{ $ui('我在本群的昵称') }}</text><text class="detail-line-value">{{ currentGroupMember.nicknameInGroup || currentGroupMember.nickname || currentGroupMember.username || '-' }}</text></view>
                         <view v-if="isGroupOwner || conversation.isGroupMuted" class="detail-line">
-                            <text class="detail-line-label">全群禁言</text>
+                            <text class="detail-line-label">{{ $ui('全群禁言') }}</text>
                             <button
                                 v-if="isGroupOwner"
                                 class="speech-switch"
                                 role="switch"
-                                aria-label="全群禁言"
+                                :aria-label="$ui('全群禁言')"
                                 :aria-checked="!!conversation.isGroupMuted"
                                 :disabled="groupActionPending"
                                 @tap="changeGroupSpeech"
                             ><view class="speech-switch-thumb"></view></button>
-                            <text v-else class="detail-line-value">已开启</text>
+                            <text v-else class="detail-line-value">{{ $ui('已开启') }}</text>
                         </view>
                         <view class="detail-line search-detail-line" @tap="openChatSearch">
-                            <text class="detail-line-label">查找聊天内容</text>
+                            <text class="detail-line-label">{{ $ui('查找聊天内容') }}</text>
                             <text class="detail-chevron">›</text>
                         </view>
                         <view class="detail-line preference-line">
-                            <text class="detail-line-label">消息免打扰</text>
-                            <button class="speech-switch" role="switch" aria-label="消息免打扰" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button>
+                            <text class="detail-line-label">{{ $ui('消息免打扰') }}</text>
+                            <button class="speech-switch" role="switch" :aria-label="$ui('消息免打扰')" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button>
                         </view>
                         <view v-if="isDesktopLayout" class="detail-line preference-line">
-                            <text class="detail-line-label">显示群成员昵称<text class="detail-local-label">本机</text></text>
-                            <button class="speech-switch" role="switch" aria-label="显示群成员昵称（仅本机）" :aria-checked="showGroupNicknames" @tap="toggleGroupNicknameDisplay"><view class="speech-switch-thumb"></view></button>
+                            <text class="detail-line-label">{{ $ui('显示群成员昵称') }}<text class="detail-local-label">{{ $ui('本机') }}</text></text>
+                            <button class="speech-switch" role="switch" :aria-label="$ui('显示群成员昵称（仅本机）')" :aria-checked="showGroupNicknames" @tap="toggleGroupNicknameDisplay"><view class="speech-switch-thumb"></view></button>
                         </view>
                         <view class="detail-line preference-line">
-                            <text class="detail-line-label">置顶聊天</text>
-                            <button class="speech-switch" role="switch" aria-label="置顶聊天" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button>
+                            <text class="detail-line-label">{{ $ui('置顶聊天') }}</text>
+                            <button class="speech-switch" role="switch" :aria-label="$ui('置顶聊天')" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button>
                         </view>
                         <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
                     </view>
 
-                    <button class="detail-danger-btn" @click="handleGroupPrimaryAction">
-                        {{ isGroupOwner ? '解散群聊' : '退出群聊' }}
+                    <button class="detail-danger-btn" :disabled="groupActionPending" @click="handleGroupPrimaryAction">
+                        {{ isGroupOwner ? $ui('解散群聊') : $ui('退出群聊') }}
                     </button>
                 </scroll-view>
 
@@ -316,29 +373,29 @@
                             <text class="private-sub">@{{ privateChatUser.username || '-' }}</text>
                         </view>
                         </view>
-                        <button v-if="isDesktopLayout" class="member-tile private-add-member" aria-label="邀请好友发起群聊" @tap="openAddMemberSheet"><view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view><text class="member-name">添加</text></button>
+                        <button v-if="isDesktopLayout" class="member-tile private-add-member" :aria-label="$ui('邀请好友发起群聊')" @tap="openAddMemberSheet"><view class="member-avatar add-member-avatar"><UiIcon name="plus" /></view><text class="member-name">{{ $ui('添加') }}</text></button>
                     </view>
 
                     <view class="detail-list wx-card private-preferences">
-                        <view class="detail-line search-detail-line" @tap="openChatSearch"><text class="detail-line-label">查找聊天内容</text><text class="detail-chevron">›</text></view>
-                        <view class="detail-line preference-line"><text class="detail-line-label">消息免打扰</text><button class="speech-switch" role="switch" aria-label="消息免打扰" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button></view>
-                        <view class="detail-line preference-line"><text class="detail-line-label">置顶聊天</text><button class="speech-switch" role="switch" aria-label="置顶聊天" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button></view>
+                        <view class="detail-line search-detail-line" @tap="openChatSearch"><text class="detail-line-label">{{ $ui('查找聊天内容') }}</text><text class="detail-chevron">›</text></view>
+                        <view class="detail-line preference-line"><text class="detail-line-label">{{ $ui('消息免打扰') }}</text><button class="speech-switch" role="switch" :aria-label="$ui('消息免打扰')" :aria-checked="conversationPreferences.isMuted" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('mute')"><view class="speech-switch-thumb"></view></button></view>
+                        <view class="detail-line preference-line"><text class="detail-line-label">{{ $ui('置顶聊天') }}</text><button class="speech-switch" role="switch" :aria-label="$ui('置顶聊天')" :aria-checked="conversationPreferences.isPinned" :disabled="preferencesLoading || preferencePending" @tap="toggleConversationPreference('pin')"><view class="speech-switch-thumb"></view></button></view>
                         <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
                     </view>
 
                     <view v-if="!isSelfConversation" class="wx-card private-form-card">
                         <view class="field-line">
-                            <text class="field-label">好友备注</text>
-                            <input v-model.trim="privateAlias" class="field-input" maxlength="24" placeholder="设置备注名称" />
+                            <text class="field-label">{{ $ui('好友备注') }}</text>
+                            <input v-model.trim="privateAlias" class="field-input" maxlength="24" :placeholder="$ui('设置备注名称')" />
                         </view>
                     </view>
 
                     <button v-if="!isSelfConversation" class="detail-primary-btn" :disabled="!currentContact" @click="savePrivateAlias">
-                        {{ currentContact ? '保存备注' : '当前不是好友' }}
+                        {{ currentContact ? $ui('保存备注') : $ui('当前不是好友') }}
                     </button>
 
                     <button v-if="currentContact" class="detail-danger-btn" @click="togglePrivateBlock">
-                        {{ currentContact.isBlocked ? '移出黑名单' : '加入黑名单' }}
+                        {{ currentContact.isBlocked ? $ui('移出黑名单') : $ui('加入黑名单') }}
                     </button>
                 </view>
             </view>
@@ -352,21 +409,21 @@
         </view>
         <view v-else class="composer" :style="composerStyle">
             <!-- #ifdef H5 -->
-            <DesktopResizeHandle v-if="isDesktopLayout" axis="y" reverse label="调整聊天输入区高度"
+            <DesktopResizeHandle v-if="isDesktopLayout" axis="y" reverse :label="$ui('调整聊天输入区高度')"
                 :value="boundedComposerHeight" :min="136" :max="maxComposerHeight"
                 @update:value="desktopComposerHeight = $event" @change="saveComposerHeight" />
             <!-- #endif -->
             <view v-if="replyingTo" class="reply-draft">
                 <view class="reply-draft-copy">
-                    <text class="reply-draft-label ellipsis">回复 {{ replyingTo.senderName || '未知用户' }}</text>
+                    <text class="reply-draft-label ellipsis">{{ $ui('回复 {n0}', { n0: (replyingTo.senderName || $ui('未知用户')) }) }}</text>
                     <text class="reply-draft-preview ellipsis">{{ messagePreview(replyingTo) }}</text>
                 </view>
-                <button class="tool-btn reply-cancel" aria-label="取消回复" :disabled="sending" @tap="clearReply">
+                <button class="tool-btn reply-cancel" :aria-label="$ui('取消回复')" :disabled="sending" @tap="clearReply">
                     <UiIcon name="close" />
                 </button>
             </view>
             <view v-if="showMentionPanel" class="mention-panel">
-                <text class="mention-caption">选择要提及的成员</text>
+                <text class="mention-caption">{{ $ui('选择要提及的成员') }}</text>
                 <!-- #ifdef H5 -->
                 <view class="mention-scroll">
                 <!-- #endif -->
@@ -385,7 +442,7 @@
                         </view>
                         <text class="mention-name ellipsis">{{ memberDisplayName(member) }}</text>
                     </view>
-                    <text v-if="!mentionCandidates.length" class="mention-caption">没有找到符合条件的成员</text>
+                    <text v-if="!mentionCandidates.length" class="mention-caption">{{ $ui('没有找到符合条件的成员') }}</text>
                 <!-- #ifdef H5 -->
                 </view>
                 <!-- #endif -->
@@ -406,33 +463,47 @@
                     >
                         <image v-if="item.content" class="favorite-image" :src="item.content" mode="aspectFill" />
                     </view>
-                    <text v-if="!favoriteImages.length" class="emoji-empty">还没有收藏表情，可在图片消息上选择“添加到表情”</text>
+                    <text v-if="!favoriteImages.length" class="emoji-empty">{{ $ui('还没有收藏表情，可在图片消息上选择“添加到表情”') }}</text>
                 </view>
+                <StickerPanel v-else-if="emojiTab === 'stickers'" :busy="sending" @manage="showStickerLibrary = true" @select="sendSticker" />
                 <template v-else>
-                <text v-if="recentEmojis.length" class="emoji-section-label">最近使用</text>
-                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :aria-label="`插入表情 ${emoji}`" @tap="insertEmoji(emoji)">{{ emoji }}</button></view>
-                <text class="emoji-section-label">所有表情</text>
+                <text v-if="recentEmojis.length" class="emoji-section-label">{{ $ui('最近使用') }}</text>
+                <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :title="emoji" :aria-label="$ui('插入表情 {n0}', { n0: (emoji) })" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
+                <text class="emoji-section-label">{{ $ui('所有表情') }}</text>
                 <view class="emoji-grid">
-                    <view
+                    <button
                         v-for="emoji in emojiList"
                         :key="emoji"
                         class="emoji-item"
+                        :aria-label="$ui('插入表情 {n0}', { n0: (emoji) })"
                         @tap="insertEmoji(emoji)"
                     >
-                        <text>{{ emoji }}</text>
-                    </view>
+                        <EmojiText :text="emoji" />
+                    </button>
                 </view>
                 </template>
                 </scroll-view>
                 <view class="emoji-panel-tabs">
-                    <button :class="{ active: emojiTab === 'emoji' }" aria-label="所有表情" @tap="emojiTab = 'emoji'"><UiIcon name="smile" /></button>
-                    <button :class="{ active: emojiTab === 'favorites' }" aria-label="收藏表情" @tap="showFavoriteEmojiTab"><UiIcon name="heart" /></button>
+                    <button :class="{ active: emojiTab === 'emoji' }" :aria-label="$ui('所有表情')" @tap="emojiTab = 'emoji'"><UiIcon name="smile" /></button>
+                    <button :class="{ active: emojiTab === 'favorites' }" :aria-label="$ui('收藏表情')" @tap="showFavoriteEmojiTab"><UiIcon name="heart" /></button>
+                    <button :class="{ active: emojiTab === 'stickers' }" :aria-label="$ui('我的表情')" @tap="emojiTab = 'stickers'"><UiIcon name="image" /></button>
+                    <button class="emoji-library-button" :aria-label="$ui('添加和管理表情')" @tap="showStickerLibrary = true"><UiIcon name="plus" /></button>
                 </view>
             </view>
 
             <view class="composer-inner">
                 <!-- #ifdef H5 -->
+                <view v-if="pendingImages.length" class="pasted-image-list" :aria-label="$ui('待发送图片')">
+                    <view v-for="(image, index) in pendingImages" :key="image.url" class="pasted-image">
+                        <image :src="image.url" mode="aspectFit" />
+                        <button role="button" :disabled="sending" :aria-label="$ui('移除待发送图片 {n0}', { n0: (index + 1) })" @click="removePendingImage(image)">×</button>
+                    </view>
+                </view>
+                <!-- #endif -->
+                <!-- #ifdef H5 -->
+                <ChatComposerInput v-if="isDesktopLayout" ref="draftInput" :value="draft" class="composer-input" :maxlength="1000" :aria-label="$ui('发送消息')" @input="handleDraftInput" @focus="handleInputFocus" @blur="handleInputBlur" @keydown.enter="handleComposerEnter" />
                 <component
+                    v-else
                     :is="'textarea'"
                     ref="draftInput"
                     :value="draft"
@@ -440,8 +511,8 @@
                     maxlength="1000"
                     rows="1"
                     enterkeyhint="send"
-                    placeholder="发送消息"
-                    aria-label="发送消息"
+                    :placeholder="$ui('发送消息')"
+                    :aria-label="$ui('发送消息')"
                     @input="handleDraftInput"
                     @focus="handleInputFocus"
                     @blur="handleInputBlur"
@@ -468,22 +539,23 @@
                 <!-- #endif -->
                 <view class="composer-toolbar">
                     <view class="composer-tools">
-                        <button class="tool-btn emoji-btn" aria-label="表情" :aria-pressed="showEmojiPanel" @tap="toggleEmojiPanel">
+                        <button class="tool-btn emoji-btn" :aria-label="$ui('表情')" :aria-pressed="showEmojiPanel" @tap="toggleEmojiPanel">
                             <UiIcon name="smile" />
                         </button>
-                        <button class="tool-btn favorites-btn" aria-label="收藏" :disabled="sending" @tap="openFavoritesModal"><UiIcon name="favorites" /></button>
-                        <button class="tool-btn attach-btn" aria-label="添加附件" :disabled="sending" @tap="openAttachmentSheet">
-                            <UiIcon name="paperclip" />
+                        <button class="tool-btn favorites-btn" :aria-label="$ui('收藏')" :disabled="sending" @tap="openFavoritesModal"><UiIcon name="favorites" /></button>
+                        <button class="tool-btn attach-btn" role="button" :aria-label="isDesktopLayout ? $ui('发送文件') : $ui('添加附件')"
+                            :title="isDesktopLayout ? $ui('发送文件') : $ui('添加附件')" :disabled="sending || !!filePicker" :aria-disabled="sending || !!filePicker" @tap="openAttachmentSheet">
+                            <UiIcon :name="isDesktopLayout ? 'folder' : 'paperclip'" />
                         </button>
-                        <button v-if="isGroupConversation" class="tool-btn mention-btn" aria-label="提及群成员" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
+                        <button v-if="isGroupConversation" class="tool-btn mention-btn" :aria-label="$ui('提及群成员')" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
                             <UiIcon name="at-sign" />
                         </button>
-                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? '结束录音' : '录制语音'" :disabled="sending" @tap="toggleVoiceRecording">
+                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? $ui('结束录音') : $ui('录制语音')" :disabled="sending" @tap="toggleVoiceRecording">
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
-                    <button class="send-btn" :disabled="sending || !draft.trim()" @click="sendMessage">
-                        {{ sending ? '发送中' : '发送' }}
+                    <button class="send-btn" :disabled="mediaSending || (textOutbox?.state.running && pendingImages.length > 0) || (!draft.trim() && !pendingImages.length)" @click="sendMessage">
+                        {{ mediaSending ? $ui('发送中') : $ui('发送') }}
                     </button>
                 </view>
             </view>
@@ -508,42 +580,22 @@
             </view>
         </view>
 
-        <view v-if="showFavoritesModal" class="favorites-overlay" @tap="closeFavoritesModal">
-            <view class="favorites-dialog" role="dialog" aria-label="发送收藏" @tap.stop>
-                <view class="favorites-sidebar">
-                    <view class="favorites-search"><UiIcon name="search" /><input v-model.trim="favoriteKeyword" placeholder="搜索收藏" aria-label="搜索收藏" /></view>
-                    <button v-for="category in favoriteCategories" :key="category.id" class="favorite-category" :class="{ selected: favoriteFilter === category.id }" @tap="favoriteFilter = category.id"><UiIcon :name="category.icon" /><text>{{ category.label }}</text></button>
-                </view>
-                <view class="favorites-main">
-                    <view class="favorites-heading"><text>发送收藏给“{{ chatTitle }}”</text><button aria-label="关闭收藏" @tap="closeFavoritesModal"><UiIcon name="close" /></button></view>
-                    <scroll-view class="favorites-list" scroll-y>
-                        <text v-if="favoritesLoading" class="favorites-empty">正在读取收藏...</text>
-                        <text v-else-if="!filteredFavorites.length" class="favorites-empty">{{ favoriteKeyword ? '没有匹配的收藏' : '暂无收藏，在消息上右键选择“收藏”即可添加' }}</text>
-                        <button v-for="item in filteredFavorites" :key="item.id" class="favorite-row" :aria-pressed="selectedFavoriteId === item.id" :disabled="!item.available" @tap="selectedFavoriteId = item.id">
-                            <view class="favorite-radio" :class="{ selected: selectedFavoriteId === item.id }"></view>
-                            <view class="favorite-card">
-                                <view class="favorite-card-content"><image v-if="item.type === 2 && item.content" class="favorite-preview-image" :src="item.content" mode="aspectFit" /><text v-else class="favorite-preview-text">{{ item.available ? (item.type === 5 ? '[视频]' : item.content) : '原消息已撤回或无法访问' }}</text></view>
-                                <view class="favorite-card-meta"><text>{{ item.sourceName || (item.type === 2 ? '收藏的图片' : '聊天记录') }}</text><text>{{ formatDateTime(item.savedAt) }}</text></view>
-                            </view>
-                        </button>
-                    </scroll-view>
-                    <view class="favorites-footer"><button class="favorite-send" :disabled="sending || !selectedFavorite" @tap="sendSelectedFavorite">{{ sending ? '发送中...' : '发送' }}</button><button class="favorite-cancel" :disabled="sending" @tap="closeFavoritesModal">取消</button></view>
-                </view>
-            </view>
-        </view>
+        <FavoriteCollectionDialog v-if="showFavoritesModal" :items="allFavorites" :loading="favoritesLoading" :busy="sending" :target-title="chatTitle" @close="closeFavoritesModal" @send="sendFavoriteToCurrent" @tags="updateFavoriteTags" @delete="deleteFavoriteItems" @used="markFavoritesUsed" />
+        <StickerLibraryDialog v-if="showStickerLibrary && active" :busy="sending" @close="showStickerLibrary = false" @select="sendSticker" />
 
-        <view v-if="showAddMemberSheet" class="add-member-overlay" @tap="closeAddMemberSheet">
+        <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? $ui('添加群成员') : $ui('邀请好友发起群聊')" :supplied-contacts="contactsCache" :supplied-contacts-loading="inviteContactsLoading" :supplied-contacts-error="inviteContactsError" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @retry-contacts="loadInviteContacts" @confirm-members="confirmDesktopInvite" />
+        <view v-if="showAddMemberSheet && !isDesktopLayout" class="add-member-overlay" @tap="closeAddMemberSheet">
             <view class="add-member-sheet" @tap.stop>
                 <view class="detail-sheet-head">
-                    <text class="headline detail-title">{{ isGroupConversation ? '添加群成员' : '邀请好友发起群聊' }}</text>
-                    <text class="detail-close" @tap="closeAddMemberSheet">关闭</text>
+                    <text class="headline detail-title">{{ isGroupConversation ? $ui('添加群成员') : $ui('邀请好友发起群聊') }}</text>
+                    <text class="detail-close" @tap="closeAddMemberSheet">{{ $ui('关闭') }}</text>
                 </view>
                 <view class="add-member-search">
                     <UiIcon name="search" class="search-icon" />
-                    <input v-model.trim="addMemberKeyword" class="add-member-input" placeholder="搜索好友" />
+                    <input v-model.trim="addMemberKeyword" class="add-member-input" :placeholder="$ui('搜索好友')" />
                 </view>
                 <view v-if="selectedAddMemberContacts.length" class="selected-add-strip">
-                    <text class="selected-add-text">已选 {{ selectedAddMemberContacts.length }} 人</text>
+                    <text class="selected-add-text">{{ $ui('已选 {n0} 人', { n0: (selectedAddMemberContacts.length) }) }}</text>
                 </view>
                 <scroll-view class="add-member-list" scroll-y>
                     <view
@@ -564,10 +616,12 @@
                             <text class="add-member-sub ellipsis">@{{ contact.username }}</text>
                         </view>
                     </view>
-                    <view v-if="!addMemberCandidates.length" class="history-tip">没有可添加的好友</view>
+                    <LoadingSkeleton v-if="inviteContactsLoading && !contactsCache.length" :label="$ui('正在加载联系人')" :rows="4" />
+                    <view v-else-if="inviteContactsError" class="message-load-error" role="alert"><text>{{ $ui(inviteContactsError) }}</text><button @tap="loadInviteContacts">{{ $ui('重新加载') }}</button></view>
+                    <view v-else-if="!addMemberCandidates.length" class="history-tip">{{ $ui('没有可添加的好友') }}</view>
                 </scroll-view>
-                <button class="detail-primary-btn" :disabled="selectedAddMemberIds.length < addMemberMinimum || addingMembers" @tap="submitAddMembers">
-                    {{ addingMembers ? '添加中...' : `完成（${selectedAddMemberIds.length}）` }}
+                <button class="detail-primary-btn" :disabled="selectedAddMemberIds.length < addMemberMinimum || addingMembers || inviteContactsLoading || !!inviteContactsError" @tap="submitAddMembers">
+                    {{ addingMembers ? $ui('添加中...') : $ui('完成（{n0}）', { n0: (selectedAddMemberIds.length) }) }}
                 </button>
             </view>
         </view>
@@ -575,25 +629,57 @@
 </template>
 
 <script>
+import { showLoading, showModal, showActionSheet } from '@/utils/request.js';
+import { translateUi } from '@/utils/i18n.js';
+
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import EmojiText from '@/components/EmojiText.vue';
+import MessageText from '@/components/MessageText.vue';
+import { splitMessageLinks } from '@/utils/messageLinks.js';
+import { saveDesktopCachedFile, invalidateLiveConversation } from '@/utils/desktopCache.js';
+import ProgressiveImage from '@/components/ProgressiveImage.vue';
+import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
+import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
+import StickerPanel from '@/components/StickerPanel.vue';
+import StickerLibraryDialog from '@/components/StickerLibraryDialog.vue';
+// #ifdef H5
+import ChatComposerInput from './ChatComposerInput.vue';
+// #endif
+import { emojiList, canonicalEmoji } from '@/utils/emoji.js';
+import { desktopSendShortcut } from '@/utils/desktopPreferences.js';
 // #ifdef H5
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 // #endif
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
+import { markRaw } from 'vue';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
-import { getUserInfo, showToast } from '@/utils/request.js';
+import { createClientMessageId, getMessageOutbox } from '@/utils/messageOutbox.js';
+import { chooseImage, chooseVideo, chooseFile } from '@/utils/mediaPicker.js';
+import { getUserInfo, showToast, request } from '@/utils/request.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
 import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
 // #ifdef H5
 import DesktopResizeHandle from '@/components/DesktopResizeHandle.vue';
 // #endif
 
+const imageDimensionCache = new Map();
+
 export default {
     components: {
         ContextMenu,
         UiIcon,
+        EmojiText,
+        MessageText,
+        ProgressiveImage,
+        FavoriteCollectionDialog,
+        CreateGroupDialog,
+        StickerPanel,
+        StickerLibraryDialog,
+        // #ifdef H5
+        ChatComposerInput,
+        // #endif
         // #ifdef H5
         UserProfilePopover, DesktopResizeHandle
         // #endif
@@ -601,6 +687,7 @@ export default {
     props: {
         conversationId: { type: String, required: true },
         routeTitle: { type: String, default: '' },
+        initialConversation: { type: Object, default: null },
         embedded: { type: Boolean, default: false },
         active: { type: Boolean, default: true }
     },
@@ -609,16 +696,28 @@ export default {
         return {
             statusBarHeight: 0,
             disposed: false,
-            conversation: {},
+            conversation: { ...(this.initialConversation || {}) },
             messages: [],
+            historyMessageIds: new Set(),
             draft: '',
             replyingTo: null,
             highlightedMessageId: '',
             replyHighlightTimer: null,
             pendingContextPress: '',
             messageMenu: null,
-            sending: false,
+            mediaSending: false,
+            textOutbox: null,
+            filePicker: null,
+            pendingImages: [],
+            fileDragDepth: 0,
+            droppedFiles: [],
+            dropSending: false,
+            dropError: '',
+            downloadingFileId: '',
             historyLoading: false,
+            historySkeletonVisible: false,
+            historyError: '',
+            historyEpoch: 0,
             hasMore: true,
             beforeSequence: null,
             currentUserId: '',
@@ -665,6 +764,9 @@ export default {
             detailRefreshTimer: null,
             chatUnavailable: false,
             contactsCache: [],
+            inviteContactsLoading: false,
+            inviteContactsError: '',
+            inviteContactsRevision: 0,
             currentContact: null,
             privateAlias: '',
             showMentionPanel: false,
@@ -683,6 +785,7 @@ export default {
             profilePopover: null,
             showGroupNicknames: true,
             emojiTab: 'emoji',
+            showStickerLibrary: false,
             emojiPopoverStyle: {},
             recentEmojis: [],
             favoriteImages: [],
@@ -707,6 +810,7 @@ export default {
             showAddMemberSheet: false,
             addMemberKeyword: '',
             selectedAddMemberIds: [],
+            addedMemberIds: [],
             addingMembers: false,
             detailMemberExpanded: false,
             detailMemberKeyword: '',
@@ -717,24 +821,25 @@ export default {
             recordingCanceled: false,
             h5MediaRecorder: null,
             h5RecordChunks: [],
+            voiceAudio: null,
+            voiceMessageId: '',
+            playingVoiceMessageId: '',
+            voicePlaybackRevision: 0,
             pasteHandler: null,
-            emojiList: [
-                '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎',
-                '😢', '😭', '😡', '👍', '👎', '👏', '🙏', '💪',
-                '🎉', '❤️', '🔥', '🌹', '☕', '🍻', '✅', '💯',
-                '🙂', '🥹', '🤩', '😳', '🥳', '🤔', '😅', '🤗',
-                '🤫', '😴', '😤', '🥺', '😰', '😮', '😱', '🤯',
-                '😇', '🙃', '😉', '😋', '😜', '🤪', '🤭', '🫡',
-                '🥰', '😌', '😔', '🥱', '😓', '🤨', '🧐', '🤓',
-                '🫣', '🫠', '🙄', '😶', '😬', '🤐', '😵', '😷',
-                '🤒', '🤕', '🤢', '🤮', '🤧', '🥶', '🥵', '😈',
-                '👻', '💀', '🤖', '🎃', '🙈', '🙉', '🙊', '🤝',
-                '👌', '✌️', '🤟', '👋', '🫶', '💐', '🎂', '🎁',
-                '🍀', '🌈', '🌞', '🌙', '⭐', '✨', '💡', '🚀'
-            ]
+            emojiList
         };
     },
     computed: {
+        sending: {
+            get() { return this.mediaSending || !!this.textOutbox?.state.running; },
+            set(value) { this.mediaSending = value; }
+        },
+        displayedMessages() {
+            if (this.isDissolved) return this.messages;
+            const known = new Set(this.messages.map(item => item.id));
+            const outgoing = (this.textOutbox?.state.entries || []).filter(item => item.deliveryState !== 'sent' && !known.has(item.id));
+            return [...this.messages, ...outgoing];
+        },
         isDesktopLayout() {
             return this.desktop;
         },
@@ -763,7 +868,8 @@ export default {
             if (!this.isGroupConversation && this.privateChatUser.userId) {
                 return this.privateDisplayName;
             }
-            return this.conversation.title || this.routeTitle || '聊天';
+            const title = this.conversation.title || this.routeTitle || '聊天';
+            return this.isDissolved ? translateUi('{n0}（已解散）', { n0: (title) }) : title;
         },
 
         isGroupConversation() {
@@ -774,12 +880,14 @@ export default {
             return this.isGroupConversation && this.conversation.creatorId === this.currentUserId;
         },
 
+        isDissolved() { return !!(this.conversation.isDissolved || this.initialConversation?.isDissolved); },
+
         currentGroupMember() {
             return (this.conversation.members || []).find(member => member.userId === this.currentUserId) || {};
         },
 
         speechRestriction() {
-            return this.conversation.speechRestriction || '';
+            return this.isDissolved ? translateUi('群聊已解散，无法发送消息') : this.conversation.speechRestriction || '';
         },
 
         privateChatUser() {
@@ -801,7 +909,7 @@ export default {
         },
 
         privateDisplayName() {
-            return this.currentContact?.alias || this.privateChatUser.nickname || this.privateChatUser.username || this.routeTitle || '聊天对象';
+            return this.currentContact?.alias || this.privateChatUser.nickname || this.privateChatUser.username || this.routeTitle || translateUi('聊天对象');
         },
 
         groupMembers() {
@@ -872,7 +980,7 @@ export default {
         composerStyle() {
             return {
                 bottom: `${this.keyboardHeight}px`,
-                ...(this.isDesktopLayout ? { height: `${this.boundedComposerHeight}px` } : {})
+                ...(this.isDesktopLayout ? { height: `${Math.max(this.boundedComposerHeight, this.pendingImages.length ? 230 : 0)}px` } : {})
             };
         },
         maxComposerHeight() { return Math.max(136, Math.min(420, this.desktopWindowHeight - 264)); },
@@ -880,16 +988,8 @@ export default {
 
         pillStyle() {
             return {
-                bottom: `${this.keyboardHeight + this.composerHeight + 18}px`
+                bottom: `${this.keyboardHeight + this.composerHeight + (this.isDesktopLayout ? 22 : 18)}px`
             };
-        },
-
-        historyTipText() {
-            if (this.historyPullDistance >= 56) {
-                return '释放加载历史消息';
-            }
-
-            return '下拉查看更多消息';
         },
 
         historyTipStyle() {
@@ -911,6 +1011,19 @@ export default {
         }
     },
     watch: {
+        conversationId() {
+            this.stopVoicePlayback();
+        },
+        historyLoading(loading) {
+            clearTimeout(this.historySkeletonTimer);
+            this.historySkeletonVisible = false;
+            if (loading) this.historySkeletonTimer = setTimeout(() => {
+                if (!this.disposed && this.historyLoading) this.historySkeletonVisible = true;
+            }, 180);
+        },
+        'initialConversation.isDissolved'(value) {
+            if (value && !this.conversation.isDissolved) this.applyGroupDissolution();
+        },
         speechRestriction(restriction) {
             if (restriction) {
                 if (this.isRecording) this.cancelVoiceRecording();
@@ -927,6 +1040,9 @@ export default {
                 this.queueMarkAllRead();
             }
             if (!visible) {
+                this.stopVoicePlayback();
+                this.fileDragDepth = 0;
+                if (!this.dropSending) this.droppedFiles = [];
                 this.profilePopover = null;
                 this.closeMessageMenu();
                 this.closeMoreSheet();
@@ -958,6 +1074,8 @@ export default {
         this.stopDesktopFocusTracking = window.imDesktop?.onWindowFocused?.(this.resumeReadTracking);
         // #endif
         const user = getUserInfo();
+        this.textOutbox = getMessageOutbox(this.conversationId);
+        uni.$on('outgoing-message-sent', this.handleRealtimeMessage);
         this.currentUserId = user?.id || user?.userId || '';
         // #ifdef H5
         this.showGroupNicknames = uni.getStorageSync(`group-nickname-display:${this.currentUserId}:${this.conversationId}`) !== false;
@@ -975,16 +1093,43 @@ export default {
         this.bindPasteImage();
         this.bindPopoverDismiss();
         this.bindKeyboardEvents();
+        // #ifdef H5
+        this.messageDoubleClickHandler = event => {
+            const element = event.target.closest?.('.bubble.selectable-message');
+            if (!element || !this.$el.contains(element)) return;
+            const messageId = element.closest('.message-row')?.id.slice('message-'.length);
+            const message = this.messages.find(item => item.id === messageId);
+            if (message) this.selectMessageText(event, message, element);
+        };
+        this.$el.addEventListener('dblclick', this.messageDoubleClickHandler);
+        this.messageSelectionCopyHandler = this.copySelectedMessage;
+        document.addEventListener('copy', this.messageSelectionCopyHandler);
+        // #endif
+        this.bindFileDrop();
+        this.bindHistoryScroll();
 
         this.initPage();
     },
     beforeUnmount() {
+        clearTimeout(this.historySkeletonTimer);
+        // #ifdef H5
+        this.pendingImages.forEach(image => URL.revokeObjectURL(image.url));
+        // #endif
+        this.unbindFileDrop?.();
+        this.unbindHistoryScroll?.();
+        this.filePicker?.cancel?.();
+        this.mediaPicker?.cancel?.();
+        this.filePicker = null;
         this.disposed = true;
+        uni.$off('outgoing-message-sent', this.handleRealtimeMessage);
+        this.stopVoicePlayback();
         this.favoritesRequest += 1;
         this.preferencesRequest += 1;
         // #ifdef H5
         this.windowResizeHandler?.();
         window.removeEventListener('focus', this.resumeReadTracking);
+        this.$el.removeEventListener('dblclick', this.messageDoubleClickHandler);
+        document.removeEventListener('copy', this.messageSelectionCopyHandler);
         document.removeEventListener('visibilitychange', this.resumeReadTracking);
         this.stopDesktopFocusTracking?.();
         // #endif
@@ -1029,16 +1174,108 @@ export default {
         }
     },
     methods: {
+        selectMessageText(event, item, element) {
+            // #ifdef H5
+            if (!this.active || !this.isDesktopLayout || Number(item.type) !== 1 || item.recalledAt) return;
+            event.preventDefault();
+            this.closeMessageMenu();
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const selection = window.getSelection();
+            selection.removeAllRanges(); selection.addRange(range);
+            this.messageTextSelection = { messageId: item.id, content: item.content, element, range: range.cloneRange() };
+            // #endif
+        },
+        copySelectedMessage(event) {
+            // #ifdef H5
+            const chosen = this.messageTextSelection, selection = window.getSelection();
+            if (!this.active || this.disposed || !chosen || !selection?.rangeCount || selection.isCollapsed || !event.clipboardData || !this.$el.contains(chosen.element)) return;
+            const range = selection.getRangeAt(0), message = this.messages.find(item => item.id === chosen.messageId);
+            if (!message || message.recalledAt || message.content !== chosen.content || range.compareBoundaryPoints(0, chosen.range) !== 0 || range.compareBoundaryPoints(2, chosen.range) !== 0) return;
+            event.preventDefault(); event.clipboardData.setData('text/plain', message.content);
+            // #endif
+        },
+        bindHistoryScroll() {
+            // #ifdef H5
+            // Uni-app's view event normalizes target; read native scroll metrics from the DOM.
+            const container = this.getH5ScrollContainer();
+            if (!container) return;
+            const scroll = event => this.handleNativeScroll(event);
+            const wheel = event => {
+                if (this.isDesktopLayout && this.active && event.deltaY < 0 && container.scrollTop <= 80 && !this.initialScrollPending && !this.shouldHoldHistoryPosition()) this.loadMore();
+            };
+            container.addEventListener('scroll', scroll, { passive: true });
+            container.addEventListener('wheel', wheel, { passive: true });
+            this.unbindHistoryScroll = () => {
+                container.removeEventListener('scroll', scroll);
+                container.removeEventListener('wheel', wheel);
+            };
+            // #endif
+        },
+        bindFileDrop() {
+            // #ifdef H5
+            const root = this.$el;
+            const hasFiles = event => Array.from(event.dataTransfer?.types || []).includes('Files');
+            const preventNavigation = event => { if (hasFiles(event)) event.preventDefault(); };
+            const reset = () => { this.fileDragDepth = 0; };
+            const enter = event => { if (this.isDesktopLayout && this.active && hasFiles(event)) { event.preventDefault(); this.fileDragDepth += 1; } };
+            const over = event => { if (this.isDesktopLayout && this.active && hasFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = this.sending || this.speechRestriction ? 'none' : 'copy'; } };
+            const leave = event => { if (hasFiles(event)) this.fileDragDepth = Math.max(0, this.fileDragDepth - 1); };
+            const drop = event => {
+                if (!hasFiles(event)) return;
+                event.preventDefault(); reset();
+                if (!this.isDesktopLayout || !this.active || this.disposed) return;
+                if (this.sending || this.droppedFiles.length) return showToast('请先完成当前文件发送');
+                if (this.speechRestriction) return showToast(this.speechRestriction);
+                if (Array.from(event.dataTransfer.items || []).some(item => item.webkitGetAsEntry?.()?.isDirectory)) return showToast('暂不支持文件夹，请先压缩后发送');
+                const files = Array.from(event.dataTransfer.files || []);
+                if (!files.length) return;
+                if (files.length > 10) return showToast('一次最多发送 10 个文件');
+                if (files.some(file => !file.size || file.size > 100 * 1024 * 1024)) return showToast('文件不能为空，且每个文件不能超过 100 MB');
+                this.showEmojiPanel = false; this.dropError = '';
+                this.droppedFiles = files.map(file => ({ file, status: 'pending' }));
+                this.$nextTick(() => root.querySelector('.file-drop-dialog')?.focus({ preventScroll: true }));
+            };
+            for (const [name, handler] of [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop]]) root.addEventListener(name, handler);
+            document.addEventListener('dragover', preventNavigation);
+            document.addEventListener('drop', preventNavigation);
+            window.addEventListener('blur', reset);
+            this.unbindFileDrop = () => {
+                for (const [name, handler] of [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop]]) root.removeEventListener(name, handler);
+                document.removeEventListener('dragover', preventNavigation); document.removeEventListener('drop', preventNavigation); window.removeEventListener('blur', reset);
+            };
+            // #endif
+        },
+        cancelDroppedFiles() {
+            if (this.dropSending) return;
+            this.droppedFiles = []; this.dropError = ''; this.restoreComposerFocus();
+        },
+        async sendDroppedFiles() {
+            if (this.dropSending || this.sending || this.speechRestriction) return;
+            this.dropSending = true; this.dropError = '';
+            const conversationId = this.conversationId;
+            try {
+                for (const entry of this.droppedFiles) {
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) break;
+                    if (entry.status === 'sent') continue;
+                    entry.status = 'sending';
+                    const sent = await this.sendFileMessage(entry.file);
+                    entry.status = sent ? 'sent' : 'failed';
+                    if (!sent) { this.dropError = '发送未完成，请重试剩余文件'; break; }
+                }
+                if (this.droppedFiles.every(entry => entry.status === 'sent')) this.droppedFiles = [];
+            } finally { this.dropSending = false; }
+        },
         saveComposerHeight() {
             uni.setStorageSync('im-desktop-composer-height', this.boundedComposerHeight);
             this.scheduleLayoutMeasure(this.isNearBottom);
         },
         async initPage() {
-            await Promise.all([
-                this.loadConversationDetail(),
-                this.loadHistory(),
-                this.loadInitialUnreadBoundary()
-            ]);
+            // Details and read progress refresh independently. A validated live
+            // history page should become visible without waiting on either.
+            void this.loadConversationDetail();
+            void this.loadInitialUnreadBoundary();
+            await this.loadHistory();
 
             if (this.disposed) {
                 return;
@@ -1071,12 +1308,12 @@ export default {
                 console.error('读取会话未读位置失败', error);
             } finally {
                 this.unreadBoundaryLoading = false;
+                if (!this.disposed && !this.initialScrollPending) this.queueMarkAllRead();
             }
         },
 
         async readUnreadBoundary() {
-            const items = await conversationApi.getMine();
-            const boundary = items.find(item => item.id === this.conversationId);
+            const boundary = await conversationApi.getReadPosition(this.conversationId);
             if (!boundary || !Number.isSafeInteger(boundary.lastReadSequence) || !Number.isSafeInteger(boundary.lastMessageSequence) ||
                 boundary.lastReadSequence < 0 || boundary.lastMessageSequence < 0 || !Number.isSafeInteger(boundary.unreadCount) || boundary.unreadCount < 0) {
                 throw new Error('未读位置暂不可用，请稍后重试');
@@ -1096,6 +1333,7 @@ export default {
         },
 
         mergeUnreadHistory(page, contiguous = false) {
+            if (this.isDissolved) return;
             const incoming = page.messages || [];
             const known = new Set(this.messages.map(item => item.id));
             this.messages = [...incoming.filter(item => !known.has(item.id)), ...this.messages].sort((left, right) => left.sequence - right.sequence);
@@ -1193,7 +1431,7 @@ export default {
             this.popoverPointerHandler = (event) => {
                 const target = event.target;
                 if (!target?.closest) return;
-                if (this.showEmojiPanel && target?.closest && !target.closest('.emoji-panel, .emoji-btn')) {
+                if (this.showEmojiPanel && target?.closest && !target.closest('.emoji-panel, .emoji-btn, .sticker-library-overlay')) {
                     this.showEmojiPanel = false;
                 }
                 if (this.isDesktopLayout && this.showMoreSheet && !target.closest('.desktop-detail-overlay, .more-btn, .add-member-overlay, .uni-modal, [role="dialog"]')) {
@@ -1215,7 +1453,7 @@ export default {
             try {
                 const saved = uni.getStorageSync('recentEmojis:' + this.currentUserId);
                 const values = typeof saved === 'string' ? JSON.parse(saved) : saved;
-                this.recentEmojis = Array.isArray(values) ? values.filter(value => this.emojiList.includes(value)).slice(0, 10) : [];
+                this.recentEmojis = Array.isArray(values) ? [...new Set(values.filter(value => typeof value === 'string').map(canonicalEmoji).filter(value => this.emojiList.includes(value)))].slice(0, 10) : [];
             } catch {
                 this.recentEmojis = [];
             }
@@ -1225,7 +1463,7 @@ export default {
             try {
                 const saved = uni.getStorageSync('favoriteMessages:' + this.currentUserId);
                 const values = typeof saved === 'string' ? JSON.parse(saved) : saved;
-                this.favoriteMessages = Array.isArray(values) ? values.filter(item => item?.messageId && item.conversationId && Number.isSafeInteger(item.sequence) && [1, 2, 5].includes(item.type)).slice(0, 48) : [];
+                this.favoriteMessages = Array.isArray(values) ? values.filter(item => item?.messageId && item.conversationId && Number.isSafeInteger(item.sequence) && [1, 2, 3, 5].includes(item.type)).slice(0, 48) : [];
             } catch {
                 this.favoriteMessages = [];
             }
@@ -1233,12 +1471,12 @@ export default {
 
         saveFavoriteMessages() {
             // Persist source references only; decrypted text and temporary media URLs stay in memory.
-            const saved = this.favoriteMessages.slice(0, 48).map(({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt }) => ({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt }));
+            const saved = this.favoriteMessages.slice(0, 48).map(({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt, tags }) => ({ messageId, conversationId, sequence, type, sourceName, savedAt, lastUsedAt, tags }));
             uni.setStorageSync('favoriteMessages:' + this.currentUserId, JSON.stringify(saved));
         },
 
         addFavoriteMessage(item) {
-            if (!item || item.recalledAt || ![1, 2, 5].includes(Number(item.type))) return;
+            if (!item || item.recalledAt || ![1, 2, 3, 5].includes(Number(item.type))) return;
             if (this.favoriteMessages.some(favorite => favorite.messageId === item.id)) {
                 showToast('已收藏过这条消息');
                 return;
@@ -1272,7 +1510,7 @@ export default {
             for (const item of this.favoriteMessages) {
                 try {
                     const source = await this.readFavoriteSource(item);
-                    hydrated.push({ ...item, content: source.content, reference: source.mediaReference, mediaExpiresAt: source.mediaExpiresAt, available: true });
+                    hydrated.push({ ...item, content: source.content, reference: source.mediaReference, extraData: source.extraData, mediaExpiresAt: source.mediaExpiresAt, available: true });
                 } catch {
                     hydrated.push({ ...item, content: '', available: false });
                 }
@@ -1294,6 +1532,31 @@ export default {
             this.favoritesRequest += 1;
         },
 
+        sendFavoriteToCurrent(id) {
+            this.selectedFavoriteId = id;
+            return this.sendSelectedFavorite();
+        },
+
+        updateFavoriteTags({ ids, tags }) {
+            for (const item of [...this.favoriteMessages, ...this.favoriteImages]) {
+                if (ids.includes(item.messageId || item.reference)) item.tags = tags.slice();
+            }
+            this.saveFavoriteMessages(); this.saveFavoriteImages();
+        },
+
+        deleteFavoriteItems(ids) {
+            this.favoriteMessages = this.favoriteMessages.filter(item => !ids.includes(item.messageId));
+            this.favoriteImages = this.favoriteImages.filter(item => !ids.includes(item.messageId || item.reference));
+            this.saveFavoriteMessages(); this.saveFavoriteImages();
+        },
+
+        markFavoritesUsed(ids) {
+            for (const item of [...this.favoriteMessages, ...this.favoriteImages]) {
+                if (ids.includes(item.messageId || item.reference)) item.lastUsedAt = new Date().toISOString();
+            }
+            this.saveFavoriteMessages(); this.saveFavoriteImages();
+        },
+
         async sendSelectedFavorite() {
             const item = this.selectedFavorite;
             if (!item || this.sending || this.speechRestriction) return;
@@ -1306,7 +1569,8 @@ export default {
                 if (type !== 1 && !reference) throw new Error('收藏附件不可用');
                 const result = await messageApi.send({
                     conversationId, messageType: type,
-                    content: type === 1 ? source.content : reference
+                    content: type === 1 ? source.content : reference,
+                    extraData: source?.extraData
                 });
                 if (this.disposed || conversationId !== this.conversationId) return;
                 this.upsertMessage(result);
@@ -1349,7 +1613,7 @@ export default {
         },
 
         saveFavoriteImages() {
-            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, savedAt, lastUsedAt }) => ({ reference, messageId, savedAt, lastUsedAt }));
+            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, savedAt, lastUsedAt, tags }) => ({ reference, messageId, savedAt, lastUsedAt, tags }));
             uni.setStorageSync('favoriteImages:' + this.currentUserId, JSON.stringify(saved));
         },
 
@@ -1377,7 +1641,7 @@ export default {
         },
 
         removeFavoriteImage(item) {
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: ['移除表情'],
                 success: () => {
                     this.favoriteImages = this.favoriteImages.filter((favorite) => favorite.reference !== item.reference);
@@ -1399,7 +1663,8 @@ export default {
                     contentType: 'image/favorite',
                     fileSize: 0
                 }, 2, {
-                    favorite: true
+                    favorite: true,
+                    ...(await this.readImageDimensions(item.content))
                 });
                 item.lastUsedAt = new Date().toISOString();
                 this.saveFavoriteImages();
@@ -1430,7 +1695,7 @@ export default {
                 }
 
                 event.preventDefault();
-                this.sendClipboardImage(file);
+                this.queueClipboardImage(file);
             };
 
             window.addEventListener('paste', this.pasteHandler, { passive: false });
@@ -1445,41 +1710,38 @@ export default {
             // #endif
         },
 
-        async sendClipboardImage(file) {
-            if (!file || this.sending) {
-                return;
-            }
-
-            this.sending = true;
-            uni.showLoading({
-                title: '图片发送中...'
-            });
-
-            try {
-                const uploadResult = await messageApi.uploadMediaFile(file);
-                await this.sendUploadedMediaMessage(uploadResult, 2, {
-                    pasted: true
-                });
-            } catch (error) {
-                console.error('粘贴图片发送失败', error);
-                showToast(error.message || '发送失败');
-            } finally {
-                this.sending = false;
-                uni.hideLoading();
-            }
+        queueClipboardImage(file) {
+            // #ifdef H5
+            if (!file || this.sending || this.speechRestriction || this.disposed) return;
+            if (!file.size || file.size > 100 * 1024 * 1024) return showToast('图片不能为空，且不能超过 100 MB');
+            if (this.pendingImages.length >= 9) return showToast('一次最多发送 9 张图片');
+            this.pendingImages.push({ file, url: URL.createObjectURL(file), uploaded: null });
+            this.showEmojiPanel = false;
+            this.restoreComposerFocus();
+            // #endif
+        },
+        removePendingImage(image) {
+            // #ifdef H5
+            URL.revokeObjectURL(image.url);
+            this.pendingImages = this.pendingImages.filter(item => item !== image);
+            // #endif
         },
 
         async loadConversationDetail() {
             clearTimeout(this.detailRefreshTimer);
             this.detailRefreshTimer = null;
+            const epoch = this.historyEpoch;
             try {
                 const detail = await conversationApi.getDetail(this.conversationId);
-                if (this.disposed || this.chatUnavailable) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                const becameDissolved = detail.isDissolved && !this.conversation.isDissolved;
                 this.conversation = detail;
+                if (becameDissolved) this.applyGroupDissolution();
                 if (!this.isGroupConversation) {
                     await this.preparePrivateContext();
                 }
             } catch (error) {
+                if (this.disposed || this.isDissolved || epoch !== this.historyEpoch) return;
                 if (['会话不存在', '你已不在当前会话中'].includes(error.message)) {
                     this.closeUnavailableChat(error.message);
                 } else {
@@ -1495,17 +1757,22 @@ export default {
             }
 
             const shouldPreservePosition = preservePosition && this.messages.length > 0;
-            let restoreScheduled = false;
+            let nativeScrollState = null;
             this.historyLoading = true;
+            this.historyError = '';
             if (shouldPreservePosition) {
                 this.beginHistoryPreserve();
             }
             const anchorMessageId = shouldPreservePosition ? this.messages[0]?.id : '';
-            const nativeScrollState = shouldPreservePosition ? this.captureNativeScrollState() : null;
             const previousBeforeSequence = this.beforeSequence;
+            const epoch = this.historyEpoch;
 
             try {
                 const result = await messageApi.getHistory(this.conversationId, this.beforeSequence, 30);
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                // The reader may keep scrolling or receive new messages while the request is pending.
+                // Capture their current visible row immediately before this DOM update.
+                nativeScrollState = shouldPreservePosition ? this.captureNativeScrollState() : null;
                 const incoming = result?.messages || [];
 
                 if (!incoming.length) {
@@ -1524,6 +1791,7 @@ export default {
                     return;
                 }
                 if (deduped.length) {
+                    deduped.forEach(item => this.historyMessageIds.add(item.id));
                     this.messages = [...deduped, ...this.messages].sort((left, right) => left.sequence - right.sequence);
                 }
                 this.beforeSequence = Number.isFinite(incomingMinSequence) && incomingMinSequence !== Number.MAX_SAFE_INTEGER
@@ -1531,22 +1799,23 @@ export default {
                     : this.messages[0]?.sequence || null;
                 this.hasMore = !!result?.hasMore;
 
-                if (shouldPreservePosition && anchorMessageId) {
-                    const restored = this.restoreNativeScrollState(nativeScrollState);
-                    if (!restored) {
-                        this.scrollToMessage(anchorMessageId, { preserveHistoryPosition: true });
-                    }
-                    restoreScheduled = true;
-                } else {
+                if (!shouldPreservePosition) {
                     this.ensureBottomVisible(true);
                 }
             } catch (error) {
                 console.error('加载历史消息失败', error);
-                showToast(error.message || '加载消息失败');
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                this.historyError = error.message || '加载消息失败';
+                if (this.messages.length) showToast(this.historyError);
             } finally {
+                if (shouldPreservePosition && !nativeScrollState && epoch === this.historyEpoch) nativeScrollState = this.captureNativeScrollState();
                 this.historyLoading = false;
-                if (shouldPreservePosition && !restoreScheduled) {
-                    this.finishHistoryPreserve();
+                if (shouldPreservePosition) {
+                    if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) this.finishHistoryPreserve();
+                    else if (!this.restoreNativeScrollState(nativeScrollState)) {
+                        if (anchorMessageId) this.scrollToMessage(anchorMessageId, { preserveHistoryPosition: true });
+                        else this.finishHistoryPreserve();
+                    }
                 }
             }
         },
@@ -1555,6 +1824,7 @@ export default {
             this.historyPreserveActive = true;
             this.historyRestoring = true;
             this.pendingScrollToBottom = false;
+            this.scrollPulse += 1;
             this.scrollWithAnimation = false;
             this.scrollIntoView = '';
             this.historyPullDistance = 0;
@@ -1582,7 +1852,7 @@ export default {
 
         async loadMore() {
             const now = Date.now();
-            if (!this.hasMore || this.historyLoading || this.loadingMoreLocked || now - this.lastHistoryLoadAt < 360) {
+            if (this.disposed || !this.active || !this.hasMore || this.historyLoading || this.loadingMoreLocked || (!this.isDesktopLayout && now - this.lastHistoryLoadAt < 360)) {
                 this.historyRefresherTriggered = false;
                 return;
             }
@@ -1605,40 +1875,71 @@ export default {
         async sendMessage() {
             const draft = this.draft;
             const content = draft.trim();
-            if (!content || this.sending || this.speechRestriction) {
+            const images = this.pendingImages.slice();
+            const conversationId = this.conversationId;
+            if ((!content && !images.length) || this.mediaSending || this.speechRestriction || this.disposed || !this.active) {
                 return;
             }
+
+            if (!images.length) {
+                try {
+                    this.enqueueComposerText(content, conversationId);
+                    this.clearSubmittedDraft();
+                    this.newMessageCount = 0;
+                    this.ensureBottomVisible(true);
+                    this.restoreComposerFocus();
+                } catch (error) { showToast(error.message || '发送失败'); }
+                return;
+            }
+            if (this.sending) return;
 
             this.sending = true;
 
             try {
-                const result = await messageApi.send({
-                    conversationId: this.conversationId,
-                    messageType: 1,
-                    content,
-                    replyToMessageId: this.replyingTo?.id,
-                    extraData: this.buildMessageExtraData()
-                });
-
-                this.upsertMessage(result);
-                this.replyingTo = null;
-                if (this.draft === draft) {
-                    this.draft = '';
-                    this.selectedMentions = [];
+                const textEntry = content ? this.enqueueComposerText(content, conversationId) : null;
+                this.clearSubmittedDraft();
+                if (content) {
+                    await this.textOutbox.flush();
+                    if (textEntry.deliveryState === 'failed') return;
                 }
-                this.showMentionPanel = false;
-                this.showEmojiPanel = false;
-                this.newMessageCount = 0;
-                this.ensureBottomVisible(true);
-                this.queueMarkAllRead();
-                uni.$emit('conversation-refresh');
-                this.restoreComposerFocus();
+                for (const image of images) {
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) return;
+                    image.uploaded ||= await messageApi.uploadMediaFile(image.file);
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) return;
+                    const dimensions = await this.readImageDimensions(image.url);
+                    if (this.disposed || !this.active || conversationId !== this.conversationId) return;
+                    await this.sendUploadedMediaMessage(image.uploaded, 2, { pasted: true, ...dimensions });
+                    this.removePendingImage(image);
+                }
             } catch (error) {
                 console.error('发送消息失败', error);
                 showToast(error.message || '发送失败');
             } finally {
                 this.sending = false;
             }
+        },
+
+        enqueueComposerText(content, conversationId) {
+            this.textOutbox = getMessageOutbox(conversationId);
+            return this.textOutbox.enqueue({
+                clientMessageId: createClientMessageId(), conversationId, messageType: 1, content,
+                replyToMessageId: this.replyingTo?.id, extraData: this.buildMessageExtraData()
+            }, getUserInfo(), this.replyingTo);
+        },
+
+        clearSubmittedDraft() {
+            this.draft = ''; this.replyingTo = null; this.selectedMentions = [];
+            this.showMentionPanel = false; this.showEmojiPanel = false;
+            // #ifdef H5
+            const input = this.$refs.draftInput;
+            if (input?.clear) input.clear();
+            else if (input) input.value = '';
+            // #endif
+        },
+
+        retryOutgoingMessage(item) {
+            if (this.speechRestriction || this.mediaSending || this.disposed || !this.active) return;
+            this.textOutbox?.retry(item.id);
         },
 
         canMarkRead() {
@@ -1724,6 +2025,7 @@ export default {
         },
 
         async openMessageMenu(item, kind, grid) {
+            if (item.deliveryState && item.deliveryState !== 'sent') return;
             if (kind === 'message' && item.recalledAt) return;
 
             const member = this.isGroupConversation && this.groupMembers.find(candidate => candidate.userId === item.senderId);
@@ -1739,7 +2041,7 @@ export default {
             } else {
                 if (Number(item.type) === 1) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
                 actions.push({ id: 'quote', label: '引用', icon: 'quote', disabled: !!this.speechRestriction });
-                if ([1, 2, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
+                if ([1, 2, 3, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
                 if (Number(item.type) === 2) actions.push({ id: 'favorite', label: '添加到表情', icon: 'smile' });
                 if (member) actions.push({ id: 'mention', label: '@成员', icon: 'at-sign', disabled: !!this.speechRestriction });
                 if (item.senderId === this.currentUserId && !this.isRecallExpired(item)) {
@@ -1808,17 +2110,17 @@ export default {
 
         messagePreview(item) {
             if (item.recalledAt) {
-                return '原消息已撤回';
+                return translateUi('原消息已撤回');
             }
             const mediaLabels = { 2: '[图片]', 3: '[文件]', 4: '[语音]', 5: '[视频]' };
-            return mediaLabels[item.type] || item.content || '消息';
+            return mediaLabels[item.type] || item.content || translateUi('消息');
         },
 
         quotePreview(item) {
             if (!item || item.recalledAt) {
-                return item ? '原消息已撤回' : '原消息不可用';
+                return item ? translateUi('原消息已撤回') : translateUi('原消息不可用');
             }
-            return `${item.senderName || '未知用户'}：${this.messagePreview(item)}`;
+            return `${item.senderName || translateUi('未知用户')}：${this.messagePreview(item)}`;
         },
 
         async openReplySource(reply) {
@@ -1850,7 +2152,7 @@ export default {
                     this.previewImageMessage(original);
                     return;
                 }
-                uni.showModal({
+                showModal({
                     title: original.senderName || '原消息',
                     content: this.messagePreview(original),
                     showCancel: false,
@@ -1867,6 +2169,7 @@ export default {
             }
 
             const isOwnMessage = payload.senderId === this.currentUserId;
+            if (isOwnMessage) this.textOutbox?.acknowledge(payload);
             const isComposing = this.inputFocused && !!this.draft.trim();
             const shouldFollow = isOwnMessage || (this.isNearBottom && !isComposing);
             this.upsertMessage(payload);
@@ -1899,7 +2202,7 @@ export default {
                 return;
             }
             if (payload.type === 'GroupDissolved') {
-                if (!this.isGroupOwner) this.closeUnavailableChat('群聊已解散');
+                this.applyGroupDissolution({ isOwner: payload.creatorId === this.currentUserId });
                 return;
             }
             if (!this.detailRefreshTimer) {
@@ -1914,15 +2217,37 @@ export default {
             this.goBack();
         },
 
+        async applyGroupDissolution({ isOwner = this.isGroupOwner } = {}) {
+            this.stopVoicePlayback();
+            invalidateLiveConversation(this.conversationId);
+            clearTimeout(this.detailRefreshTimer); this.detailRefreshTimer = null;
+            const epoch = ++this.historyEpoch;
+            this.conversation = { ...this.conversation, isDissolved: true, members: [], memberCount: 0 };
+            this.messages = []; this.historyMessageIds.clear(); this.hasMore = false;
+            this.historyLoading = false; this.historyError = ''; this.initialScrollPending = false;
+            this.aboveUnreadCount = 0; this.initialUnreadPending = false; this.newMessageCount = 0;
+            this.replyingTo = null; this.closeMoreSheet(); this.closeMessageMenu();
+            if (isOwner) return;
+            try {
+                const page = await messageApi.getHistory(this.conversationId, null, 1);
+                if (this.disposed || epoch !== this.historyEpoch) return;
+                this.messages = page.messages || []; this.isNearBottom = true;
+                this.ensureBottomVisible(true); this.queueMarkAllRead();
+            } catch (error) { showToast(error.message || '加载解散提示失败'); }
+        },
+
         handleMessageRecalled(payload) {
             if (payload.conversationId !== this.conversationId) {
                 return;
             }
 
+            if (payload.messageId === this.voiceMessageId) this.stopVoicePlayback();
+
             const recalledAt = payload.recalledAt || new Date().toISOString();
             for (const message of this.messages) {
                 if (message.id === payload.messageId) {
                     message.recalledAt = recalledAt;
+                    message.content = ''; message.mediaReference = null; message.extraData = null;
                 }
                 if (message.replyToMessageId === payload.messageId) {
                     message.replyToMessage = { ...message.replyToMessage, recalledAt, content: '' };
@@ -1937,9 +2262,19 @@ export default {
             try {
                 await this.loadConversationDetail();
                 if (this.chatUnavailable || this.disposed) return;
-                const result = await messageApi.getHistory(this.conversationId, null, 30);
-                const incoming = result?.messages || [];
-                incoming.forEach((item) => this.upsertMessage(item));
+                const oldestVisible = this.messages[0]?.sequence || Number.MAX_SAFE_INTEGER;
+                let before = null;
+                // Reconcile every loaded page, including older recalled messages and
+                // reply previews missed while this client was disconnected.
+                do {
+                    const result = await messageApi.getHistory(this.conversationId, before, 30);
+                    if (this.disposed || this.chatUnavailable) return;
+                    const incoming = result?.messages || [];
+                    incoming.forEach(item => this.upsertMessage(item));
+                    const oldest = incoming[0]?.sequence;
+                    if (!result?.hasMore || !oldest || oldest <= oldestVisible || (before && oldest >= before)) break;
+                    before = oldest;
+                } while (true);
                 this.ensureBottomVisible(this.isNearBottom);
             } catch (error) {
                 console.error('重连后同步消息失败', error);
@@ -1959,9 +2294,15 @@ export default {
                 return;
             }
 
+            if (!this.initialScrollPending && !this.shouldHoldHistoryPosition() && target.scrollHeight - target.clientHeight - target.scrollTop > 2) {
+                this.pendingScrollToBottom = false;
+                clearTimeout(this.followScrollTimer);
+                this.scrollPulse += 1;
+            }
+
             this.updateScrollMetrics(target.scrollHeight || 0, target.scrollTop || 0);
 
-            if (target.scrollTop <= 12 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
+            if (this.active && !this.initialScrollPending && target.scrollTop <= 80 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
                 this.loadMore();
             }
         },
@@ -2029,13 +2370,14 @@ export default {
             // #endif
             this.syncMentionPanel();
             this.syncSelectedMentions();
-            this.scheduleLayoutMeasure(this.isNearBottom);
+            if (!this.isDesktopLayout) this.scheduleLayoutMeasure(this.isNearBottom);
         },
 
         handleComposerEnter(event) {
-            if (!event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+            const shortcutMatches = desktopSendShortcut.value === 'modifier-enter' ? event.ctrlKey || event.metaKey : !event.ctrlKey && !event.metaKey;
+            if (shortcutMatches && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
-                this.sendMessage();
+                if (!event.repeat) this.sendMessage();
             }
         },
 
@@ -2053,7 +2395,14 @@ export default {
                 return;
             }
 
-            uni.showActionSheet({
+            // #ifdef H5
+            if (this.isDesktopLayout) {
+                this.chooseDesktopFile();
+                return;
+            }
+            // #endif
+
+            showActionSheet({
                 itemList: ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'],
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) {
@@ -2071,30 +2420,137 @@ export default {
             });
         },
 
+        chooseDesktopFile() {
+            // #ifdef H5
+            if (this.filePicker || this.sending || this.speechRestriction) return;
+            this.showEmojiPanel = false;
+            this.showMentionPanel = false;
+            const conversationId = this.conversationId;
+            const selection = chooseFile({ count: 1,
+                success: ({ tempFiles }) => {
+                    const file = tempFiles?.[0];
+                    if (file && !this.disposed && conversationId === this.conversationId) this.sendFileMessage(file);
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择文件失败'); },
+                complete: () => { this.filePicker = null; }
+            });
+            this.filePicker = selection?.pending ? selection : null;
+            // #endif
+        },
+
+        async sendFileMessage(file) {
+            if (!file || this.sending || this.speechRestriction || this.disposed) return false;
+            const extension = file.name.split('.').pop().toLowerCase();
+            const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+            const videoTypes = { mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' };
+            const imageType = Object.prototype.hasOwnProperty.call(imageTypes, extension) ? imageTypes[extension] : '';
+            const videoType = Object.prototype.hasOwnProperty.call(videoTypes, extension) ? videoTypes[extension] : '';
+            const contentType = imageType || videoType;
+            const messageType = imageType ? 2 : videoType ? 5 : 3;
+            const maximumSize = (messageType === 2 ? 20 : 100) * 1024 * 1024;
+            if (!file.size || file.size > maximumSize) {
+                showToast(file.size ? (messageType === 2 ? '图片不能超过 20 MB' : '文件不能超过 100 MB') : '不能发送空文件');
+                return false;
+            }
+            const conversationId = this.conversationId;
+            this.sending = true;
+            showLoading({ title: '文件发送中...' });
+            let mediaUrl;
+            try {
+                let dimensions = {};
+                // A dropped File can have an empty MIME type. Match the supported extension before upload.
+                if (messageType === 2) {
+                    mediaUrl = URL.createObjectURL(file);
+                    dimensions = await this.readImageDimensions(mediaUrl);
+                }
+                if (this.disposed || !this.active || conversationId !== this.conversationId) return false;
+                const upload = contentType && file.type !== contentType ? new File([file], file.name, { type: contentType }) : file;
+                const result = messageType === 3 ? await messageApi.uploadFile(upload) : await messageApi.uploadMediaFile(upload);
+                if (!this.disposed && this.active && conversationId === this.conversationId) {
+                    await this.sendUploadedMediaMessage(result, messageType, dimensions);
+                    return true;
+                }
+                return false;
+            } catch (error) {
+                console.error('文件发送失败', error);
+                showToast(error.message || '文件发送失败，请重试');
+                return false;
+            } finally {
+                if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+                this.sending = false;
+                uni.hideLoading();
+            }
+        },
+
+        getFileName(item) {
+            return String(this.getMessageExtra(item).fileName || '文件').replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').slice(0, 180);
+        },
+
+        formatFileSize(value) {
+            const size = Number(value);
+            if (!Number.isFinite(size) || size < 0) return translateUi('文件');
+            if (size < 1024) return `${size} B`;
+            return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+        },
+
+        async downloadFileMessage(item) {
+            if (item.recalledAt || this.downloadingFileId || !item.mediaReference) return;
+            this.downloadingFileId = item.id;
+            try {
+                // #ifdef H5
+                if (window.imDesktop?.chatCache?.saveFile) {
+                    const link = await messageApi.renewMedia(item.mediaReference);
+                    if (await saveDesktopCachedFile(item, link.url)) return;
+                }
+                const bytes = await messageApi.downloadFile(item.mediaReference);
+                if (this.disposed) return;
+                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+                const link = document.createElement('a');
+                link.href = url; link.download = this.getFileName(item); link.hidden = true;
+                document.body.appendChild(link); link.click(); link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                // #endif
+                // #ifndef H5
+                const filePath = await messageApi.downloadFileToTemp(item.mediaReference);
+                if (this.disposed) return;
+                uni.openDocument({ filePath, fileType: this.getFileName(item).split('.').pop().toLowerCase(), showMenu: true,
+                    fail: () => showToast('文件已下载，当前设备无法预览该格式') });
+                // #endif
+            } catch (error) {
+                showToast(error.message || '文件下载失败，请重试');
+            } finally {
+                this.downloadingFileId = '';
+            }
+        },
+
         chooseImageMessage() {
-            uni.chooseImage({
+            const conversationId = this.conversationId;
+            this.mediaPicker = chooseImage({
                 count: 1,
                 sizeType: ['compressed', 'original'],
                 sourceType: ['album', 'camera'],
-                success: ({ tempFilePaths }) => {
-                    const filePath = tempFilePaths?.[0];
-                    if (filePath) {
-                        this.sendMediaMessage(filePath, 2);
-                    }
-                }
+                success: async result => {
+                    try {
+                        const filePath = result.tempFilePaths?.[0];
+                        if (filePath && !this.disposed && conversationId === this.conversationId) await this.sendMediaMessage(filePath, 2);
+                    } finally { result.release?.(); }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择图片失败'); }
             });
         },
 
         chooseVideoMessage() {
-            uni.chooseVideo({
+            const conversationId = this.conversationId;
+            this.mediaPicker = chooseVideo({
                 sourceType: ['album', 'camera'],
                 compressed: true,
                 maxDuration: 60,
-                success: ({ tempFilePath }) => {
-                    if (tempFilePath) {
-                        this.sendMediaMessage(tempFilePath, 5);
-                    }
-                }
+                success: async result => {
+                    try {
+                        if (result.tempFilePath && !this.disposed && conversationId === this.conversationId) await this.sendMediaMessage(result.tempFilePath, 5);
+                    } finally { result.release?.(); }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择视频失败'); }
             });
         },
 
@@ -2105,13 +2561,14 @@ export default {
             }
 
             this.sending = true;
-            uni.showLoading({
+            showLoading({
                 title: messageType === 2 ? '图片发送中...' : messageType === 4 ? '语音发送中...' : '视频发送中...'
             });
 
             try {
+                const dimensions = messageType === 2 ? await this.readImageDimensions(filePath) : {};
                 const uploadResult = await messageApi.uploadMedia(filePath);
-                await this.sendUploadedMediaMessage(uploadResult, messageType, { duration });
+                await this.sendUploadedMediaMessage(uploadResult, messageType, { duration, ...dimensions });
             } catch (error) {
                 console.error('发送媒体消息失败', error);
                 showToast(error.message || '发送失败');
@@ -2119,6 +2576,31 @@ export default {
                 this.sending = false;
                 uni.hideLoading();
             }
+        },
+
+        async sendSticker(sticker) {
+            if (this.sending || this.speechRestriction) return;
+            const conversationId = this.conversationId;
+            this.sending = true;
+            try {
+                let uploaded;
+                // #ifdef H5
+                const response = await fetch(sticker.url);
+                if (!response.ok) throw Error('表情加载失败');
+                const blob = await response.blob();
+                const extension = sticker.url.split('.').pop();
+                uploaded = await messageApi.uploadMediaFile(new File([blob], sticker.id + '.' + extension, { type: blob.type }));
+                // #endif
+                // #ifndef H5
+                const temporary = await request.downloadFile(sticker.url);
+                uploaded = await messageApi.uploadMedia(temporary);
+                // #endif
+                if (this.disposed || conversationId !== this.conversationId) return;
+                if (uploaded.sha256 && uploaded.sha256 !== sticker.sha256) throw Error('表情加载失败');
+                await this.sendUploadedMediaMessage(uploaded, 2, { width: sticker.width, height: sticker.height, stickerId: sticker.id });
+                this.showStickerLibrary = false;
+            } catch (error) { showToast(error.message || '表情发送失败'); }
+            finally { this.sending = false; }
         },
 
         async sendUploadedMediaMessage(uploadResult, messageType, extra = {}) {
@@ -2206,6 +2688,7 @@ export default {
             if (this.sending || this.isRecording) {
                 return;
             }
+            this.stopVoicePlayback();
 
             // #ifdef H5
             if (!this.canUseH5VoiceRecorder()) {
@@ -2302,17 +2785,17 @@ export default {
                 && !window.isSecureContext
                 && window.location?.hostname !== 'localhost'
                 && window.location?.hostname !== '127.0.0.1') {
-                return '线上录音需要 HTTPS 环境';
+                return translateUi('线上录音需要 HTTPS 环境');
             }
 
             if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-                return '当前浏览器不支持录音';
+                return translateUi('当前浏览器不支持录音');
             }
 
-            return '当前环境不支持语音上传';
+            return translateUi('当前环境不支持语音上传');
             // #endif
 
-            return '当前环境不支持录音';
+            return translateUi('当前环境不支持录音');
         },
 
         stopVoiceRecording() {
@@ -2375,7 +2858,7 @@ export default {
 
             this.resetRecordingState();
             this.sending = true;
-            uni.showLoading({ title: '语音发送中...' });
+            showLoading({ title: '语音发送中...' });
             try {
                 const uploadResult = await messageApi.uploadMediaFile(file);
                 await this.sendUploadedMediaMessage(uploadResult, 4, { duration });
@@ -2418,63 +2901,85 @@ export default {
         },
 
         upsertMessage(message) {
+            if (this.isDissolved && Number(message.type) !== 99) return;
             const index = this.messages.findIndex((item) => item.id === message.id);
-            if (index >= 0) {
+            const recalledAt = message.recalledAt || this.messages[index]?.recalledAt;
+            if (recalledAt) message = { ...message, recalledAt, content: '', mediaReference: null, extraData: null };
+            if (index >= 0 && this.messages[index].sequence === message.sequence) {
                 this.messages.splice(index, 1, {
                     ...this.messages[index],
                     ...message
                 });
             } else {
-                this.messages.push(message);
+                if (index >= 0) this.messages.splice(index, 1);
+                const last = this.messages[this.messages.length - 1];
+                if (!last || last.sequence <= message.sequence) this.messages.push(message);
+                else {
+                    let low = 0, high = this.messages.length;
+                    while (low < high) {
+                        const middle = (low + high) >>> 1;
+                        if (this.messages[middle].sequence < message.sequence) low = middle + 1;
+                        else high = middle;
+                    }
+                    this.messages.splice(low, 0, message);
+                }
             }
-
-            this.messages = this.messages.sort((left, right) => left.sequence - right.sequence);
             this.beforeSequence = this.messages[0]?.sequence || null;
+        },
+
+        readImageDimensions(src) {
+            return new Promise(resolve => {
+                uni.getImageInfo({ src, success: ({ width, height }) => resolve({ width, height }), fail: () => resolve({}) });
+            });
+        },
+
+        imageDimensions(item) {
+            const extra = this.getMessageExtra(item);
+            const dimensions = extra.width && extra.height ? extra : this.imageThumbs[item.id] || imageDimensionCache.get(item.id);
+            const width = Number(dimensions?.width), height = Number(dimensions?.height);
+            return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width <= 100000 && height <= 100000
+                ? { width, height } : null;
         },
 
         handleImageLoad(event, item) {
             const detail = event.detail || {};
-            const width = detail.width || detail.naturalWidth || 0;
-            const height = detail.height || detail.naturalHeight || 0;
-            if (!item?.id || !width || !height) {
-                return;
+            const width = Number(detail.width || detail.naturalWidth), height = Number(detail.height || detail.naturalHeight);
+            if (!item?.id || !(width > 0 && height > 0) || this.imageDimensions(item)) return;
+            // Legacy images have no dimensions. Keep the visible row anchored when their
+            // fallback frame changes; new images reserve their final ratio before loading.
+            let container, anchor, anchorTop, wasAtBottom;
+            // #ifdef H5
+            container = this.getH5ScrollContainer();
+            if (container) {
+                const top = container.getBoundingClientRect().top;
+                anchor = [...container.querySelectorAll('.message-row')].find(row => row.getBoundingClientRect().bottom > top);
+                anchorTop = anchor?.getBoundingClientRect().top;
+                wasAtBottom = container.scrollHeight - container.clientHeight - container.scrollTop <= 2;
             }
-
-            const maxWidth = 420;
-            const maxHeight = 520;
-            const minWidth = 150;
-            const minHeight = 120;
-            const ratio = width / height;
-            let thumbWidth;
-            let thumbHeight;
-
-            if (ratio >= 1) {
-                thumbWidth = maxWidth;
-                thumbHeight = Math.max(minHeight, Math.round(maxWidth / ratio));
-                if (thumbHeight > maxHeight) {
-                    thumbHeight = maxHeight;
-                    thumbWidth = Math.round(maxHeight * ratio);
-                }
-            } else {
-                thumbHeight = maxHeight;
-                thumbWidth = Math.max(minWidth, Math.round(maxHeight * ratio));
-                if (thumbWidth > maxWidth) {
-                    thumbWidth = maxWidth;
-                    thumbHeight = Math.round(maxWidth / ratio);
-                }
-            }
-
-            this.$set(this.imageThumbs, item.id, {
-                width: `${Math.min(thumbWidth, maxWidth)}rpx`,
-                height: `${Math.min(thumbHeight, maxHeight)}rpx`
+            // #endif
+            this.imageThumbs[item.id] = { width, height };
+            imageDimensionCache.set(item.id, { width, height });
+            if (imageDimensionCache.size > 500) imageDimensionCache.delete(imageDimensionCache.keys().next().value);
+            // #ifdef H5
+            this.$nextTick(() => {
+                if (this.disposed || !container?.isConnected) return;
+                if (wasAtBottom && !this.shouldHoldHistoryPosition()) container.scrollTop = container.scrollHeight;
+                else if (anchor?.isConnected) container.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
             });
+            // #endif
         },
 
         getImageThumbStyle(item) {
-            return this.imageThumbs[item.id] || {
-                width: '320rpx',
-                height: '240rpx'
+            const dimensions = this.imageDimensions(item) || { width: 240, height: 180 };
+            const sticker = !!this.getMessageExtra(item).stickerId;
+            const maxWidth = sticker ? (this.isDesktopLayout ? 168 : 300) : this.isDesktopLayout ? 320 : 420;
+            const maxHeight = sticker ? (this.isDesktopLayout ? 168 : 300) : this.isDesktopLayout ? 360 : 520;
+            const scale = Math.min(maxWidth / dimensions.width, maxHeight / dimensions.height, sticker ? 1 : Infinity);
+            const width = dimensions.width * scale, height = dimensions.height * scale;
+            if (this.isDesktopLayout) return {
+                width: 'min(' + width + 'px, 35vw)', height: 'auto', aspectRatio: dimensions.width + ' / ' + dimensions.height
             };
+            return { width: width + 'rpx', height: height + 'rpx' };
         },
 
         ensureBottomVisible(shouldFollow = false) {
@@ -2666,7 +3171,14 @@ export default {
                 return null;
             }
 
+            const viewport = container.getBoundingClientRect();
+            const anchor = [...container.querySelectorAll('.message-row, .system-message')].find(row => {
+                const bounds = row.getBoundingClientRect();
+                return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+            });
             return {
+                container, anchor,
+                anchorTop: anchor?.getBoundingClientRect().top - viewport.top,
                 scrollHeight: container.scrollHeight || 0,
                 scrollTop: container.scrollTop || 0
             };
@@ -2675,34 +3187,28 @@ export default {
             return null;
         },
 
+        applyNativeScrollState(state) {
+            // #ifdef H5
+            const container = this.getH5ScrollContainer();
+            if (!state || this.disposed || !container?.isConnected || state.container !== container) return;
+            if (state.anchor?.isConnected && container.contains(state.anchor)) {
+                const currentTop = state.anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
+                container.scrollTop += currentTop - state.anchorTop;
+            } else {
+                container.scrollTop = Math.max(container.scrollHeight - state.scrollHeight + state.scrollTop, 0);
+            }
+            // #endif
+        },
+
         restoreNativeScrollState(state) {
             // #ifdef H5
-            if (!state) {
-                return false;
-            }
-
-            const restore = () => {
-                const container = this.getH5ScrollContainer();
-                if (!container) {
-                    return;
-                }
-
-                const nextTop = Math.max((container.scrollHeight || 0) - state.scrollHeight + state.scrollTop, 0);
-                container.scrollTop = nextTop;
-            };
-
+            if (!state) return false;
             this.historyRestoring = true;
             this.$nextTick(() => {
-                restore();
-                requestAnimationFrame(() => {
-                    restore();
-                    requestAnimationFrame(restore);
-                });
-                setTimeout(restore, 80);
-                setTimeout(() => {
-                    restore();
-                    this.finishHistoryPreserve();
-                }, 180);
+                // Vue's DOM patch is complete, but the browser has not painted this update.
+                // Restore once here; delayed writes would override subsequent wheel/touch input.
+                this.applyNativeScrollState(state);
+                this.finishHistoryPreserve();
             });
             return true;
             // #endif
@@ -2851,7 +3357,8 @@ export default {
         },
 
         async handleGroupPrimaryAction() {
-            uni.showModal({
+            if (this.groupActionPending) return;
+            showModal({
                 title: this.isGroupOwner ? '解散群聊' : '退出群聊',
                 content: this.isGroupOwner ? '解散后群成员将无法继续访问该群聊，确定继续吗？' : '退出后将不再接收该群的消息，确定退出吗？',
                 success: async ({ confirm }) => {
@@ -2859,10 +3366,13 @@ export default {
                         return;
                     }
 
+                    if (this.groupActionPending) return;
+                    this.groupActionPending = true;
                     try {
                         if (this.isGroupOwner) {
-                            await conversationApi.remove(this.conversationId, true);
-                            showToast('群聊已解散', 'success');
+                            const result = await conversationApi.remove(this.conversationId, true);
+                            await this.applyGroupDissolution({ isOwner: true });
+                            showToast(result.message || '群聊已解散', 'success');
                         } else {
                             await conversationApi.leave(this.conversationId);
                             showToast('已退出群聊', 'success');
@@ -2874,6 +3384,8 @@ export default {
                     } catch (error) {
                         console.error('处理群聊操作失败', error);
                         showToast(error.message || '操作失败');
+                    } finally {
+                        this.groupActionPending = false;
                     }
                 }
             });
@@ -2884,28 +3396,39 @@ export default {
         },
 
         async openAddMemberSheet() {
-            const conversationId = this.conversationId;
             if (!this.isGroupConversation && !this.privateChatUser.userId) {
                 showToast('正在加载会话资料，请稍后重试');
                 return;
             }
-            try {
-                if (!this.contactsCache.length) {
-                    this.contactsCache = await contactApi.getMine();
-                }
+            this.selectedAddMemberIds = this.isGroupConversation || this.isSelfConversation ? [] : [this.privateChatUser.userId].filter(id => typeof id === 'string' && id && id !== this.currentUserId);
+            this.addMemberKeyword = '';
+            this.addedMemberIds = [];
+            this.showAddMemberSheet = true;
+            if (!this.contactsCache.length) await this.loadInviteContacts();
+        },
 
-                if (this.disposed || conversationId !== this.conversationId) return;
-                this.selectedAddMemberIds = this.isGroupConversation || this.isSelfConversation ? [] : [this.privateChatUser.userId].filter(id => typeof id === 'string' && id && id !== this.currentUserId);
-                this.addMemberKeyword = '';
-                this.showAddMemberSheet = true;
+        async loadInviteContacts() {
+            if (this.inviteContactsLoading) return;
+            const request = ++this.inviteContactsRevision;
+            this.inviteContactsLoading = true;
+            this.inviteContactsError = '';
+            try {
+                const contacts = await contactApi.getMine();
+                if (this.disposed || request !== this.inviteContactsRevision) return;
+                this.contactsCache = contacts || [];
             } catch (error) {
-                console.error('加载好友列表失败', error);
-                showToast(error.message || '加载好友失败');
+                if (!this.disposed && request === this.inviteContactsRevision) this.inviteContactsError = error.message || '加载好友失败';
+            } finally {
+                if (request === this.inviteContactsRevision) this.inviteContactsLoading = false;
             }
         },
 
         closeAddMemberSheet() {
+            if (this.addingMembers) return;
             this.showAddMemberSheet = false;
+            this.inviteContactsRevision += 1;
+            this.inviteContactsLoading = false;
+            this.inviteContactsError = '';
             this.selectedAddMemberIds = [];
             this.addMemberKeyword = '';
         },
@@ -2925,9 +3448,15 @@ export default {
             this.selectedAddMemberIds = [...this.selectedAddMemberIds, userId];
         },
 
+        confirmDesktopInvite(ids) {
+            if (this.addingMembers) return;
+            this.selectedAddMemberIds = [...ids];
+            this.submitAddMembers();
+        },
+
         async submitAddMembers() {
             const selectedIds = [...new Set(this.selectedAddMemberIds.filter(id => typeof id === 'string' && id && id !== this.currentUserId))];
-            if (selectedIds.length < this.addMemberMinimum || this.addingMembers) {
+            if (selectedIds.length < this.addMemberMinimum || this.addingMembers || this.inviteContactsLoading || this.inviteContactsError) {
                 return;
             }
 
@@ -2936,6 +3465,7 @@ export default {
             try {
                 if (!this.isGroupConversation) {
                     const created = await conversationApi.createGroup({ title: `${this.privateDisplayName}的群聊`, initialMembers: selectedIds });
+                    this.addingMembers = false;
                     this.closeAddMemberSheet();
                     this.closeMoreSheet();
                     uni.$emit('conversation-refresh');
@@ -2943,10 +3473,13 @@ export default {
                     return;
                 }
                 for (const userId of selectedIds) {
+                    if (this.addedMemberIds.includes(userId)) continue;
                     await conversationApi.addMember(this.conversationId, userId);
+                    this.addedMemberIds.push(userId);
                 }
 
                 await this.loadConversationDetail();
+                this.addingMembers = false;
                 this.closeAddMemberSheet();
                 uni.$emit('conversation-refresh');
                 showToast('已添加成员', 'success');
@@ -2976,7 +3509,7 @@ export default {
                 return;
             }
 
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: ['查看资料', member.isSpeechRestricted ? '解除禁言' : '禁言', '移出群聊'],
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) this.openMemberDetail(member);
@@ -2985,7 +3518,7 @@ export default {
                             this.conversationId, !member.isSpeechRestricted, member.userId));
                     }
                     if (tapIndex === 2) {
-                        uni.showModal({
+                        showModal({
                             title: '移出群聊',
                             content: `确定将 ${this.memberDisplayName(member)} 移出群聊？`,
                             confirmText: '移出',
@@ -3021,10 +3554,10 @@ export default {
             const label = isTitle ? '群聊名称' : '群公告';
             const value = this.conversation[field] || '';
             if (!this.isGroupOwner) {
-                if (!isTitle) uni.showModal({ title: label, content: value || '未设置群公告', showCancel: false });
+                if (!isTitle) showModal({ title: label, content: value || '未设置群公告', showCancel: false });
                 return;
             }
-            uni.showModal({
+            showModal({
                 title: label,
                 editable: true,
                 content: value,
@@ -3042,7 +3575,7 @@ export default {
         },
 
         openChatSearch() {
-            uni.showModal({
+            showModal({
                 title: '查找聊天内容',
                 editable: true,
                 placeholderText: '输入关键词',
@@ -3123,11 +3656,11 @@ export default {
         },
 
         memberDisplayName(member) {
-            return member.nicknameInGroup || member.nickname || member.username || '成员';
+            return member.nicknameInGroup || member.nickname || member.username || translateUi('成员');
         },
 
         displayContactName(contact) {
-            return contact.alias || contact.nickname || contact.username || '好友';
+            return contact.alias || contact.nickname || contact.username || translateUi('好友');
         },
 
         syncMentionPanel() {
@@ -3209,7 +3742,8 @@ export default {
             }
 
             try {
-                return JSON.parse(item.extraData);
+                const extra = JSON.parse(item.extraData);
+                return extra && typeof extra === 'object' && !Array.isArray(extra) ? extra : {};
             } catch (error) {
                 return {};
             }
@@ -3233,10 +3767,16 @@ export default {
 
             const parts = [];
             let cursor = 0;
+            let linkOffset = 0;
+            const linkRanges = splitMessageLinks(content).flatMap(part => {
+                const start = linkOffset; linkOffset += part.text.length;
+                return part.href ? [{ start, end: linkOffset }] : [];
+            });
             const pattern = this.mentionPattern(names);
             let match;
 
             while ((match = pattern.exec(content)) !== null) {
+                if (linkRanges.some(link => match.index >= link.start && match.index < link.end)) continue;
                 if (match.index > cursor) {
                     parts.push({
                         type: 'text',
@@ -3317,6 +3857,11 @@ export default {
         },
 
         toggleEmojiPanel() {
+            if (this.isDesktopLayout) {
+                this.pendingScrollToBottom = false;
+                clearTimeout(this.followScrollTimer);
+                this.scrollPulse += 1;
+            }
             this.showEmojiPanel = !this.showEmojiPanel;
             if (this.showEmojiPanel) {
                 this.emojiTab = 'emoji';
@@ -3336,11 +3881,31 @@ export default {
         },
 
         insertEmoji(emoji) {
-            this.draft += emoji;
+            const editor = this.isDesktopLayout && this.$refs.draftInput;
+            if (editor?.insertText) editor.insertText(emoji);
+            else this.draft += emoji;
             this.recentEmojis = [emoji, ...this.recentEmojis.filter(value => value !== emoji)].slice(0, 10);
             uni.setStorageSync('recentEmojis:' + this.currentUserId, JSON.stringify(this.recentEmojis));
+            // #ifdef H5
+            if (this.isDesktopLayout) {
+                this.showEmojiPanel = false;
+                this.inputFocused = true;
+                this.pendingScrollToBottom = false;
+                clearTimeout(this.followScrollTimer);
+                this.scrollPulse += 1;
+                this.$nextTick(() => {
+                    const textarea = this.$refs.draftInput;
+                    textarea?.focus({ preventScroll: true });
+                    if (!editor?.insertText) {
+                        const cursor = this.draft.length;
+                        textarea?.setSelectionRange(cursor, cursor);
+                    }
+                });
+            }
+            // #endif
             this.syncMentionPanel();
-            this.scheduleLayoutMeasure(this.isNearBottom);
+            // Desktop composer height is fixed; inserting text must not move history.
+            this.scheduleLayoutMeasure(!this.isDesktopLayout && this.isNearBottom);
         },
 
         formatMessageContent(item) {
@@ -3348,11 +3913,11 @@ export default {
                 return item.content;
             }
 
-            return item.senderId === this.currentUserId ? '你撤回了一条消息' : '对方撤回了一条消息';
+            return item.senderId === this.currentUserId ? translateUi('你撤回了一条消息') : translateUi('对方撤回了一条消息');
         },
 
         isMediaMessage(item) {
-            return Number(item.type) === 2 || Number(item.type) === 4 || Number(item.type) === 5;
+            return [2, 3, 4, 5].includes(Number(item.type));
         },
 
         getMessageExtra(item) {
@@ -3388,22 +3953,83 @@ export default {
             return item.pendingMediaLink;
         },
 
+        stopVoicePlayback() {
+            this.voicePlaybackRevision += 1;
+            this.voiceMessageId = '';
+            this.playingVoiceMessageId = '';
+            const audio = this.voiceAudio;
+            this.voiceAudio = null;
+            if (!audio) return;
+            // #ifdef H5
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            // #endif
+            // #ifndef H5
+            audio.stop();
+            audio.destroy();
+            // #endif
+        },
+
         async playVoiceMessage(item) {
-            if (this.messageMenu) return;
-            if (!await this.ensureMediaLink(item)) {
+            if (this.messageMenu || this.disposed || !this.active || this.chatUnavailable || item.recalledAt) return;
+            if (this.voiceMessageId === item.id) { this.stopVoicePlayback(); return; }
+            this.stopVoicePlayback();
+            const revision = this.voicePlaybackRevision, conversationId = this.conversationId;
+            this.voiceMessageId = item.id;
+            const valid = () => revision === this.voicePlaybackRevision && !this.disposed && this.active &&
+                conversationId === this.conversationId && !item.recalledAt;
+            const ready = await this.ensureMediaLink(item);
+            if (!valid()) return;
+            if (!ready) {
+                this.stopVoicePlayback();
                 showToast('语音暂不可用');
                 return;
             }
-
-            const audio = uni.createInnerAudioContext();
-            audio.src = item.content;
-            audio.autoplay = true;
-            audio.onError((error) => {
-                console.error('播放语音失败', error);
-                showToast('语音播放失败');
-                audio.destroy();
-            });
-            audio.onEnded(() => audio.destroy());
+            try {
+                // H5 uses actual "playing" events and the play promise, so buffering or rejected autoplay never fakes animation.
+                // #ifdef H5
+                const audio = markRaw(new Audio());
+                // #endif
+                // #ifndef H5
+                const audio = markRaw(uni.createInnerAudioContext());
+                // #endif
+                this.voiceAudio = audio;
+                const current = () => valid() && this.voiceAudio === audio;
+                const playing = () => { if (current()) this.playingVoiceMessageId = item.id; };
+                const waiting = () => { if (current()) this.playingVoiceMessageId = ''; };
+                const finished = () => { if (current()) this.stopVoicePlayback(); };
+                const failed = () => {
+                    if (!current()) return;
+                    this.stopVoicePlayback();
+                    showToast('语音播放失败');
+                };
+                // #ifdef H5
+                audio.addEventListener('playing', playing);
+                audio.addEventListener('waiting', waiting);
+                audio.addEventListener('pause', finished);
+                audio.addEventListener('ended', finished);
+                audio.addEventListener('error', failed);
+                audio.src = item.content;
+                await audio.play().catch(failed);
+                // #endif
+                // #ifndef H5
+                audio.onPlay(playing);
+                audio.onWaiting(waiting);
+                audio.onCanplay(() => { if (!audio.paused) playing(); });
+                audio.onPause(finished);
+                audio.onStop(finished);
+                audio.onEnded(finished);
+                audio.onError(failed);
+                audio.src = item.content;
+                audio.play();
+                // #endif
+            } catch (error) {
+                if (valid()) {
+                    this.stopVoicePlayback();
+                    showToast('语音播放失败');
+                }
+            }
         },
 
         async previewImageMessage(item) {
@@ -3420,10 +4046,28 @@ export default {
 
             if (!imageUrls.includes(item.content)) imageUrls.push(item.content);
 
+            // #ifdef H5
+            if (this.isDesktopLayout && window.imDesktop?.previewImages) {
+                try { await window.imDesktop.previewImages({ current: item.content, urls: imageUrls }); }
+                catch (error) { showToast(error.message || '图片预览失败，请重试'); }
+                return;
+            }
+            // #endif
             uni.previewImage({
                 current: item.content,
                 urls: imageUrls
             });
+            // #ifdef H5
+            if (this.isDesktopLayout) this.$nextTick(() => requestAnimationFrame(() => {
+                const close = document.querySelector('#u-a-p > div > div:last-child');
+                if (!close) return;
+                close.setAttribute('role', 'button'); close.setAttribute('aria-label', '关闭图片'); close.tabIndex = 0;
+                close.addEventListener('keydown', event => {
+                    if (['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); uni.closePreviewImage(); }
+                });
+                close.focus({ preventScroll: true });
+            }));
+            // #endif
         },
 
         getAvatarText(name) {
@@ -3431,7 +4075,7 @@ export default {
         },
 
         showTimestamp(message, index) {
-            return index === 0 || getTimeValue(message.createdAt) - getTimeValue(this.messages[index - 1].createdAt) >= 5 * 60 * 1000;
+            return index === 0 || getTimeValue(message.createdAt) - getTimeValue(this.displayedMessages[index - 1].createdAt) >= 5 * 60 * 1000;
         },
 
         formatDateTime(value) {
@@ -3452,6 +4096,7 @@ export default {
         },
 
         goBack() {
+            this.stopVoicePlayback();
             this.$emit('close');
         }
     }

@@ -2,6 +2,30 @@
 !include "nsDialogs.nsh"
 !include "FileFunc.nsh"
 
+!ifndef IM_OAUTH_PROTOCOL
+  !define IM_OAUTH_PROTOCOL "imapp"
+!endif
+
+!macro customInstall
+  WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}" "" "URL:IM OAuth"
+  WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}\DefaultIcon" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}",0'
+  WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+!macroend
+
+!macro customUnInstall
+  ; Remove only our own association; a different installed client may now own it.
+  ReadRegStr $0 SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}\shell\open\command" ""
+  ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+    DeleteRegKey SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}"
+  ${EndIf}
+  ; A machine installation may have corrected this user's association on launch.
+  ReadRegStr $0 HKCU "Software\Classes\${IM_OAUTH_PROTOCOL}\shell\open\command" ""
+  ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+    DeleteRegKey HKCU "Software\Classes\${IM_OAUTH_PROTOCOL}"
+  ${EndIf}
+!macroend
+
 !ifndef BUILD_UNINSTALLER
 Var ImDirectoryInput
 Var ImDirectoryPage

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Repositories;
 using Volo.Abp.Application.Services;
+using Microsoft.Extensions.Logging;
 
 namespace IMApp.Application.Administration;
 
@@ -16,13 +17,49 @@ public class AdministrationAppService(
     IConversationRepository conversations,
     IUserConversationSummaryRepository summaries,
     IAdministrationAccess access,
+    IIdentityService identity,
+    ILogger<AdministrationAppService> logger,
     IRealtimeNotifier realtime) : ApplicationService, IAdministrationAppService
 {
     public virtual Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken) =>
         queries.GetOverviewAsync(cancellationToken);
 
-    public virtual async Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken) =>
-        ToResponse(await queries.GetUsersAsync(ToQuery(request), cancellationToken), request);
+    public virtual async Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken)
+    {
+        var response = ToResponse(await queries.GetUsersAsync(ToQuery(request), cancellationToken), request);
+        response.Items = response.Items.Select(user => user with { IsAdministrator = access.IsGranted(user.Id) }).ToList();
+        return response;
+    }
+
+    public virtual async Task<OperationResult> ResetUserPasswordAsync(Guid userId, ResetManagedUserPasswordRequest request, CancellationToken cancellationToken)
+    {
+        if (access.IsGranted(userId)) throw new ValidationException("管理员账号请由本人通过修改密码操作处理");
+        var user = await users.GetByIdAsync(userId, cancellationToken) ?? throw new NotFoundException("用户不存在");
+        if (identity.VerifyPassword(request.NewPassword, user.PasswordHash, user.Salt)) throw new ValidationException("新密码不能与原密码相同");
+        await ReplacePasswordAsync(user, request.NewPassword, "密码已由管理员重置，请重新登录", cancellationToken);
+        logger.LogInformation("Administrator {AdministratorId} reset password for user {UserId}", CurrentUser.Id, userId);
+        return OperationResult.SuccessResult("密码已重置，用户的所有设备需要重新登录");
+    }
+
+    public virtual async Task<OperationResult> ChangeOwnPasswordAsync(ChangeAdministratorPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var user = CurrentUser.Id.HasValue ? await users.GetByIdAsync(CurrentUser.Id.Value, cancellationToken) : null;
+        if (user == null) throw new UnauthorizedException("会话已失效，请重新登录");
+        if (!identity.VerifyPassword(request.CurrentPassword, user.PasswordHash, user.Salt)) throw new ValidationException("当前密码错误");
+        if (identity.VerifyPassword(request.NewPassword, user.PasswordHash, user.Salt)) throw new ValidationException("新密码不能与原密码相同");
+        await ReplacePasswordAsync(user, request.NewPassword, "密码已修改，请重新登录", cancellationToken);
+        logger.LogInformation("Administrator {AdministratorId} changed their password", user.Id);
+        return OperationResult.SuccessResult("密码已修改，请使用新密码重新登录");
+    }
+
+    private async Task ReplacePasswordAsync(IMApp.Domain.Entities.User user, string password, string message, CancellationToken cancellationToken)
+    {
+        var sessions = new[] { user.PcSessionId, user.MobileSessionId }.Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
+        var salt = identity.GenerateSalt();
+        user.UpdatePassword(identity.HashPassword(password, salt), salt);
+        await users.UpdateAsync(user, cancellationToken);
+        foreach (var session in sessions) await realtime.EndClientSessionAsync(user.Id, session, message, cancellationToken);
+    }
 
     public virtual async Task<PagedResponse<ManagedGroup>> GetGroupsAsync(AdministrationPage request, CancellationToken cancellationToken) =>
         ToResponse(await queries.GetGroupsAsync(ToQuery(request), cancellationToken), request);

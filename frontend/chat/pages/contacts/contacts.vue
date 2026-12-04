@@ -7,52 +7,52 @@
             <view class="directory-sidebar">
                 <view class="desktop-search">
                     <view class="search-icon" aria-hidden="true"></view>
-                    <input v-model.trim="keyword" class="desktop-search-input" placeholder="搜索" aria-label="搜索联系人、群聊和好友申请" />
-                    <button v-if="keyword" class="clear-search" aria-label="清空搜索" @tap="keyword = ''">×</button>
+                    <input v-model.trim="keyword" class="desktop-search-input" :placeholder="$ui('搜索')" :aria-label="$ui('搜索联系人、群聊和好友申请')" />
+                    <button v-if="keyword" class="clear-search" :aria-label="$ui('清空搜索')" @tap="keyword = ''">×</button>
                 </view>
                 <scroll-view class="desktop-directory-scroll" scroll-y>
                     <view class="directory-group">
                         <button class="directory-group-toggle" :aria-expanded="isSectionExpanded('friends')" @tap="toggleSection('friends')">
                             <view class="group-chevron" :class="{ expanded: isSectionExpanded('friends') }" aria-hidden="true"></view>
-                            <text>新的朋友</text>
+                            <text>{{ $ui('新的朋友') }}</text>
                             <text v-if="pendingReceivedCount" class="desktop-pending-count">{{ pendingReceivedCount }}</text>
                         </button>
                         <view v-if="isSectionExpanded('friends')" class="directory-group-content">
-                            <button class="directory-tool" @tap="openAddFriendPage"><view class="directory-button-icon icon-user-plus" aria-hidden="true"></view><text>添加朋友</text></button>
-                            <view v-if="loadingRequests" class="directory-state">正在加载好友申请...</view>
-                            <button v-else-if="requestsError" class="directory-retry" @tap="loadFriendRequests">{{ requestsError }}，点击重试</button>
-                            <view v-else-if="!filteredRequests.length" class="directory-state">{{ keyword ? '没有匹配的好友申请' : '暂无好友申请' }}</view>
+                            <button class="directory-tool" @tap="openAddFriendPage"><view class="directory-button-icon icon-user-plus" aria-hidden="true"></view><text>{{ $ui('添加朋友') }}</text></button>
+                            <LoadingSkeleton v-if="loadingRequests && !filteredRequests.length" :label="$ui('正在加载好友申请')" :rows="3" dense />
+                            <button v-else-if="requestsError" class="directory-retry" @tap="loadFriendRequests">{{ $ui('{n0}，点击重试', { n0: (requestsError) }) }}</button>
+                            <view v-else-if="!filteredRequests.length" class="directory-state">{{ keyword ? $ui('没有匹配的好友申请') : $ui('暂无好友申请') }}</view>
                             <button v-for="item in filteredRequests" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'request' }" @tap="selectRequest(item)">
                                 <view class="directory-avatar"><image v-if="item.person.avatar" :src="item.person.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(item.person.nickname || item.person.username) }}</text></view>
-                                <view class="directory-item-main"><text class="directory-item-name">{{ item.person.nickname || item.person.username }}</text><text class="directory-item-meta">{{ item.received ? '收到的申请' : '我发出的申请' }} · {{ resolveRequestStatus(item.status) }}</text></view>
+                                <view class="directory-item-main"><text class="directory-item-name">{{ item.person.nickname || item.person.username }}</text><text class="directory-item-meta">{{ item.received ? $ui('收到的申请') : $ui('我发出的申请') }} · {{ resolveRequestStatus(item.status) }}</text></view>
                             </button>
                         </view>
                     </view>
                     <view class="directory-group">
                         <button class="directory-group-toggle" :aria-expanded="isSectionExpanded('groups')" @tap="toggleSection('groups')">
                             <view class="group-chevron" :class="{ expanded: isSectionExpanded('groups') }" aria-hidden="true"></view>
-                            <text>群聊</text><text class="directory-count">{{ groups.length }}</text>
+                            <text>{{ $ui('群聊') }}</text><text class="directory-count">{{ groups.length }}</text>
                         </button>
                         <view v-if="isSectionExpanded('groups')" class="directory-group-content">
-                            <button class="directory-tool" @tap="openCreateGroupPage"><view class="directory-button-icon icon-group-chat" aria-hidden="true"></view><text>发起群聊</text></button>
-                            <view v-if="loadingGroups" class="directory-state">正在加载群聊...</view>
-                            <button v-else-if="groupsError" class="directory-retry" @tap="loadGroups">{{ groupsError }}，点击重试</button>
-                            <view v-else-if="!filteredGroups.length" class="directory-state">{{ keyword ? '没有匹配的群聊' : '暂无群聊' }}</view>
+                            <button class="directory-tool" @tap="openCreateGroupPage"><view class="directory-button-icon icon-group-chat" aria-hidden="true"></view><text>{{ $ui('发起群聊') }}</text></button>
+                            <LoadingSkeleton v-if="loadingGroups && !filteredGroups.length" :label="$ui('正在加载群聊')" :rows="3" dense />
+                            <button v-else-if="groupsError" class="directory-retry" @tap="loadGroups">{{ $ui('{n0}，点击重试', { n0: (groupsError) }) }}</button>
+                            <view v-else-if="!filteredGroups.length" class="directory-state">{{ keyword ? $ui('没有匹配的群聊') : $ui('暂无群聊') }}</view>
                             <button v-for="item in filteredGroups" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'group' }" @tap="selectGroup(item)">
                                 <view class="directory-avatar"><GroupAvatar :members="item.avatarMembers || []" :label="item.title" /></view>
-                                <view class="directory-item-main"><text class="directory-item-name">{{ item.title || '群聊' }}</text></view>
+                                <view class="directory-item-main"><text class="directory-item-name">{{ item.title || $ui('群聊') }}</text></view>
                             </button>
                         </view>
                     </view>
                     <view class="directory-group">
                         <button class="directory-group-toggle" :aria-expanded="isSectionExpanded('contacts')" @tap="toggleSection('contacts')">
                             <view class="group-chevron" :class="{ expanded: isSectionExpanded('contacts') }" aria-hidden="true"></view>
-                            <text>联系人</text><text class="directory-count">{{ visibleContacts.length }}</text>
+                            <text>{{ $ui('联系人') }}</text><text class="directory-count">{{ visibleContacts.length }}</text>
                         </button>
                         <view v-if="isSectionExpanded('contacts')" class="directory-group-content">
-                            <view v-if="loadingContacts" class="directory-state">正在加载联系人...</view>
-                            <button v-else-if="contactsError" class="directory-retry" @tap="loadContacts">{{ contactsError }}，点击重试</button>
-                            <view v-else-if="!filteredContacts.length" class="directory-state">{{ keyword ? '没有匹配的联系人' : '暂无联系人' }}</view>
+                            <LoadingSkeleton v-if="loadingContacts && !filteredContacts.length" :label="$ui('正在加载联系人')" :rows="5" dense />
+                            <button v-else-if="contactsError" class="directory-retry" @tap="loadContacts">{{ $ui('{n0}，点击重试', { n0: (contactsError) }) }}</button>
+                            <view v-else-if="!filteredContacts.length" class="directory-state">{{ keyword ? $ui('没有匹配的联系人') : $ui('暂无联系人') }}</view>
                             <button v-for="item in filteredContacts" :key="item.id" class="directory-item" :class="{ selected: selectedDirectoryItem?.id === item.id && selectedDirectoryType === 'contact' }" @tap="selectContact(item)">
                                 <view class="directory-avatar"><image v-if="item.avatar" :src="item.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(displayContactName(item)) }}</text></view>
                                 <view class="directory-item-main"><text class="directory-item-name">{{ displayContactName(item) }}</text><text class="directory-item-meta">@{{ item.username }}</text></view>
@@ -62,50 +62,53 @@
                 </scroll-view>
             </view>
             <scroll-view class="directory-detail" scroll-y>
-                <view v-if="!selectedDirectoryItem" class="directory-placeholder"><image src="/static/tabbar/contacts.svg" mode="aspectFit" /><text>选择联系人、群聊或好友申请</text></view>
+                <view v-if="!selectedDirectoryItem" class="directory-placeholder"><image src="/static/tabbar/contacts.svg" mode="aspectFit" /><text>{{ $ui('选择联系人、群聊或好友申请') }}</text></view>
                 <view v-else class="desktop-detail-content">
                     <view class="detail-profile">
                         <view class="directory-avatar detail-avatar"><GroupAvatar v-if="selectedDirectoryType === 'group'" :members="selectedDirectoryItem.avatarMembers || []" :label="directoryPerson.name" /><image v-else-if="directoryPerson.avatar" :src="directoryPerson.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(directoryPerson.name) }}</text></view>
-                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text class="detail-account">{{ selectedDirectoryType === 'group' ? '群聊' : `账号：${directoryPerson.username || '-'}` }}</text></view>
+                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text v-if="selectedDirectoryType === 'group'" class="detail-account">{{ $ui('群聊') }}</text><CopyableAccount v-else :account="directoryPerson.username || ''" /></view>
                     </view>
                     <template v-if="selectedDirectoryType === 'request'">
-                        <view class="detail-info-row"><text class="detail-label">申请类型</text><text>{{ selectedDirectoryItem.received ? '收到的申请' : '我发出的申请' }}</text></view>
-                        <view class="detail-info-row"><text class="detail-label">验证消息</text><text>{{ selectedDirectoryItem.message || '请求添加为好友' }}</text></view>
-                        <view class="detail-info-row"><text class="detail-label">当前状态</text><text>{{ resolveRequestStatus(selectedDirectoryItem.status) }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">{{ $ui('申请类型') }}</text><text>{{ selectedDirectoryItem.received ? $ui('收到的申请') : $ui('我发出的申请') }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">{{ $ui('验证消息') }}</text><text>{{ selectedDirectoryItem.message || $ui('请求添加为好友') }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">{{ $ui('当前状态') }}</text><text>{{ resolveRequestStatus(selectedDirectoryItem.status) }}</text></view>
                         <view v-if="selectedDirectoryItem.received && selectedDirectoryItem.status === 0" class="detail-actions">
-                            <button class="detail-secondary" :disabled="!!requestLoadingId" @tap="handleFriendRequest(false)"><view class="directory-button-icon icon-close" aria-hidden="true"></view><text>拒绝</text></button>
-                            <button class="detail-primary" :disabled="!!requestLoadingId" @tap="handleFriendRequest(true)"><view class="directory-button-icon icon-check" aria-hidden="true"></view><text>{{ requestLoadingId ? '处理中...' : '接受申请' }}</text></button>
+                            <button class="detail-secondary" :disabled="!!requestLoadingId" @tap="handleFriendRequest(false)"><view class="directory-button-icon icon-close" aria-hidden="true"></view><text>{{ $ui('拒绝') }}</text></button>
+                            <button class="detail-primary" :disabled="!!requestLoadingId" @tap="handleFriendRequest(true)"><view class="directory-button-icon icon-check" aria-hidden="true"></view><text>{{ requestLoadingId ? $ui('处理中...') : $ui('接受申请') }}</text></button>
                         </view>
                     </template>
                     <template v-else-if="selectedDirectoryType === 'group'">
-                        <view v-if="loadingGroupDetail" class="detail-loading">正在加载群信息...</view>
-                        <button v-else-if="groupDetailError" class="directory-retry" @tap="selectGroup(selectedDirectoryItem)">{{ groupDetailError }}，点击重试</button>
+                        <LoadingSkeleton v-if="loadingGroupDetail" variant="form" :rows="3" :label="$ui('正在加载群信息')" />
+                        <button v-else-if="groupDetailError" class="directory-retry" @tap="selectGroup(selectedDirectoryItem)">{{ $ui('{n0}，点击重试', { n0: (groupDetailError) }) }}</button>
                         <template v-else-if="groupDetail">
-                            <view class="detail-info-row"><text class="detail-label">群成员</text><text>{{ groupDetail.memberCount }} 人</text></view>
-                            <view class="detail-info-row"><text class="detail-label">群公告</text><text>{{ groupDetail.announcement || '暂无群公告' }}</text></view>
+                            <view class="detail-info-row"><text class="detail-label">{{ $ui('群成员') }}</text><text>{{ $ui('{n0} 人', { n0: (groupDetail.memberCount) }) }}</text></view>
+                            <view class="detail-info-row"><text class="detail-label">{{ $ui('群公告') }}</text><text>{{ groupDetail.announcement || $ui('暂无群公告') }}</text></view>
                             <view class="detail-member-list"><view v-for="member in groupDetail.members" :key="member.userId" class="detail-member"><view class="directory-avatar"><image v-if="member.avatar" :src="member.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(member.nickname || member.username) }}</text></view><text>{{ member.nicknameInGroup || member.nickname || member.username }}</text></view></view>
                         </template>
-                        <view class="detail-actions"><button class="detail-primary" @tap="openGroupChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>发消息</text></button></view>
+                        <view class="detail-actions"><button class="detail-primary" @tap="openGroupChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>{{ $ui('发消息') }}</text></button></view>
                     </template>
                     <template v-else>
-                        <view class="detail-info-row"><text class="detail-label">昵称</text><text>{{ selectedDirectoryItem.nickname || selectedDirectoryItem.username }}</text></view>
-                        <view class="detail-info-row"><text class="detail-label">备注</text><button class="detail-alias" @tap="editSelectedAlias">{{ selectedDirectoryItem.alias || '设置备注' }}</button></view>
-                        <view class="detail-actions"><button class="detail-primary" :disabled="startingChat" @tap="startPrivateChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>{{ startingChat ? '正在打开...' : '发消息' }}</text></button></view>
+                        <view class="detail-info-row"><text class="detail-label">{{ $ui('昵称') }}</text><text>{{ selectedDirectoryItem.nickname || selectedDirectoryItem.username }}</text></view>
+                        <view v-if="loadingContactProfile" class="detail-info-row"><text class="detail-label">{{ $ui('地区') }}</text><LoadingSkeleton variant="inline" :label="$ui('正在加载地区资料')" :rows="1" /></view>
+                        <view v-else-if="contactProfileError" class="detail-info-row" role="alert"><button class="detail-alias" @tap="selectContact(selectedDirectoryItem)">{{ $ui('{n0}，点击重试', { n0: (contactProfileError) }) }}</button></view>
+                        <view v-else-if="selectedContactRegion" class="detail-info-row"><text class="detail-label">{{ $ui('地区') }}</text><text>{{ selectedContactRegion }}</text></view>
+                        <view class="detail-info-row"><text class="detail-label">{{ $ui('备注') }}</text><button class="detail-alias" @tap="editSelectedAlias">{{ selectedDirectoryItem.alias || $ui('设置备注') }}</button></view>
+                        <view class="detail-actions"><button class="detail-primary" :disabled="startingChat" @tap="startPrivateChat(selectedDirectoryItem)"><view class="directory-button-icon icon-chat" aria-hidden="true"></view><text>{{ startingChat ? $ui('正在打开...') : $ui('发消息') }}</text></button></view>
                     </template>
                 </view>
             </scroll-view>
         </view>
         <view v-if="!desktop" class="top-bar">
             <view class="directory-width top-row">
-                <text class="headline title">通讯录</text>
-                <button class="manage-btn" aria-label="添加朋友" @tap="openAddFriendPage">
+                <text class="headline title">{{ $ui('通讯录') }}</text>
+                <button class="manage-btn" :aria-label="$ui('添加朋友')" @tap="openAddFriendPage">
                     <image src="/static/icons/user-plus.svg" mode="aspectFit" />
                 </button>
             </view>
             <view class="directory-width search-wrap">
                 <view class="search-box">
                     <view class="search-icon" aria-hidden="true"></view>
-                    <input v-model.trim="keyword" class="mobile-contact-search" placeholder="搜索" aria-label="搜索联系人" />
+                    <input v-model.trim="keyword" class="mobile-contact-search" :placeholder="$ui('搜索')" :aria-label="$ui('搜索联系人')" />
                 </view>
             </view>
         </view>
@@ -116,22 +119,20 @@
                     <view class="action-list">
                         <button class="action-row" @tap="openNewFriendsPage">
                             <image class="action-icon" src="/static/contacts/add-friend.svg" mode="aspectFit" />
-                            <text class="action-title">新的朋友</text>
+                            <text class="action-title">{{ $ui('新的朋友') }}</text>
                             <text v-if="pendingReceivedCount > 0" class="row-badge">{{ pendingReceivedCount > 99 ? '99+' : pendingReceivedCount }}</text>
                         </button>
                         <button class="action-row" @tap="openMyGroupsPage">
                             <image class="action-icon" src="/static/contacts/group-chat.svg" mode="aspectFit" />
-                            <text class="action-title">群聊</text>
+                            <text class="action-title">{{ $ui('群聊') }}</text>
                         </button>
                     </view>
 
-                    <view v-if="loadingContacts && !visibleContacts.length" class="empty-card">
-                        <text>正在加载通讯录...</text>
-                    </view>
-                    <view v-else-if="contactsError" class="empty-card"><text>{{ contactsError }}</text><button class="empty-action" @tap="loadContacts">重新加载</button></view>
+                    <LoadingSkeleton v-if="loadingContacts && !visibleContacts.length" :label="$ui('正在加载通讯录')" :rows="7" />
+                    <view v-else-if="contactsError" class="empty-card"><text>{{ $ui(contactsError) }}</text><button class="empty-action" @tap="loadContacts">{{ $ui('重新加载') }}</button></view>
                     <view v-else-if="!visibleContacts.length" class="empty-card">
-                        <text class="empty-title">{{ keyword ? '没有匹配的联系人' : '通讯录还是空的' }}</text>
-                        <button class="empty-action" @tap="openAddFriendPage">添加朋友</button>
+                        <text class="empty-title">{{ keyword ? $ui('没有匹配的联系人') : $ui('通讯录还是空的') }}</text>
+                        <button class="empty-action" @tap="openAddFriendPage">{{ $ui('添加朋友') }}</button>
                     </view>
 
                     <view v-else class="contact-list">
@@ -157,12 +158,12 @@
                 </view>
             </scroll-view>
 
-            <view v-if="contactIndexLetters.length > 1" class="alphabet-index" aria-label="按首字母跳转">
+            <view v-if="contactIndexLetters.length > 1" class="alphabet-index" :aria-label="$ui('按首字母跳转')">
                 <button
                     v-for="letter in contactIndexLetters"
                     :key="letter"
                     class="alphabet-item"
-                    :aria-label="`跳转到 ${letter}`"
+                    :aria-label="$ui('跳转到 {n0}', { n0: (letter) })"
                     @tap.stop="jumpToContactSection(letter)"
                 >
                     {{ letter }}
@@ -173,8 +174,8 @@
         <view v-if="showAliasSheet" class="overlay" @tap="closeAliasSheet">
             <view class="sheet-card" @tap.stop>
                 <view class="sheet-head">
-                    <text class="headline sheet-title">设置好友备注</text>
-                    <button class="sheet-close" @tap="closeAliasSheet">关闭</button>
+                    <text class="headline sheet-title">{{ $ui('设置好友备注') }}</text>
+                    <button class="sheet-close" @tap="closeAliasSheet">{{ $ui('关闭') }}</button>
                 </view>
                 <view class="sheet-profile">
                     <view class="avatar large-avatar">
@@ -190,13 +191,13 @@
                     v-model.trim="contactAlias"
                     class="sheet-input"
                     maxlength="24"
-                    placeholder="请输入好友备注"
+                    :placeholder="$ui('请输入好友备注')"
                     placeholder-class="field-placeholder"
                     confirm-type="done"
                     @confirm="saveContactAlias"
                 />
                 <button class="sheet-submit" :disabled="savingAlias" @tap="saveContactAlias">
-                    {{ savingAlias ? '保存中...' : '保存备注' }}
+                    {{ savingAlias ? $ui('保存中...') : $ui('保存备注') }}
                 </button>
             </view>
         </view>
@@ -208,22 +209,27 @@
 </template>
 
 <script>
+import { showActionSheet } from '@/utils/request.js';
+import { translateUi } from '@/utils/i18n.js';
+
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
+import CopyableAccount from '@/components/CopyableAccount.vue';
 // #endif
-import { contactApi, conversationApi, friendRequestApi } from '@/utils/api.js';
+import { contactApi, conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
+import { formatProfileRegion } from '@/utils/userProfile.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
-import { syncConversationBadges, syncTabBarBadges } from '@/utils/tabbar.js';
+import { syncTabBarBadges } from '@/utils/tabbar.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
     // #ifdef H5
-    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar },
+    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar, CopyableAccount },
     // #endif
     data() {
         return {
@@ -236,6 +242,7 @@ export default {
             currentUserId: '',
             contacts: [],
             groups: [],
+            groupsRequest: 0,
             receivedRequests: [],
             sentRequests: [],
             loadingGroups: false,
@@ -251,6 +258,8 @@ export default {
             loadingGroupDetail: false,
             groupDetailError: '',
             groupDetailRequest: 0,
+            loadingContactProfile: false,
+            contactProfileError: '',
             pendingReceivedCount: 0,
             loadingContacts: false,
             showAliasSheet: false,
@@ -261,6 +270,7 @@ export default {
         };
     },
     computed: {
+        selectedContactRegion() { return formatProfileRegion(this.selectedDirectoryItem || {}); },
         filteredContacts() {
             return this.visibleContacts
                 .filter((item) => this.matchesKeyword(item.alias, item.nickname, item.username))
@@ -361,6 +371,7 @@ export default {
         this.showCreateGroupDialog = false;
     },
     onUnload() {
+        this.groupsRequest += 1;
         this.stopWebLayout?.();
         signalr.off('FriendRequestChanged', this.handleFriendRequestsChanged);
         signalr.off('Reconnected', this.handleDirectoryReconnect);
@@ -386,10 +397,20 @@ export default {
         toggleSection(section) {
             this.expandedSections[section] = !this.expandedSections[section];
         },
-        selectContact(item) {
-            this.groupDetailRequest += 1;
+        async selectContact(item) {
+            const version = ++this.groupDetailRequest;
             this.selectedDirectoryType = 'contact';
             this.selectedDirectoryItem = item;
+            this.loadingContactProfile = true;
+            this.contactProfileError = '';
+            try {
+                const profile = await userApi.getProfileCard(item.contactUserId || item.userId || item.id);
+                if (version === this.groupDetailRequest) this.selectedDirectoryItem = { ...this.selectedDirectoryItem, country: profile.country, region: profile.region };
+            } catch (error) {
+                if (version === this.groupDetailRequest) this.contactProfileError = error.message || '地区资料加载失败';
+            } finally {
+                if (version === this.groupDetailRequest) this.loadingContactProfile = false;
+            }
         },
         selectRequest(item) {
             this.groupDetailRequest += 1;
@@ -427,7 +448,7 @@ export default {
             this.showAliasSheet = true;
         },
         resolveRequestStatus(status) {
-            return ({ 0: '等待通过', 1: '已通过', 2: '已拒绝', 3: '已忽略' })[status] || '等待通过';
+            return ({ 0: translateUi('等待通过'), 1: translateUi('已通过'), 2: translateUi('已拒绝'), 3: translateUi('已忽略') })[status] || translateUi('等待通过');
         },
         async handleFriendRequest(accept) {
             const item = this.selectedDirectoryItem;
@@ -513,17 +534,22 @@ export default {
         },
 
         async loadGroups() {
+            const request = ++this.groupsRequest;
             this.loadingGroups = true;
             this.groupsError = '';
             try {
-                const conversations = await conversationApi.getMine();
-                this.groups = (conversations || []).filter((item) => Number(item.type) === 2);
-                syncConversationBadges(conversations);
+                const groups = await conversationApi.getGroups();
+                if (request !== this.groupsRequest) return;
+                this.groups = groups || [];
+                if (this.selectedDirectoryType === 'group' && !this.groups.some(group => group.id === this.selectedDirectoryItem?.id)) {
+                    this.selectedDirectoryItem = null; this.groupDetail = null; this.groupDetailRequest += 1;
+                }
             } catch (error) {
+                if (request !== this.groupsRequest) return;
                 this.groupsError = error.message || '加载群聊失败';
                 console.error('加载通讯录群聊失败', error);
             } finally {
-                this.loadingGroups = false;
+                if (request === this.groupsRequest) this.loadingGroups = false;
             }
         },
 
@@ -583,7 +609,7 @@ export default {
         },
 
         openContactActionSheet(item) {
-            uni.showActionSheet({
+            showActionSheet({
                 itemList: ['设置备注', '发消息'],
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) {
@@ -653,7 +679,7 @@ export default {
         },
 
         displayContactName(item) {
-            return item.alias || item.nickname || item.username || '联系人';
+            return item.alias || item.nickname || item.username || translateUi('联系人');
         },
 
         getContactSortKey(item) {

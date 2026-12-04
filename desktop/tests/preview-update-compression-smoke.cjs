@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
+module.exports=async({application,page,api,reader,base})=>{
+ const host=fn=>application.evaluate(({app},source)=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),module=require(app.getAppPath());return new Function('host','app','require',source)(module,app,require);},fn);
+ const latest=(await api('/api/moments?page=1&pageSize=20',null,reader))[0],url=base+latest.images[0];
+ const original=await application.evaluate(({BrowserWindow,app})=>{app.testViewerLoad=BrowserWindow.prototype.loadFile;app.testViewerFailures=1;app.testViewerLoads=0;BrowserWindow.prototype.loadFile=function(file,...args){if(file.endsWith('image-viewer.html')){app.testViewerLoads++;if(app.testViewerFailures-->0){const error=Error('forced ERR_FAILED');error.code='ERR_FAILED';return Promise.reject(error);}}return app.testViewerLoad.call(this,file,...args);};return app.getVersion();});
+ await page.evaluate(url=>window.imDesktop.previewImages({current:0,urls:[url]}),url);
+ let viewer=application.windows().find(window=>window.url().includes('/image-viewer/image-viewer.html'));
+ assert(viewer,'The retried preview loads standalone resources outside app.asar');
+ await viewer.waitForFunction(()=>document.querySelector('#picture')?.naturalWidth>0);
+ assert.equal(await application.evaluate(({app})=>app.testViewerLoads),2);
+ let closed=viewer.waitForEvent('close');await viewer.keyboard.press('Escape').catch(()=>{});await closed;
+ await application.evaluate(({app})=>app.testViewerFailures=2);
+ const failure=await page.evaluate(async url=>{try{await window.imDesktop.previewImages({urls:[url]});return '';}catch(error){return error.message;}},url);
+ assert(failure.includes('图片预览窗口未能打开'));assert.equal(await host('return host.getImageViewerWindow();'),null);
+ await application.evaluate(({BrowserWindow,app})=>{BrowserWindow.prototype.loadFile=app.testViewerLoad;});
+ await page.evaluate(url=>window.imDesktop.previewImages({urls:[url]}),url);
+ viewer=application.windows().find(window=>window.url().includes('/image-viewer/image-viewer.html'));await viewer.waitForFunction(()=>document.querySelector('#picture')?.naturalWidth>0);closed=viewer.waitForEvent('close');await viewer.keyboard.press('Escape').catch(()=>{});await closed;
+ console.log('PASS: actual packaged preview retries ERR_FAILED, destroys failed windows and opens again without restarting the app');
+
+ await host(`return host.getUpdateWindow().show({status:'downloading',version:app.getVersion(),availableVersion:'1.0.21',percent:63,notes:'实际界面验收'});`);
+ let update=application.windows().find(window=>window.url().includes('/update-window/'));
+ await update.getByRole('button',{name:'取消',exact:true}).waitFor();assert.equal(await update.locator('#progress').getAttribute('value'),'63');assert.equal(await update.evaluate(()=>typeof window.require),'undefined');
+ await update.screenshot({path:path.resolve('output/desktop/update-progress-1.0.20.png')});
+ await host(`return host.getUpdateWindow().recordRelease({version:app.getVersion(),notes:${JSON.stringify('优化图片预览。\n减少朋友圈图片体积。')}});`);
+ await host('host.getUpdateWindow().close(); return host.getUpdateWindow().showInstalledRelease();');
+ update=application.windows().find(window=>window.url().includes('/update-window/'));await update.getByText('Windows IM '+original,{exact:true}).waitFor();await update.getByRole('button',{name:'开始使用',exact:true}).click();await update.locator('body.release-notes').waitFor();assert((await update.locator('#notes').textContent()).includes('减少朋友圈图片体积'));
+ await update.screenshot({path:path.resolve('output/desktop/update-release-notes-1.0.20.png')});
+ closed=update.waitForEvent('close');await update.getByRole('button',{name:'开始使用',exact:true}).click();await closed;
+ assert.equal(await host("return require('node:fs').existsSync(require('node:path').join(app.getPath('userData'),'installed-release.json'));"),false);
+ console.log('PASS: isolated native update progress, cancel control, post-restart completion and release notes, start action and once-only acknowledgement');
+
+ const png=Buffer.from(await application.evaluate(({nativeImage})=>{const width=3000,height=1200,pixels=Buffer.alloc(width*height*4);let seed=42;for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;seed=(seed*1664525+1013904223)>>>0;pixels[i]=(x+seed%27)%256;pixels[i+1]=(y+(seed>>>8)%27)%256;pixels[i+2]=(x+y+(seed>>>16)%27)%256;pixels[i+3]=x<16?0:255;}return nativeImage.createFromBitmap(pixels,{width,height}).toPNG().toString('base64');}),'base64');
+ await page.locator('[aria-label="发表动态"]').click();await page.locator('.publish-input textarea').fill('压缩与透明区域验收');const chooser=page.waitForEvent('filechooser');await page.locator('.publish-image-add').click();await(await chooser).setFiles({name:'large-transparent.png',mimeType:'image/png',buffer:png});await page.locator('.publish-image-cell').waitFor();
+ const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/moments'&&response.request().method()==='POST');await page.locator('.publish-submit').click();const result=await(await created).json();assert(result.success);assert.deepEqual(result.data.imageSizes,[{width:2560,height:1024}]);
+ const image=await fetch(base+result.data.images[0]);assert.equal(image.headers.get('content-type'),'image/webp');const bytes=Buffer.from(await image.arrayBuffer());assert(bytes.length<png.length*.95);
+ await page.locator('#moment-'+result.data.id).scrollIntoViewIfNeeded();
+ await page.locator('#moment-'+result.data.id+' .moment-image.is-loaded').waitFor();
+ const alpha=await page.locator('#moment-'+result.data.id+' .progressive-content img').evaluate(async image=>{await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');context.drawImage(image,0,0);return context.getImageData(0,10,1,1).data[3];});assert.equal(alpha,0);
+ console.log(`PASS: real large-image picker upload compresses ${png.length} -> ${bytes.length} bytes (${Math.round(100*(1-bytes.length/png.length))}% saved), bounds dimensions and preserves transparent pixels`);
+};

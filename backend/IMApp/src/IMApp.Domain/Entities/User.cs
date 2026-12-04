@@ -15,12 +15,17 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public string Username { get; private set; } = string.Empty;
     public string PasswordHash { get; private set; } = string.Empty;
     public string Salt { get; private set; } = string.Empty;
+    public long? GitHubUserId { get; private set; }
+    public long? GiteeUserId { get; private set; }
     public string? Nickname { get; private set; }
     public string? Avatar { get; private set; }
     public PhoneNumber? PhoneNumber { get; private set; }
     public string? Email { get; private set; }
+    public string? Country { get; private set; }
+    public string? Region { get; private set; }
     public UserStatus Status { get; private set; } = UserStatus.Offline;
     public DateTime? LastSeenAt { get; private set; }
+    public DateTime? MomentsSeenThrough { get; private set; }
     public Guid? SessionStamp { get; private set; }
     public Guid? PcSessionId { get; private set; }
     public Guid? MobileSessionId { get; private set; }
@@ -44,6 +49,31 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     public ICollection<UserConversationSummary> ConversationSummaries { get; private set; } = new List<UserConversationSummary>();
     
     private User() { }
+
+    public void BindExternalIdentity(string provider, long providerUserId)
+    {
+        provider = ExternalLoginProvider.Normalize(provider);
+        if (providerUserId <= 0 || (provider == ExternalLoginProvider.GitHub ? GitHubUserId : GiteeUserId) is not null)
+        {
+            throw new InvalidOperationException("第三方身份无效或已绑定");
+        }
+        if (provider == ExternalLoginProvider.GitHub)
+        {
+            GitHubUserId = providerUserId;
+        }
+        else
+        {
+            GiteeUserId = providerUserId;
+        }
+    }
+
+    public void MarkMomentsSeen(DateTime publishedAt)
+    {
+        if (MomentsSeenThrough is null || MomentsSeenThrough < publishedAt)
+        {
+            MomentsSeenThrough = publishedAt;
+        }
+    }
 
     public Guid? GetClientSessionId(string platform) => ClientPlatform.Normalize(platform) == ClientPlatform.Pc ? PcSessionId : MobileSessionId;
 
@@ -112,9 +142,11 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
         return user;
     }
     
-    public void UpdateProfile(string? nickname, string? avatar, PhoneNumber? phoneNumber, string? email)
+    public void UpdateProfile(string? nickname, string? avatar, PhoneNumber? phoneNumber, string? email, string? country = null, string? region = null)
     {
         var normalizedEmail = EmailAddress.Normalize(email);
+        var normalizedCountry = NormalizeLocation(country, UserProfileLimits.CountryMaxLength, "国家或地区");
+        var normalizedRegion = NormalizeLocation(region, UserProfileLimits.RegionMaxLength, "所在地区");
         if (!string.IsNullOrWhiteSpace(nickname))
             Nickname = nickname;
         
@@ -126,15 +158,49 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
         
         if (normalizedEmail != null)
             Email = normalizedEmail;
+
+        if (country != null)
+        {
+            Country = normalizedCountry;
+        }
+        if (region != null)
+        {
+            Region = normalizedRegion;
+        }
         
         UpdatedAt = DateTime.UtcNow;
         AddDomainEvent(new Events.UserProfileUpdatedEvent(Id));
     }
+
+    private static string? NormalizeLocation(string? value, int maxLength, string label)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+        if (value.Any(char.IsControl))
+        {
+            throw new ArgumentException($"{label}不能包含换行或控制字符");
+        }
+        var normalized = value.Trim();
+        if (normalized.Length > maxLength)
+        {
+            throw new ArgumentException($"{label}不能超过 {maxLength} 个字符");
+        }
+        return normalized.Length == 0 ? null : normalized;
+    }
     
     public void UpdatePassword(string newPasswordHash, string newSalt)
     {
+        if (string.IsNullOrWhiteSpace(newPasswordHash) || string.IsNullOrWhiteSpace(newSalt))
+        {
+            throw new ArgumentException("密码凭据无效");
+        }
         PasswordHash = newPasswordHash;
         Salt = newSalt;
+        SessionStamp = Guid.NewGuid();
+        PcSessionId = null;
+        MobileSessionId = null;
         UpdatedAt = DateTime.UtcNow;
     }
     

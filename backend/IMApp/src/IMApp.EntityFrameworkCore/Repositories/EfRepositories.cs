@@ -3,6 +3,7 @@ using Volo.Abp.EntityFrameworkCore;
 using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
 using IMApp.Domain.Common.Interfaces;
 using IMApp.Domain.Entities;
+using IMApp.Domain.Enums;
 using IMApp.Domain.Repositories;
 using IMApp.Domain.ValueObjects;
 using IMApp.EntityFrameworkCore.Data;
@@ -74,6 +75,34 @@ public class SoftDeleteRepository<T> : Repository<T>, ISoftDeleteRepository<T> w
 
 public class UserRepository : SoftDeleteRepository<User>, IUserRepository
 {
+    public async Task<User?> GetByExternalIdIncludingDeletedAsync(string provider, long providerUserId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        var users = db.Users.IgnoreQueryFilters();
+        return Domain.Enums.ExternalLoginProvider.Normalize(provider) == Domain.Enums.ExternalLoginProvider.GitHub
+            ? await users.SingleOrDefaultAsync(user => user.GitHubUserId == providerUserId, cancellationToken)
+            : await users.SingleOrDefaultAsync(user => user.GiteeUserId == providerUserId, cancellationToken);
+    }
+
+    public async Task<DateTime?> GetMomentsSeenThroughAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Users.Where(user => user.Id == id && !user.IsDeleted)
+            .Select(user => user.MomentsSeenThrough).SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task AdvanceMomentsSeenAsync(Guid id, DateTime publishedAt, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        var user = await db.Users.AsNoTracking().SingleAsync(user => user.Id == id && !user.IsDeleted, cancellationToken);
+        user.MarkMomentsSeen(publishedAt);
+        var through = user.MomentsSeenThrough!.Value;
+        // An older device acknowledgement must never overwrite a newer device's progress.
+        await db.Users.Where(user => user.Id == id && !user.IsDeleted &&
+            (user.MomentsSeenThrough == null || user.MomentsSeenThrough < through))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.MomentsSeenThrough, (DateTime?)through), cancellationToken);
+    }
+
     public UserRepository(IDbContextProvider<IMAppDbContext> provider) : base(provider)
     {
     }
@@ -276,6 +305,16 @@ public class FriendRequestRepository : Repository<FriendRequest>, IFriendRequest
 
 public class ConversationRepository : SoftDeleteRepository<Conversation>, IConversationRepository
 {
+    public async Task<IReadOnlyList<Conversation>> GetGroupsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Conversations.AsNoTracking().Where(conversation => !conversation.IsDeleted &&
+                conversation.Type == Domain.Enums.ConversationType.Group &&
+                conversation.Members.Any(member => member.UserId == userId && !member.IsDeleted))
+            .OrderByDescending(conversation => conversation.CreatedAt).ThenBy(conversation => conversation.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<int> CountCommonGroupsAsync(Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();
@@ -302,6 +341,14 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
             .Include(x => x.Members.Where(m => !m.IsDeleted))
             .ThenInclude(x => x.User)
             .FirstOrDefaultAsync(x => x.Id == conversationId && !x.IsDeleted, cancellationToken);
+    }
+
+    public async Task<Conversation?> GetDissolvedWithMembersAsync(Guid conversationId, Guid noticeId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Conversations.Include(conversation => conversation.Members.Where(member => !member.IsDeleted))
+            .FirstOrDefaultAsync(conversation => conversation.Id == conversationId && conversation.IsDeleted &&
+                conversation.Type == Domain.Enums.ConversationType.Group && conversation.LastMessageId == noticeId, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, List<ConversationAvatarMember>>> GetGroupAvatarMembersAsync(
@@ -461,9 +508,9 @@ public class ConversationRepository : SoftDeleteRepository<Conversation>, IConve
         {
             await db.Database.ExecuteSqlInterpolatedAsync($@"
                 INSERT INTO ConversationMembers
-                    (Id, ConversationId, UserId, Role, JoinedBySequence, LastReadSequence, LastReadMessageId, LastReadTime, IsMuted, IsPinned, InviterId, CreatedAt, UpdatedAt, IsDeleted)
+                    (Id, ConversationId, UserId, Role, JoinedBySequence, LastReadSequence, LastReadMessageId, LastReadTime, IsMuted, IsSpeechRestricted, IsPinned, InviterId, CreatedAt, UpdatedAt, IsDeleted)
                 VALUES
-                    ({Guid.NewGuid()}, {conversationId}, {userId}, {(int)role}, {joinedBySequence}, {joinedBySequence}, {lastReadMessageId}, {now}, {false}, {false}, {inviterId}, {now}, {now}, {false})", cancellationToken);
+                    ({Guid.NewGuid()}, {conversationId}, {userId}, {(int)role}, {joinedBySequence}, {joinedBySequence}, {lastReadMessageId}, {now}, {false}, {false}, {false}, {inviterId}, {now}, {now}, {false})", cancellationToken);
         }
         catch (System.Data.Common.DbException)
         {
@@ -655,6 +702,28 @@ public class MessageRepository : SoftDeleteRepository<Message>, IMessageReposito
 
 public class UserConversationSummaryRepository : Repository<UserConversationSummary>, IUserConversationSummaryRepository
 {
+    private static IQueryable<UserConversationSummary> DissolutionNotices(IMAppDbContext db, Guid userId)
+    {
+        return db.UserConversationSummaries.Where(summary => summary.UserId == userId && !summary.IsDeleted &&
+            summary.ConversationType == Domain.Enums.ConversationType.Group &&
+            summary.LastMessageType == Domain.Enums.MessageType.System &&
+            summary.LastMessageId.HasValue && summary.LastMessageTime.HasValue && summary.LastMessageContent != null &&
+            summary.LastMessageSenderId.HasValue && summary.LastMessageSenderId == summary.Conversation.CreatorId &&
+            summary.Conversation.IsDeleted && summary.LastMessageId == summary.Conversation.LastMessageId &&
+            summary.Conversation.Members.Any(member => member.UserId == userId && !member.IsDeleted));
+    }
+
+    public async Task<IReadOnlyList<UserConversationSummary>> GetDissolutionNoticesAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await DissolutionNotices(await GetDbContextAsync(), userId).ToListAsync(cancellationToken);
+    }
+
+    public async Task<UserConversationSummary?> GetDissolutionNoticeAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        return await DissolutionNotices(await GetDbContextAsync(), userId)
+            .SingleOrDefaultAsync(summary => summary.ConversationId == conversationId, cancellationToken);
+    }
+
     public UserConversationSummaryRepository(IDbContextProvider<IMAppDbContext> provider) : base(provider)
     {
     }
@@ -779,19 +848,88 @@ public class UserConversationSummaryRepository : Repository<UserConversationSumm
         {
             await db.Database.ExecuteSqlInterpolatedAsync($@"
                 INSERT INTO UserConversationSummaries
-                    (Id, UserId, ConversationId, ConversationTitle, ConversationAvatar, ConversationType, UnreadCount, IsMuted, IsPinned, LastReadSequence, LastReadMessageId, LastReadTime, CreatedAt, UpdatedAt, IsDeleted)
+                    (Id, UserId, ConversationId, ConversationTitle, ConversationAvatar, ConversationType, LastMessageSequence, UnreadCount, IsMuted, IsPinned, LastReadSequence, LastReadMessageId, LastReadTime, CreatedAt, UpdatedAt, IsDeleted)
                 VALUES
-                    ({Guid.NewGuid()}, {userId}, {conversationId}, {title}, {avatar}, {(int)type}, {0}, {false}, {false}, {lastReadSequence}, {lastReadMessageId}, {now}, {now}, {now}, {false})", cancellationToken);
+                    ({Guid.NewGuid()}, {userId}, {conversationId}, {title}, {avatar}, {(int)type}, {lastReadSequence}, {0}, {false}, {false}, {lastReadSequence}, {lastReadMessageId}, {now}, {now}, {now}, {false})", cancellationToken);
         }
         catch (System.Data.Common.DbException)
         {
-            await UpdateExistingAsync();
+            if (await UpdateExistingAsync() == 0) throw;
         }
     }
 }
 
 public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
 {
+    private static IQueryable<Moment> VisibleMoments(IMAppDbContext db, Guid viewerId)
+    {
+        return db.Moments.Where(moment => !moment.IsDeleted && !moment.User.IsDeleted &&
+            (moment.UserId == viewerId ||
+                (db.Contacts.Any(contact => contact.UserId == viewerId && contact.ContactUserId == moment.UserId && !contact.IsDeleted && !contact.IsBlocked) &&
+                 db.Contacts.Any(contact => contact.UserId == moment.UserId && contact.ContactUserId == viewerId && !contact.IsDeleted && !contact.IsBlocked) &&
+                 (moment.Visibility == MomentVisibility.Friends ||
+                  (moment.Visibility == MomentVisibility.SelectedFriends && moment.Recipients.Any(recipient => !recipient.IsMention && recipient.UserId == viewerId)) ||
+                  (moment.Visibility == MomentVisibility.ExcludedFriends && !moment.Recipients.Any(recipient => !recipient.IsMention && recipient.UserId == viewerId))))));
+    }
+
+    private static IQueryable<Moment> FriendMoments(IMAppDbContext db, Guid viewerId)
+    {
+        return VisibleMoments(db, viewerId).AsNoTracking().Where(moment => moment.UserId != viewerId);
+    }
+
+    private static IQueryable<Contact> PublishContacts(IMAppDbContext db, Guid authorId)
+    {
+        return db.Contacts.Where(contact => contact.UserId == authorId && !contact.IsDeleted && !contact.IsBlocked &&
+            contact.ContactUserId != authorId && !contact.ContactUser.IsDeleted &&
+            db.Contacts.Any(reverse => reverse.UserId == contact.ContactUserId && reverse.ContactUserId == authorId && !reverse.IsDeleted && !reverse.IsBlocked));
+    }
+
+    public async Task<IReadOnlyList<Contact>> SearchPublishContactsAsync(Guid authorId, string keyword, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+        return await PublishContacts(db, authorId).AsNoTracking().Include(contact => contact.ContactUser)
+            .Where(contact => keyword == "" || (contact.Alias != null && contact.Alias.Contains(keyword)) ||
+                contact.ContactUser.Username.Contains(keyword) || (contact.ContactUser.Nickname != null && contact.ContactUser.Nickname.Contains(keyword)))
+            .OrderBy(contact => contact.Alias ?? contact.ContactUser.Nickname ?? contact.ContactUser.Username).ThenBy(contact => contact.Id)
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize + 1).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetEligiblePublishContactIdsAsync(Guid authorId, IReadOnlyCollection<Guid> candidateIds, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await PublishContacts(db, authorId).Where(contact => candidateIds.Contains(contact.ContactUserId))
+            .Select(contact => contact.ContactUserId).Distinct().ToListAsync(cancellationToken);
+    }
+
+    public async Task<Moment?> GetLatestFriendMomentAsync(Guid viewerId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await FriendMoments(db, viewerId).OrderByDescending(moment => moment.CreatedAt).ThenByDescending(moment => moment.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<DateTime?> GetLatestOwnMomentPublishedAtAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await db.Moments.Where(moment => moment.UserId == userId && !moment.IsDeleted)
+            .Select(moment => (DateTime?)moment.CreatedAt).MaxAsync(cancellationToken);
+    }
+
+    public async Task<Moment?> GetVisibleFriendMomentAsync(Guid viewerId, Guid momentId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await FriendMoments(db, viewerId).SingleOrDefaultAsync(moment => moment.Id == momentId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetFeedViewerIdsAsync(Guid authorId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await PublishContacts(db, authorId)
+            .Select(contact => contact.ContactUserId).Distinct().ToListAsync(cancellationToken);
+    }
+
     public MomentRepository(IDbContextProvider<IMAppDbContext> provider) : base(provider)
     {
     }
@@ -808,9 +946,10 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 50);
 
-        return await db.Moments
+        return await VisibleMoments(db, currentUserId)
             .AsSplitQuery()
             .Include(x => x.User)
+            .Include(x => x.Recipients)
             .Include(x => x.Likes)
             .ThenInclude(x => x.User)
             .Include(x => x.Comments.OrderBy(c => c.CreatedAt))
@@ -818,9 +957,7 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
             .Include(x => x.Comments)
             .ThenInclude(x => x.ReplyToComment)
             .ThenInclude(x => x!.User)
-            .Where(x => !x.IsDeleted && !x.User.IsDeleted && visibleIdSet.Contains(x.UserId) &&
-                (x.UserId == currentUserId || db.Contacts.Any(contact => contact.UserId == x.UserId &&
-                    contact.ContactUserId == currentUserId && !contact.IsDeleted && !contact.IsBlocked)))
+            .Where(x => visibleIdSet.Contains(x.UserId))
             .Where(x => !userId.HasValue || x.UserId == userId.Value)
             .OrderByDescending(x => x.CreatedAt)
             .ThenByDescending(x => x.Id)
@@ -835,6 +972,7 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
         return await db.Moments
             .AsSplitQuery()
             .Include(x => x.User)
+            .Include(x => x.Recipients)
             .Include(x => x.Likes)
             .ThenInclude(x => x.User)
             .Include(x => x.Comments.OrderBy(c => c.CreatedAt))
@@ -848,15 +986,10 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
     public async Task<MomentImageSource?> GetImageSourceAsync(Guid viewerId, Guid momentId, DateTime utcNow, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();
-        return await db.Moments
-            .Where(moment => moment.Id == momentId && !moment.IsDeleted && !moment.User.IsDeleted &&
+        return await VisibleMoments(db, viewerId)
+            .Where(moment => moment.Id == momentId &&
                 db.Users.Any(user => user.Id == viewerId && !user.IsDeleted && !user.PermanentlySuspended &&
-                    (user.SuspendedUntil == null || user.SuspendedUntil <= utcNow)) &&
-                (moment.UserId == viewerId ||
-                    (db.Contacts.Any(contact => contact.UserId == viewerId && contact.ContactUserId == moment.UserId &&
-                        !contact.IsDeleted && !contact.IsBlocked) &&
-                     db.Contacts.Any(contact => contact.UserId == moment.UserId && contact.ContactUserId == viewerId &&
-                        !contact.IsDeleted && !contact.IsBlocked))))
+                    (user.SuspendedUntil == null || user.SuspendedUntil <= utcNow)))
             .Select(moment => new MomentImageSource(moment.UserId, moment.ImagesJson))
             .SingleOrDefaultAsync(cancellationToken);
     }
@@ -932,12 +1065,8 @@ public class MomentRepository : SoftDeleteRepository<Moment>, IMomentRepository
 
     private static IQueryable<MomentNotification> VisibleMomentNotifications(IMAppDbContext db, Guid ownerUserId)
     {
+        var visible = VisibleMoments(db, ownerUserId);
         return db.MomentNotifications.Where(notification => notification.OwnerUserId == ownerUserId &&
-            !notification.Moment.IsDeleted && !notification.Moment.User.IsDeleted &&
-            (notification.Moment.UserId == ownerUserId ||
-                (db.Contacts.Any(contact => contact.UserId == ownerUserId && contact.ContactUserId == notification.Moment.UserId &&
-                    !contact.IsDeleted && !contact.IsBlocked) &&
-                 db.Contacts.Any(contact => contact.UserId == notification.Moment.UserId && contact.ContactUserId == ownerUserId &&
-                    !contact.IsDeleted && !contact.IsBlocked))));
+            visible.Any(moment => moment.Id == notification.MomentId));
     }
 }

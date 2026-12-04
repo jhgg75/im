@@ -6,21 +6,22 @@
         <!-- #endif -->
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
-                <text class="headline title">我</text>
+                <text class="headline title">{{ $ui('我') }}</text>
             </view>
         </view>
 
         <view class="content">
-            <button class="profile-card" :disabled="avatarUploading" aria-label="更换头像" @click="chooseAvatar">
+            <LoadingSkeleton v-if="profileLoading && !profile.username" variant="profile" :rows="1" :label="$ui('正在加载个人资料')" />
+            <button v-else class="profile-card" :disabled="avatarUploading" :aria-label="$ui('更换头像')" @click="chooseAvatar">
                 <view class="avatar" aria-hidden="true">
                     <image v-if="profile.avatar" class="avatar-image" :src="profile.avatar" mode="aspectFill" />
                     <text v-else>{{ getAvatarText(profile.nickname || profile.username) }}</text>
                 </view>
                 <view class="user-meta">
-                    <text class="user-name ellipsis">{{ profile.nickname || profile.username || '我的资料' }}</text>
-                    <text v-if="profile.username" class="user-id ellipsis">账号 {{ profile.username }}</text>
+                    <text class="user-name ellipsis">{{ profile.nickname || profile.username || $ui('我的资料') }}</text>
+                    <text v-if="profile.username" class="user-id ellipsis">{{ $ui('账号 {n0}', { n0: (profile.username) }) }}</text>
                 </view>
-                <text class="edit-label">更换头像</text>
+                <text class="edit-label">{{ $ui('更换头像') }}</text>
             </button>
 
             <view class="menu-section">
@@ -28,14 +29,14 @@
                     <view class="icon-tile" aria-hidden="true">
                         <text class="picture-icon"></text>
                     </view>
-                    <text class="menu-title">朋友圈</text>
+                    <text class="menu-title">{{ $ui('朋友圈') }}</text>
                     <text class="chevron" aria-hidden="true"></text>
                 </button>
                 <button class="menu-row" @click="openSettings">
                     <view class="icon-tile settings-tile" aria-hidden="true">
                         <text class="settings-icon"></text>
                     </view>
-                    <text class="menu-title">设置</text>
+                    <text class="menu-title">{{ $ui('设置') }}</text>
                     <text class="chevron" aria-hidden="true"></text>
                 </button>
             </view>
@@ -46,6 +47,7 @@
 </template>
 
 <script>
+import { showLoading } from '@/utils/request.js';
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 // #endif
@@ -53,6 +55,7 @@ import { userApi } from '@/utils/api.js';
 import { getToken, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
+import { chooseImage } from '@/utils/mediaPicker.js';
 
 export default {
     // #ifdef H5
@@ -65,6 +68,7 @@ export default {
             desktopRedirecting: false,
             stopWebLayout: null,
             profile: {},
+            profileLoading: false,
             avatarUploading: false
         };
     },
@@ -84,6 +88,7 @@ export default {
         this.bootstrap();
     },
     onUnload() {
+        this.avatarPicker?.cancel?.();
         this.stopWebLayout?.();
         this.stopWebLayout = null;
     },
@@ -111,17 +116,21 @@ export default {
         },
 
         async bootstrap() {
+            this.profileLoading = true;
             try {
                 const current = await userApi.getCurrent();
                 this.profile = current;
                 setUserInfo(current);
             } catch (error) {
                 console.error('加载当前用户失败', error);
+            } finally {
+                this.profileLoading = false;
             }
         },
 
         chooseAvatar() {
-            uni.chooseImage({
+            if (this.avatarUploading) return;
+            this.avatarPicker = chooseImage({
                 count: 1,
                 sizeType: ['compressed'],
                 sourceType: ['album', 'camera'],
@@ -133,7 +142,7 @@ export default {
                     }
 
                     this.avatarUploading = true;
-                    uni.showLoading({
+                    showLoading({
                         title: '上传中...'
                     });
 
@@ -146,10 +155,12 @@ export default {
                         console.error('上传头像失败', error);
                         showToast(error.message || '上传失败');
                     } finally {
+                        res.release?.();
                         this.avatarUploading = false;
                         uni.hideLoading();
                     }
-                }
+                },
+                fail: error => { if (!error.errMsg?.includes('cancel')) showToast(error.errMsg || '选择头像失败'); }
             });
         },
 

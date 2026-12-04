@@ -69,6 +69,8 @@ public class OperationResult
 /// </summary>
 public class FileUploadResponse
 {
+    public string Sha256 { get; set; } = string.Empty;
+    public bool InstantUpload { get; set; }
     public string MediaReference { get; set; } = string.Empty;
     public string FileId { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;

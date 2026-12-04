@@ -9,6 +9,9 @@ namespace IMApp.Domain.Repositories;
 /// </summary>
 public interface IUserRepository : ISoftDeleteRepository<User>
 {
+    Task<User?> GetByExternalIdIncludingDeletedAsync(string provider, long providerUserId, CancellationToken cancellationToken = default);
+    Task<DateTime?> GetMomentsSeenThroughAsync(Guid id, CancellationToken cancellationToken = default);
+    Task AdvanceMomentsSeenAsync(Guid id, DateTime publishedAt, CancellationToken cancellationToken = default);
     Task<UserSessionState?> GetSessionStateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> RevokeClientSessionAsync(Guid id, string platform, Guid sessionId, CancellationToken cancellationToken = default);
     Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default);

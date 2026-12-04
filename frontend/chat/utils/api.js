@@ -1,8 +1,33 @@
-import { getBaseUrl, request } from './request.js';
+import { getBaseUrl, getToken, getUserInfo, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
+import { hashUploadFile, localUploadFile } from './fileUploadHash.js';
+import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory, cacheReceivedFiles } from './desktopCache.js';
+// #ifdef H5
+import { optimizeMomentImage } from './momentImageOptimizer.js';
+// #endif
 
 export const authApi = {
+    oauthStatus(provider) {
+        return request.get(`/api/auth/${provider}/status`, {}, { withAuth: false });
+    },
+
+    startOAuthLogin(provider) {
+        let returnTarget = 'web';
+        // #ifdef H5
+        if (window.imDesktop?.oauthReturn) returnTarget = 'desktop';
+        // #endif
+        return request.post(`/api/auth/${provider}/start`, { clientType: getClientType(), returnTarget }, { withAuth: false });
+    },
+
+    pollOAuthLogin(provider, payload) {
+        return request.post(`/api/auth/${provider}/poll`, payload, { withAuth: false });
+    },
+
+    cancelOAuthLogin(provider, payload) {
+        return request.post(`/api/auth/${provider}/cancel`, payload, { withAuth: false });
+    },
+
     login(payload) {
         return request.post('/api/auth/login', { ...payload, clientType: getClientType() }, { withAuth: false });
     },
@@ -15,6 +40,41 @@ export const authApi = {
         return request.post('/api/auth/logout');
     }
 };
+
+export const feedbackApi = {
+    submit(payload) { return request.post('/api/feedback', payload); }
+};
+
+export const stickerApi = {
+    catalog() { return request.get('/api/stickers/catalog'); },
+    library() { return request.get('/api/stickers/library'); },
+    items(query) { return request.get('/api/stickers/items', query); },
+    resolve(ids) { return request.post('/api/stickers/resolve', { ids }); },
+    packIds(id) { return request.get(`/api/stickers/packs/${encodeURIComponent(id)}/ids`); },
+    mine() { return request.get('/api/stickers/mine'); },
+    save(payload) { return request.put('/api/stickers/mine', payload); }
+};
+
+async function uploadChatFile(file, asFile) {
+    const account = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}`;
+    const identity = account();
+    const fingerprint = await hashUploadFile(file);
+    if (identity !== account()) throw Error('账号已切换，请重新选择文件');
+    if (fingerprint) {
+        try {
+            const existing = await openChatEnvelope('upload', await request.post('/api/messages/upload/check', { ...fingerprint, asFile }, { timeout: 10000 }));
+            if (identity !== account()) throw Error('账号已切换，请重新选择文件');
+            if (existing?.mediaReference) return existing;
+        } catch (error) {
+            // Older deployments may not support preflight; the real upload still authenticates and verifies the bytes.
+            if (identity !== account()) throw error;
+        }
+    }
+    const header = fingerprint ? { 'X-File-Sha256': fingerprint.sha256, 'X-File-Size': String(fingerprint.size) } : {};
+    const result = await request.uploadBlob('/api/messages/upload' + (asFile ? '?asFile=true' : ''), file, 'file', {}, { header });
+    if (identity !== account()) throw Error('账号已切换，请重新选择文件');
+    return openChatEnvelope('upload', result);
+}
 
 export const userApi = {
     getProfileCard(userId) {
@@ -90,8 +150,14 @@ export const friendRequestApi = {
 };
 
 export const conversationApi = {
+    getGroups() {
+        return request.get('/api/conversations/groups');
+    },
     async getMine() {
         return openChatEnvelope('conversations', await request.get('/api/conversations'));
+    },
+    getReadPosition(id) {
+        return request.get(`/api/conversations/${encodeURIComponent(id)}/read-position`);
     },
 
     getDetail(conversationId) {
@@ -144,20 +210,35 @@ export const conversationApi = {
     },
 
     remove(conversationId, dissolveGroup = false) {
-        return request.delete(`/api/conversations/${conversationId}`, {
-            dissolveGroup
-        });
+        return request.delete(`/api/conversations/${conversationId}?dissolveGroup=${dissolveGroup ? 'true' : 'false'}`);
     }
 };
 
 export const messageApi = {
     async getHistory(conversationId, beforeSequence = null, count = 30) {
-        const page = await postEncrypted('/api/messages/history', 'history', {
-            conversationId,
-            beforeSequence,
-            count
+        const token = getToken();
+        const query = { conversationId, beforeSequence, count };
+        const lease = liveHistoryLease(query);
+        if (lease.page) return lease.page;
+        const cached = await readCachedPage(query);
+        // Disk pages deliberately omit signed media URLs. Re-fetch that page in one
+        // request instead of renewing every attachment and failing all history if one fails.
+        const cachedMediaReady = cached?.page?.messages?.every(item => !item.mediaReference || item.recalledAt ||
+            (item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 30000));
+        let page = await postEncrypted('/api/messages/history', 'history', {
+            ...query, cacheVersion: cachedMediaReady ? cached?.page?.cacheVersion : undefined
         });
-        page.messages.forEach(normalizeChatMessage);
+        if (page.notModified && cached?.page) {
+            page = { ...cached.page, ...page, messages: cached.page.messages };
+        } else if (page.notModified) {
+            page = await postEncrypted('/api/messages/history', 'history', query);
+        }
+        if (token !== getToken()) throw Error('账号已切换，请重新加载聊天');
+        if (!page.notModified) page.messages.forEach(normalizeChatMessage);
+        applyCachedRecalls(page.messages);
+        rememberValidatedHistory(query, page, lease);
+        void writeCachedPage(query, page, cached);
+        cacheReceivedFiles(page.messages);
         return page;
     },
 
@@ -174,11 +255,27 @@ export const messageApi = {
     },
 
     async uploadMedia(filePath) {
+        const file = await localUploadFile(filePath);
+        if (file) return this.uploadMediaFile(file);
         return openChatEnvelope('upload', await request.upload('/api/messages/upload', filePath, 'file'));
     },
 
     async uploadMediaFile(file) {
-        return openChatEnvelope('upload', await request.uploadBlob('/api/messages/upload', file, 'file'));
+        return uploadChatFile(file, false);
+    },
+
+    async uploadFile(file) {
+        return uploadChatFile(file, true);
+    },
+
+    async downloadFile(reference) {
+        const link = await this.renewMedia(reference);
+        return request.get(link.url, {}, { responseType: 'arraybuffer', timeout: 120000, withAuth: false });
+    },
+
+    async downloadFileToTemp(reference) {
+        const link = await this.renewMedia(reference);
+        return request.downloadFile(link.url);
     },
 
     markRead(conversationId, messageIds = []) {
@@ -209,12 +306,22 @@ function normalizeMoment(moment) {
     return {
         ...moment,
         images: (moment.images || [])
-            .filter((url) => typeof url === 'string' && url.startsWith('/api/moments/media/'))
-            .map((url) => getBaseUrl() + url)
+            .map(url => {
+                if (typeof url !== 'string') return '';
+                if (url.startsWith('/api/moments/media/')) return getBaseUrl() + url;
+                try {
+                    const candidate = new URL(url);
+                    const origin = getBaseUrl() ? new URL(getBaseUrl()).origin : window.location.origin;
+                    return candidate.origin === origin && candidate.pathname.startsWith('/api/moments/media/') && !candidate.username && !candidate.password ? candidate.href : '';
+                } catch { return ''; }
+            }).filter(Boolean)
     };
 }
 
 export const momentApi = {
+    getPublishContacts(keyword = '', page = 1, pageSize = 50) {
+        return request.get('/api/moments/publish-contacts', { keyword, page, pageSize });
+    },
     async getDetail(momentId) {
         return normalizeMoment(await request.get(`/api/moments/${encodeURIComponent(momentId)}`));
     },
@@ -227,8 +334,22 @@ export const momentApi = {
         return moments.map(normalizeMoment);
     },
 
-    async uploadImage(filePath) {
-        const uploaded = await request.upload('/api/moments/upload', filePath, 'file');
+    async uploadImage(source) {
+        let uploaded;
+        // #ifdef H5
+        if (typeof File !== 'undefined' && source instanceof File) {
+            const extension = source.name.split('.').pop().toLowerCase();
+            const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[extension];
+            if (!mime) throw new Error('请选择 JPG、PNG、GIF 或 WebP 图片');
+            if (!source.size || source.size > 20 * 1024 * 1024) throw new Error('图片应为非空文件且不超过20 MB');
+            const file = source.type === mime ? source : new File([source], source.name, { type: mime });
+            uploaded = await request.uploadBlob('/api/moments/upload', await optimizeMomentImage(file), 'file');
+        } else {
+        // #endif
+            uploaded = await request.upload('/api/moments/upload', source, 'file', {}, { timeout: 180000 });
+        // #ifdef H5
+        }
+        // #endif
         if (typeof uploaded?.reference !== 'string' || !uploaded.reference.startsWith('moment-image1.')) {
             throw new Error('图片上传响应无效，请重新选择');
         }
@@ -263,5 +384,9 @@ export const momentApi = {
 
     markNotificationsRead() {
         return request.post('/api/moments/notifications/read');
+    },
+
+    markFeedRead(throughMomentId) {
+        return request.post('/api/moments/feed/read', { throughMomentId });
     }
 };

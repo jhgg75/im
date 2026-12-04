@@ -1,0 +1,20 @@
+# Append to the existing HTTP deployment and every active release override.
+# Keep its data volumes, images, OAuth settings and HTTP update endpoint.
+services:
+  api:
+    environment:
+      Networking__TrustedProxy: ${IM_TRUSTED_PROXY_IPV4:?Set the fixed IM web container IPv4}
+  web:
+    ports:
+      - "${IM_HTTPS_PORT:-443}:443"
+    volumes:
+      - "${IM_TLS_DIRECTORY:?Set the private IM TLS directory}:/etc/nginx/tls:ro"
+      - "${IM_HTTPS_NGINX_CONFIG:?Set the generated HTTPS nginx config}:/etc/nginx/conf.d/imapp-https.conf:ro"
+    networks:
+      imapp:
+        ipv4_address: ${IM_TRUSTED_PROXY_IPV4:?Set the fixed IM web container IPv4}
+networks:
+  imapp:
+    ipam:
+      config:
+        - subnet: ${IM_DOCKER_SUBNET:?Set the existing IM Docker subnet}

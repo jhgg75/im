@@ -1,6 +1,6 @@
 <template>
     <view class="moments-page">
-        <MomentsFeed ref="feed" :desktop="desktop" :status-bar-height="statusBarHeight" :user-id="userId" />
+        <MomentsFeed ref="feed" :desktop="desktop" :active="feedActive" :status-bar-height="statusBarHeight" :user-id="userId" />
     </view>
 </template>
 
@@ -11,7 +11,7 @@ import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 export default {
     components: { MomentsFeed },
     data() {
-        return { desktop: false, statusBarHeight: 0, userId: '' };
+        return { desktop: false, statusBarHeight: 0, userId: '', feedActive: false };
     },
     onLoad(options = {}) {
         this.userId = typeof options.userId === 'string' ? options.userId : '';
@@ -23,9 +23,11 @@ export default {
         // #endif
     },
     onShow() {
+        this.feedActive = true;
         this.$refs.feed?.bootstrap();
     },
     onHide() {
+        this.feedActive = false;
         this.$refs.feed?.closeNotifications();
     },
     onResize({ size }) {

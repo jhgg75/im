@@ -4,34 +4,50 @@ import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
     light: { background: '#ededed', text: '#48554e', active: '#087848', border: 'black' },
-    dark: { background: '#202326', text: '#a0aba5', active: '#54d790', border: 'white' }
+    dark: { background: '#2f2f30', text: '#929296', active: '#0da869', border: 'white' },
+    wecom: { background: '#f5f7fa', text: '#75879b', active: '#2785f5', border: 'black' }
 };
+const appearanceChoices = ['light', 'dark', 'system', 'wecom'];
 const themeMode = ref('light');
+const themePreference = ref('light');
 let stopAppearanceLayout;
+let systemAppearance;
 
 export const appearanceMode = readonly(themeMode);
+export const appearancePreference = readonly(themePreference);
+
+function applyAppearancePreference() {
+    themeMode.value = themePreference.value === 'system' ? (systemAppearance?.matches ? 'dark' : 'light') : themePreference.value;
+    syncAppearanceChrome();
+}
 
 export function initializeAppearance() {
-    themeMode.value = uni.getStorageSync(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    const saved = uni.getStorageSync(STORAGE_KEY);
+    themePreference.value = appearanceChoices.includes(saved) ? saved : 'light';
     // #ifdef H5
     stopAppearanceLayout?.();
     stopAppearanceLayout = subscribeWebLayout(syncAppearanceChrome);
+    systemAppearance?.removeEventListener?.('change', applyAppearancePreference);
+    systemAppearance = window.matchMedia?.('(prefers-color-scheme: dark)');
+    systemAppearance?.addEventListener?.('change', applyAppearancePreference);
     // #endif
-    syncAppearanceChrome();
+    applyAppearancePreference();
 }
 
 export function disposeAppearance() {
     stopAppearanceLayout?.();
     stopAppearanceLayout = undefined;
+    systemAppearance?.removeEventListener?.('change', applyAppearancePreference);
+    systemAppearance = undefined;
 }
 
 export function setAppearanceMode(mode) {
-    if (mode !== 'light' && mode !== 'dark') {
+    if (!appearanceChoices.includes(mode)) {
         return;
     }
     uni.setStorageSync(STORAGE_KEY, mode);
-    themeMode.value = mode;
-    syncAppearanceChrome();
+    themePreference.value = mode;
+    applyAppearancePreference();
 }
 
 export function syncAppearanceChrome() {
@@ -40,9 +56,9 @@ export function syncAppearanceChrome() {
     // #ifdef H5
     if (typeof document !== 'undefined') {
         const desktop = getWebLayout().desktop;
-        if (desktop) {
+        if (desktop && themeMode.value !== 'wecom') {
             palette = themeMode.value === 'dark'
-                ? { ...palette, background: '#252929' }
+                ? { ...palette, background: '#252526' }
                 : { ...palette, background: '#e7e9e9' };
         }
         document.documentElement.dataset.imTheme = themeMode.value;
@@ -52,6 +68,13 @@ export function syncAppearanceChrome() {
     // #endif
 
     // Native runtimes may reject this call on a non-tab page. It is also applied when each page shows.
+    ['chat', 'contacts', 'discover', 'profile'].forEach((name, index) => {
+        uni.setTabBarItem?.({
+            index,
+            selectedIconPath: `/static/tabbar/${name}-selected-${themeMode.value === 'wecom' ? 'blue' : 'green'}.svg`,
+            fail: () => {}
+        });
+    });
     uni.setTabBarStyle?.({
         backgroundColor: palette.background,
         color: palette.text,

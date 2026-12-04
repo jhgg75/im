@@ -3,8 +3,8 @@
     <AddFriendDialog v-if="desktop" :initial-target="desktopTarget" @close="goBack" @open-chat="openDialogConversation" />
     <view v-else class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
         <view class="top-bar">
-            <button class="back-btn" aria-label="返回" @tap="goBack"></button>
-            <text class="headline title">添加朋友</text>
+            <button class="back-btn" :aria-label="$ui('返回')" @tap="goBack"></button>
+            <text class="headline title">{{ $ui('添加朋友') }}</text>
             <view class="right-placeholder"></view>
         </view>
 
@@ -14,7 +14,7 @@
                 <input
                     v-model.trim="keyword"
                     class="search-input"
-                    placeholder="用户名或昵称"
+                    :placeholder="$ui('用户名或昵称')"
                     placeholder-class="field-placeholder"
                     confirm-type="search"
                     focus
@@ -26,8 +26,8 @@
 
         <scroll-view class="content-scroll" scroll-y>
             <view class="scroll-content">
-                <view v-if="searching" class="empty-card">搜索中...</view>
-                <view v-else-if="searched && !searchResults.length" class="empty-card">没有找到相关用户</view>
+                <LoadingSkeleton v-if="searching && !searchResults.length" :label="$ui('正在搜索用户')" :rows="5" />
+                <view v-else-if="searched && !searchResults.length" class="empty-card">{{ $ui('没有找到相关用户') }}</view>
                 <view v-if="searchResults.length" class="result-list">
                     <view
                         v-for="item in searchResults"
@@ -42,9 +42,9 @@
                             <text class="headline person-name">{{ item.nickname || item.username }}</text>
                             <text class="person-sub">@{{ item.username }}</text>
                         </view>
-                        <button v-if="item.isFriend" class="person-btn person-btn-soft" @tap="startPrivateChat(item)">发消息</button>
-                        <button v-else-if="hasPendingSentRequest(item.id)" class="person-btn person-btn-disabled" disabled>已申请</button>
-                        <button v-else class="person-btn person-btn-brand" @tap="openApplySheet(item)">添加</button>
+                        <button v-if="item.isFriend" class="person-btn person-btn-soft" @tap="startPrivateChat(item)">{{ $ui('发消息') }}</button>
+                        <button v-else-if="hasPendingSentRequest(item.id)" class="person-btn person-btn-disabled" disabled>{{ $ui('已申请') }}</button>
+                        <button v-else class="person-btn person-btn-brand" @tap="openApplySheet(item)">{{ $ui('添加') }}</button>
                     </view>
                 </view>
             </view>
@@ -53,8 +53,8 @@
         <view v-if="showApplySheet" class="overlay" @tap="closeApplySheet">
             <view class="sheet-card" @tap.stop>
                 <view class="sheet-head">
-                    <text class="headline sheet-title">发送好友申请</text>
-                    <button class="sheet-close" @tap="closeApplySheet">关闭</button>
+                    <text class="headline sheet-title">{{ $ui('发送好友申请') }}</text>
+                    <button class="sheet-close" @tap="closeApplySheet">{{ $ui('关闭') }}</button>
                 </view>
                 <view class="sheet-profile">
                     <view class="avatar avatar-green large-avatar">
@@ -66,9 +66,9 @@
                         <text class="sheet-user-sub">@{{ selectedUser?.username }}</text>
                     </view>
                 </view>
-                <textarea v-model.trim="friendMessage" class="sheet-textarea" maxlength="100" auto-height placeholder="我是..." placeholder-class="field-placeholder" />
+                <textarea v-model.trim="friendMessage" class="sheet-textarea" maxlength="100" auto-height :placeholder="$ui('我是...')" placeholder-class="field-placeholder" />
                 <button class="sheet-submit" :disabled="submitting" @tap="submitFriendRequest">
-                    {{ submitting ? '发送中...' : '发送申请' }}
+                    {{ submitting ? $ui('发送中...') : $ui('发送申请') }}
                 </button>
             </view>
         </view>
@@ -77,6 +77,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import { conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
@@ -103,7 +105,7 @@ export default {
     },
     computed: {
         selectedUserName() {
-            return this.selectedUser?.nickname || this.selectedUser?.username || '好友';
+            return this.selectedUser?.nickname || this.selectedUser?.username || translateUi('好友');
         }
     },
     onLoad(options = {}) {

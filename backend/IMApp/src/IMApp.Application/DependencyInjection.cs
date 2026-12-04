@@ -13,9 +13,11 @@ public static class DependencyInjection
         services.AddTransient<IFriendRequestService, FriendRequestAppService>();
         services.AddTransient<IConversationService, ConversationAppService>();
         services.AddTransient<IMessageService, MessageAppService>();
+        services.AddTransient<IMApp.Application.Stickers.IStickerLibraryService, IMApp.Application.Stickers.StickerLibraryService>();
         services.AddTransient<IMomentService, MomentAppService>();
         services.AddSingleton<IFaultAnalysisService, FaultAnalysisAppService>();
         services.AddTransient<IAdministrationAppService, AdministrationAppService>();
+        services.AddTransient<IMApp.Application.DesktopUpdates.IDesktopReleaseService, IMApp.Application.DesktopUpdates.DesktopReleaseService>();
         services.AddTransient<IAdministrationAuthenticationAppService, AdministrationAuthenticationAppService>();
         return services;
     }

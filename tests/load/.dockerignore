@@ -1,0 +1,7 @@
+.env
+state/
+data/
+logs/
+uploads/
+__pycache__/
+*.tar.gz

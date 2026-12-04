@@ -6,6 +6,7 @@ namespace IMApp.Application.Services;
 
 public interface IMomentService : IApplicationService
 {
+    Task<MomentPublishContactsResponse> GetPublishContactsAsync(Guid currentUserId, string keyword, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<MomentResponse> GetDetailAsync(Guid currentUserId, Guid momentId, CancellationToken cancellationToken = default);
     Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<List<MomentResponse>> GetTimelineAsync(Guid currentUserId, int page, int pageSize, Guid? userId, CancellationToken cancellationToken = default);
@@ -15,5 +16,6 @@ public interface IMomentService : IApplicationService
     Task<List<MomentNotificationResponse>> GetNotificationsAsync(Guid currentUserId, CancellationToken cancellationToken = default);
     Task<List<MomentNotificationResponse>> GetNotificationsAsync(Guid currentUserId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<MomentStatsResponse> GetStatsAsync(Guid currentUserId, CancellationToken cancellationToken = default);
+    Task<MomentStatsResponse> MarkFeedReadAsync(Guid currentUserId, ReadMomentFeedRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> MarkNotificationsReadAsync(Guid currentUserId, CancellationToken cancellationToken = default);
 }

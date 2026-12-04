@@ -11,7 +11,7 @@ public interface IAdministrationAccess
 
 public interface IAdministrationTokenIssuer
 {
-    AdministrationSession Issue(Guid userId, string username, string? nickname);
+    AdministrationSession Issue(Guid userId, string username, string? nickname, Guid? sessionStamp);
 }
 
 public class AdministrationAuthenticationAppService(
@@ -26,11 +26,11 @@ public class AdministrationAuthenticationAppService(
         var user = await users.GetByUsernameAsync(request.Username.Trim(), cancellationToken);
         if (user == null ||
             !identity.VerifyPassword(request.Password, user.PasswordHash, user.Salt) ||
-            !access.IsGranted(user.Id))
+            !access.IsGranted(user.Id) || user.IsSuspendedAt(DateTime.UtcNow))
         {
             return null;
         }
 
-        return tokens.Issue(user.Id, user.Username, user.Nickname);
+        return tokens.Issue(user.Id, user.Username, user.Nickname, user.SessionStamp);
     }
 }

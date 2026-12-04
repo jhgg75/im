@@ -1,7 +1,7 @@
 <template>
     <view class="appearance-settings" :class="[appThemeClass, { compact }]">
-        <text class="section-label">外观</text>
-        <view class="appearance-card" role="group" aria-label="外观">
+        <text class="section-label">{{ $ui('外观') }}</text>
+        <view class="appearance-card" role="group" :aria-label="$ui('外观')">
             <button
                 v-for="choice in choices"
                 :key="choice.value"
@@ -17,10 +17,10 @@
                 <view
                     v-if="!compact"
                     class="mode-symbol"
-                    :class="choice.value === 'light' ? 'mode-symbol-light' : 'mode-symbol-dark'"
+                    :class="`mode-symbol-${choice.value}`"
                     aria-hidden="true"
                 ><text>{{ choice.icon }}</text></view>
-                <text class="mode-label">{{ choice.label }}</text>
+                <text class="mode-label">{{ $ui(choice.label) }}</text>
                 <view class="mode-indicator" :class="{ selected: mode === choice.value }" aria-hidden="true"></view>
             </button>
         </view>
@@ -28,11 +28,13 @@
 </template>
 
 <script>
-import { appearanceMode, setAppearanceMode } from '@/utils/theme.js';
+import { appearancePreference, setAppearanceMode } from '@/utils/theme.js';
 
 const choices = [
     { value: 'light', label: '浅色模式', icon: '☀' },
-    { value: 'dark', label: '深色模式', icon: '☾' }
+    { value: 'dark', label: '深色模式', icon: '☾' },
+    { value: 'wecom', label: '企业微信', icon: '▦' },
+    { value: 'system', label: '跟随系统', icon: '◐' }
 ];
 
 export default {
@@ -44,7 +46,7 @@ export default {
     },
     computed: {
         mode() {
-            return appearanceMode.value;
+            return appearancePreference.value;
         }
     },
     methods: {
@@ -117,6 +119,9 @@ export default {
     background: var(--wx-input);
 }
 
+.mode-symbol-wecom { color: #2785f5; background: #dbeaf7; }
+.mode-symbol-system { color: var(--wx-text-2); background: var(--wx-input); }
+
 .mode-label {
     flex: 1;
     color: var(--wx-text);
@@ -147,6 +152,7 @@ export default {
 }
 
 .compact {
+    background: transparent;
     .section-label { margin: 0 0 10px; font-size: 13px; }
     .appearance-card { border-width: 1px; border-radius: 5px; }
     .appearance-row { min-height: 52px; gap: 12px; padding: 0 14px; }

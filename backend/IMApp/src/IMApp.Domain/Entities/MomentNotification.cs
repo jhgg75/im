@@ -51,6 +51,15 @@ public class MomentNotification : Entity<Guid>
         ReadAt = DateTime.UtcNow;
     }
 
+    public static MomentNotification CreateMention(Guid ownerUserId, Guid actorUserId, Guid momentId)
+    {
+        if (ownerUserId == actorUserId)
+        {
+            throw new InvalidOperationException("不能提醒自己查看动态");
+        }
+        return Create(ownerUserId, actorUserId, momentId, null, 4);
+    }
+
     private static MomentNotification Create(Guid ownerUserId, Guid actorUserId, Guid momentId, Guid? commentId, int type)
     {
         return new MomentNotification

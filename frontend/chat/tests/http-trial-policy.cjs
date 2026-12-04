@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(path.join(__dirname, '../utils/request.js'), 'utf8')
+    .replace(/^import .*$/mg, '')
     .replace(/import\.meta\.env\.VITE_IM_API_URL/g, "''").replace(/export default request;/g, '').replace(/export /g, '');
 function policy(protocol, enabled, stored = '') {
     const origin = `${protocol}//192.0.2.1:8080`;

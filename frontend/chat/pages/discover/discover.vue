@@ -5,38 +5,39 @@
         <!-- #endif -->
         <view v-if="desktopFeedReady" v-show="desktop" class="desktop-discovery">
             <view class="desktop-discovery-sidebar">
-                <view class="desktop-discovery-title">发现</view>
+                <view class="desktop-discovery-title">{{ $ui('发现') }}</view>
                 <button class="desktop-discovery-item selected" aria-current="page" @tap="refreshDesktopFeed">
                     <view class="desktop-moments-icon" aria-hidden="true"></view>
-                    <text>朋友圈</text>
+                    <text>{{ $ui('朋友圈') }}</text>
                     <text v-if="momentUnreadCount" class="desktop-moment-count">{{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}</text>
                 </button>
             </view>
-            <MomentsFeed ref="feed" :desktop="desktop" :show-back="false" @unread-change="momentUnreadCount = $event" />
+            <MomentsFeed ref="feed" :desktop="desktop" :active="feedActive && desktop" :show-back="false" @unread-change="momentUnreadCount = $event" />
         </view>
         <template v-if="!desktop">
         <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
             <view class="top-bar-inner">
-                <text class="headline title">发现</text>
+                <text class="headline title">{{ $ui('发现') }}</text>
             </view>
         </view>
 
         <view class="content">
             <button
                 class="menu-row"
-                :aria-label="momentUnreadCount ? `朋友圈，${momentUnreadCount} 条新互动` : '朋友圈'"
+                :aria-label="momentUnreadCount ? $ui('朋友圈，{n0} 条新互动', { n0: (momentUnreadCount) }) : $ui('朋友圈')"
                 @click="openMoments"
             >
                 <view class="moments-icon" aria-hidden="true">
                     <view class="lens"></view>
                 </view>
                 <view class="menu-main">
-                    <text class="menu-title">朋友圈</text>
-                    <text class="menu-description">查看好友动态</text>
+                    <text class="menu-title">{{ $ui('朋友圈') }}</text>
+                    <text class="menu-description">{{ $ui('查看好友动态') }}</text>
                 </view>
                 <text v-if="momentUnreadCount > 0" class="row-badge" aria-hidden="true">
                     {{ momentUnreadCount > 99 ? '99+' : momentUnreadCount }}
                 </text>
+                <view v-else-if="hasUnseenMoments" class="moments-new-dot" :aria-label="$ui('有好友新动态')"></view>
                 <text class="chevron" aria-hidden="true"></text>
             </button>
         </view>
@@ -66,7 +67,9 @@ export default {
             statusBarHeight: 0,
             desktop: false,
             desktopFeedReady: false,
-            momentUnreadCount: 0
+            momentUnreadCount: 0,
+            feedActive: false,
+            hasUnseenMoments: false
         };
     },
     onLoad() {
@@ -78,9 +81,12 @@ export default {
         // #endif
         this.handleMomentsRefresh = (payload = {}) => {
             if (typeof payload.unreadNotificationCount === 'number') {
+                this.statsRevision = (this.statsRevision || 0) + 1;
                 this.momentUnreadCount = payload.unreadNotificationCount;
+                if (typeof payload.hasUnseenMoments === 'boolean') this.hasUnseenMoments = payload.hasUnseenMoments;
                 syncTabBarBadges({
-                    momentNotificationCount: this.momentUnreadCount
+                    momentNotificationCount: this.momentUnreadCount,
+                    hasUnseenMoments: this.hasUnseenMoments
                 });
                 return;
             }
@@ -89,6 +95,7 @@ export default {
         uni.$on('moments-notification-refresh', this.handleMomentsRefresh);
     },
     onShow() {
+        this.feedActive = true;
         this.$nextTick(syncAppearanceChrome);
         if (this.desktop) {
             this.$refs.feed?.bootstrap();
@@ -97,6 +104,7 @@ export default {
         }
     },
     onHide() {
+        this.feedActive = false;
         this.$refs.feed?.closeNotifications();
     },
     onResize({ size }) {
@@ -119,11 +127,15 @@ export default {
             this.$refs.feed?.refreshTimeline(false);
         },
         async loadMomentStats() {
+            const revision = this.statsRevision = (this.statsRevision || 0) + 1;
             try {
                 const stats = await momentApi.getStats();
+                if (revision !== this.statsRevision) return;
                 this.momentUnreadCount = stats?.unreadNotificationCount || 0;
+                this.hasUnseenMoments = !!stats?.hasUnseenMoments;
                 await syncTabBarBadges({
-                    momentNotificationCount: this.momentUnreadCount
+                    momentNotificationCount: this.momentUnreadCount,
+                    hasUnseenMoments: this.hasUnseenMoments
                 });
             } catch (error) {
                 console.error('加载发现页朋友圈红点失败', error);
@@ -140,6 +152,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.moments-new-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--wx-badge); }
 .discover-page {
     min-height: 100vh;
     min-height: 100dvh;
@@ -305,8 +318,8 @@ export default {
     margin: 0;
     padding: 0 18px;
     border-radius: 0;
-    color: var(--wx-on-brand);
-    background: var(--wx-brand);
+    color: var(--wx-conversation-selected-title);
+    background: var(--wx-conversation-selected);
     font-size: 14px;
     font-weight: 400;
     line-height: 1.4;

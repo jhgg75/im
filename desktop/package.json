@@ -1,7 +1,15 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.3",
+  "version": "1.0.41",
   "description": "IM Windows 客户端",
+  "desktopReleaseNotes": [
+    "新增企业微信浅蓝灰主题，可在通用设置中切换；会话选中、消息气泡、按钮和窗口标题栏同步配色。",
+    "精简安装包内未使用的语言资源并提高压缩率，保留简体中文、繁体中文、英语以及完整音视频功能。",
+    "管理后台主题色统一为 PC 会话选中的绿色，保留 Vben 原生布局与深浅主题。",
+    "文字发送立即清空并显示待发送气泡，连续消息依次提交，不覆盖下一条草稿。",
+    "失败消息可单独重试，服务端按发送标识去重，兼容旧客户端及撤回消息。",
+    "普通输入保留已有表情节点，减少编辑区重建、反复测量与消息排序造成的卡顿。"
+  ],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
@@ -20,19 +28,72 @@
     "appId": "com.imapp.desktop",
     "productName": "IM",
     "asar": true,
+    "compression": "maximum",
+    "electronLanguages": ["zh-CN", "zh-TW", "en-US"],
+    "protocols": [
+      {
+        "name": "IM 登录",
+        "schemes": [
+          "imapp"
+        ]
+      }
+    ],
     "directories": {
       "output": "../output/desktop"
     },
     "files": [
       "main.cjs",
+      "oauth-return.cjs",
+      "updates.cjs",
+      "update-window.cjs",
+      "update-presenter.cjs",
       "preload.cjs",
       "chat-preload.cjs",
+      "local-chat-cache.cjs",
+      "cache-storage.cjs",
+      "image-viewer.cjs",
+      "image-viewer-preload.cjs",
+      "image-viewer.html",
+      "image-viewer.css",
+      "image-viewer.js",
+      "tray-notice.cjs",
+      "tray-notice-preload.cjs",
+      "tray-notice.html",
+      "tray-notice.css",
+      "tray-notice.js",
       "server-url.cjs",
+      "session-permissions.cjs",
       "connection.html",
       "connection.css",
       "connection.js",
       "build-config.json",
       "assets/icon.ico"
+    ],
+    "extraResources": [
+      {
+        "from": "app-update.yml",
+        "to": "app-update.yml"
+      },
+      {
+        "from": ".",
+        "to": "image-viewer",
+        "filter": [
+          "image-viewer.html",
+          "image-viewer.css",
+          "image-viewer.js",
+          "image-viewer-preload.cjs"
+        ]
+      },
+      {
+        "from": ".",
+        "to": "update-window",
+        "filter": [
+          "update-window.html",
+          "update-window.css",
+          "update-window.js",
+          "update-window-preload.cjs"
+        ]
+      }
     ],
     "win": {
       "target": "nsis",
@@ -53,5 +114,8 @@
         "en_US"
       ]
     }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

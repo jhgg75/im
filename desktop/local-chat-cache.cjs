@@ -1,0 +1,301 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomBytes, createHash, createCipheriv, createDecipheriv } = require('node:crypto');
+const digest = value => createHash('sha256').update(value).digest('hex');
+const guid = value => typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
+const day = value => {
+    const date = new Date(value || Date.now());
+    if (!Number.isFinite(date.getTime())) throw Error('缓存日期无效');
+    return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+};
+
+function webImageSize(bytes, mime) {
+    let width = 0, height = 0;
+    if (mime === 'image/webp' && bytes.length >= 30 && bytes.toString('ascii',0,4) === 'RIFF' &&
+        bytes.readUInt32LE(4) + 8 === bytes.length && bytes.toString('ascii',8,12) === 'WEBP' && bytes.readUInt32LE(16) <= bytes.length - 20) {
+        const chunk = bytes.toString('ascii',12,16);
+        if (chunk === 'VP8X' && bytes.readUInt32LE(16) >= 10) {
+            width = 1 + bytes.readUIntLE(24,3); height = 1 + bytes.readUIntLE(27,3);
+        } else if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+            const packed = bytes.readUInt32LE(21); width = (packed & 0x3fff) + 1; height = ((packed >>> 14) & 0x3fff) + 1;
+        } else if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 1 && bytes[25] === 0x2a) {
+            width = bytes.readUInt16LE(26) & 0x3fff; height = bytes.readUInt16LE(28) & 0x3fff;
+        }
+    } else if (mime === 'image/gif' && bytes.length >= 14 && /^GIF8[79]a$/.test(bytes.toString('ascii',0,6)) && bytes.at(-1) === 0x3b) {
+        width = bytes.readUInt16LE(6); height = bytes.readUInt16LE(8);
+    }
+    return width > 0 && height > 0 && width <= 12000 && height <= 12000 && width * height <= 40000000 ? { width,height } : { width:0,height:0 };
+}
+
+function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 * 1024 * 1024, maxAgeMs = 90 * 86400000 }) {
+    const stores = new Map();
+    return {
+        open(origin, userId) {
+            if (!guid(userId)) throw Error('缓存账号无效');
+            const serverFolder = path.join(root, digest(new URL(origin).origin).slice(0,24));
+            const folder = path.join(root, 'im_' + userId.toLowerCase().replace(/-/g, ''), path.basename(serverFolder));
+            if (!stores.has(folder)) stores.set(folder, createStore(folder, path.join(serverFolder, userId.toLowerCase())));
+            return stores.get(folder);
+        }
+    };
+
+    function createStore(folder, legacyFolder) {
+        let key, index, queue = Promise.resolve(), epoch = 0;
+        const revisions = new Map();
+        const run = task => {
+            const pending = queue.catch(()=>{}).then(async()=>{ await init(); return task(); });
+            queue = pending; return pending;
+        };
+        const seal = bytes => {
+            const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm',key,iv);
+            return Buffer.concat([iv,cipher.update(bytes),cipher.final(),cipher.getAuthTag()]);
+        };
+        const open = bytes => {
+            const decipher = createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
+            decipher.setAuthTag(bytes.subarray(-16));
+            return Buffer.concat([decipher.update(bytes.subarray(12,-16)),decipher.final()]);
+        };
+        async function atomic(relative, bytes) {
+            const target = path.join(folder,relative);
+            await fs.mkdir(path.dirname(target),{recursive:true});
+            const temporary = target+'.'+randomBytes(6).toString('hex')+'.tmp';
+            await fs.writeFile(temporary,bytes,{mode:0o600});
+            await fs.rename(temporary,target);
+        }
+        async function init() {
+            if (key && index) return;
+            try { await fs.access(folder); }
+            catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+                await fs.mkdir(path.dirname(folder),{recursive:true});
+                try { await fs.rename(legacyFolder, folder); await fs.rmdir(path.dirname(legacyFolder)).catch(()=>{}); }
+                catch (legacyError) { if (legacyError.code !== 'ENOENT') throw legacyError; }
+            }
+            await fs.mkdir(folder,{recursive:true});
+            try { key=Buffer.from(unprotectKey(await fs.readFile(path.join(folder,'key.protected'))),'base64'); }
+            catch(error) {
+                if(error.code!=='ENOENT') throw error;
+                key=randomBytes(32); await atomic('key.protected',protectKey(key.toString('base64')));
+            }
+            if(key.length!==32) throw Error('本地缓存密钥无效');
+            try { index=JSON.parse(open(await fs.readFile(path.join(folder,'index.enc')))); }
+            catch { index={}; }
+        }
+        async function saveIndex() { await atomic('index.enc',seal(Buffer.from(JSON.stringify(index)))); }
+        async function remove(name) {
+            const entry=index[name];
+            if(entry) await fs.rm(path.join(folder,entry.file),{force:true});
+            delete index[name];
+        }
+        async function trim() {
+            let total=Object.values(index).reduce((sum,item)=>sum+item.bytes,0);
+            for(const [name,item] of Object.entries(index).sort((a,b)=>a[1].used-b[1].used)) {
+                if(Date.now()-item.used<=maxAgeMs && total<=maxBytes) continue;
+                total-=item.bytes; await remove(name);
+            }
+        }
+        const pageKey = query => {
+            if(!guid(query.conversationId) || !Number.isInteger(query.count) || query.count<1 || query.count>100 ||
+                (query.beforeSequence!=null && (!Number.isSafeInteger(query.beforeSequence)||query.beforeSequence<1))) throw Error('缓存分页无效');
+            return `page:${query.conversationId.toLowerCase()}:${query.beforeSequence||'latest'}:${query.count}`;
+        };
+        async function read(name) {
+            const entry=index[name]; if(!entry) return null;
+            if(Date.now()-entry.used>maxAgeMs){await remove(name);await saveIndex();return null;}
+            try { const bytes=open(await fs.readFile(path.join(folder,entry.file))); entry.used=Date.now(); await saveIndex(); return bytes; }
+            catch {await remove(name);await saveIndex();return null;}
+        }
+        async function write(name,kind,date,bytes,conversationId) {
+            const dateFolder = day(date), prefix = kind === 'messages' ? 'Msg' : kind === 'images' ? 'Img' : 'File';
+            const encrypted=seal(bytes), file=path.join(kind,dateFolder,`${prefix}_${dateFolder.replace(/-/g,'')}_${digest(name).slice(0,32)}.enc`);
+            if(index[name]?.file!==file) await remove(name);
+            await atomic(file,encrypted);
+            index[name]={file,kind,bytes:encrypted.length,used:Date.now(),conversationId};
+            await trim(); await saveIndex();
+        }
+        return {
+            getPage: query => run(async()=>({page:JSON.parse((await read(pageKey(query)))?.toString()||'null'),revision:epoch+(revisions.get(query.conversationId)||0)})),
+            putPage: (query,page,revision) => run(async()=>{
+                if(epoch+(revisions.get(query.conversationId)||0)!==revision) return false;
+                if(!/^[A-F\d]{64}$/.test(page.cacheVersion||'')||!Array.isArray(page.messages)||page.messages.length>100) return false;
+                const clean=structuredClone(page);
+                for(const message of clean.messages) {
+                    if(message.conversationId!==query.conversationId) throw Error('缓存会话不匹配');
+                    if(message.recalledAt) {message.content='';message.extraData=null;message.mediaReference=null;}
+                    else if(message.mediaReference) {message.content='';message.mediaExpiresAt=null;}
+                }
+                const bytes=Buffer.from(JSON.stringify(clean)); if(bytes.length>2*1024*1024) return false;
+                await write(pageKey(query),'messages',clean.messages.at(-1)?.createdAt,bytes,query.conversationId); return true;
+            }),
+            invalidate(conversationId) {
+                if(!guid(conversationId)) return Promise.resolve();
+                revisions.set(conversationId,(revisions.get(conversationId)||0)+1);
+                return run(async()=>{for(const [name,item] of Object.entries(index)) if(item.conversationId===conversationId) await remove(name); await saveIndex();});
+            },
+            getImage: name => run(async()=>{const bytes=await read('image:'+name);return bytes?JSON.parse(bytes.toString()):null;}),
+            revision: id => epoch+(revisions.get(id) || 0),
+            putImage: (name,date,image,conversationId,expectedRevision) => run(async()=>{
+                if(expectedRevision!==undefined && epoch+(revisions.get(conversationId)||0)!==expectedRevision)return false;
+                await write('image:'+name,'images',date,Buffer.from(JSON.stringify(image)),conversationId);return true;
+            }),
+            removeImage: name => run(async()=>{await remove('image:'+name);await saveIndex();}),
+            getFile: id => run(async()=>read('file:'+id)),
+            putFile: (id,date,bytes,conversationId,expectedRevision) => run(async()=>{
+                if(epoch+(revisions.get(conversationId)||0)!==expectedRevision) return false;
+                await write('file:'+id,'FileStorage/File',date,bytes,conversationId); return true;
+            }),
+            removeFile: id => run(async()=>{await remove('file:'+id);await saveIndex();}),
+            clear() {epoch+=1000000;revisions.clear();return run(async()=>{for(const name of Object.keys(index))await remove(name);await saveIndex();});},
+            stats: () => run(()=>{
+                const categories = { messages: {bytes:0,entries:0}, images: {bytes:0,entries:0}, files: {bytes:0,entries:0} };
+                for (const [name,item] of Object.entries(index)) {
+                    const category = categories[name.startsWith('file:') ? 'files' : name.startsWith('image:') ? 'images' : 'messages'];
+                    category.bytes += item.bytes; category.entries++;
+                }
+                return {bytes:Object.values(index).reduce((sum,item)=>sum+item.bytes,0),entries:Object.keys(index).length,categories,maxBytes,folder};
+            }),
+            folder
+        };
+    }
+}
+
+function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeImage, storage }) {
+    let disk;
+    const diskReady = async () => {
+        if (!disk) {
+            const directory = storage ? (await storage.settings()).directory : root;
+            if (!disk) disk = createLocalChatCache({root:directory,protectKey:value=>safeStorage.encryptString(value),unprotectKey:value=>safeStorage.decryptString(value)});
+        }
+        return disk;
+    };
+    let current, revision=0;
+    const active = handle => {if(!current||current.handle!==handle||current.origin!==getOrigin())throw Error('缓存会话已失效');return current;};
+    const stillActive = context => {if(context!==current)throw Error('缓存会话已切换');};
+    const imageJobs=new Map();
+    const fileJobs=new Map(), pending = new Set();
+    let moving;
+    const operation = async action => {
+        if (moving) await moving;
+        const job = Promise.resolve().then(action); pending.add(job);
+        try { return await job; } finally { pending.delete(job); }
+    };
+    const describeStorage = async context => {
+        const value = await storage.settings(); stillActive(context);
+        try { const stats = await context.store.stats(); stillActive(context); return {...value,...stats,available:true}; }
+        catch (error) {
+            stillActive(context);
+            return {...value,bytes:0,entries:0,maxBytes:300*1024*1024,categories:{},available:false,notice:value.notice||'无法读取缓存目录，请检查磁盘和访问权限'};
+        }
+    };
+    let imageCount=0;const imageWaiting=[];
+    async function imageSlot(){if(imageCount<2)imageCount++;else await new Promise(resolve=>imageWaiting.push(resolve));return()=>{const next=imageWaiting.shift();if(next)next();else imageCount--;};}
+    return {
+        open(token) { return operation(async () => {
+            if(!safeStorage.isEncryptionAvailable()) return null;
+            if(typeof token!=='string'||token.length<20||token.length>16000) throw Error('缓存登录无效');
+            const origin=getOrigin(); if(current?.token===token&&current.origin===origin) return current.handle;
+            const requestRevision=++revision; current=null;
+            const response=await fetch(new URL('/api/users/me',origin).href,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!response.ok) throw Error('无法验证本地缓存账号');
+            const result=await response.json(); if(!result.success||!guid(result.data?.id)) throw Error('缓存账号无效');
+            if(requestRevision!==revision||origin!==getOrigin())throw Error('缓存登录已切换');
+            const cache = await diskReady();
+            if(requestRevision!==revision||origin!==getOrigin())throw Error('缓存登录已切换');
+            current={handle:randomBytes(24).toString('hex'),token,origin,userId:result.data.id,store:cache.open(origin,result.data.id)};
+            return current.handle;
+        }); },
+        reset(){revision++;current=null;},
+        getPage(handle,query){return operation(async()=>{const context=active(handle),value=await context.store.getPage(query);stillActive(context);return value;});},
+        putPage(handle,query,page,version){return operation(()=>active(handle).store.putPage(query,page,version));},
+        invalidate(handle,id){return operation(()=>active(handle).store.invalidate(id));},
+        clear(handle){return operation(()=>active(handle).store.clear());},
+        stats(handle){return operation(()=>active(handle).store.stats());},
+        storage(handle){return operation(()=>describeStorage(active(handle)));},
+        configureStorage(handle,value) { return operation(async()=>{
+            active(handle);
+            const result = await storage.configure(value);
+            for (const job of fileJobs.values()) if(job.automatic && (!result.autoDownload || job.size >= result.autoDownloadMB*1024*1024)) job.controller.abort();
+            return result;
+        }); },
+        async moveStorage(handle,parent) {
+            if (moving) throw Error('正在迁移缓存，请稍候');
+            active(handle);
+            let unlock; moving = new Promise(resolve => {unlock=resolve;});
+            for(const job of fileJobs.values()) if(job.automatic)job.controller.abort();
+            try {
+                await Promise.allSettled([...pending]); active(handle);
+                await storage.move(parent); disk=null; const cache=await diskReady();
+                if(current)current.store=cache.open(current.origin,current.userId);
+                return describeStorage(active(handle));
+            } finally {moving=null;unlock();}
+        },
+        image(handle,image) { return operation(async()=>{
+            const {key,url,createdAt,conversationId}=image;
+            const context=active(handle), target=new URL(url,context.origin);
+            if(target.origin!==context.origin||target.username||target.password||!/^\/api\/(?:messages|moments)\/media\/[a-zA-Z\d_.~-]+$/.test(target.pathname)||
+                typeof key!=='string'||key.length>160||!key.startsWith('moment:')&&!key.startsWith('chat:'))throw Error('图片缓存来源无效');
+            if(conversationId&&!guid(conversationId))throw Error('图片缓存会话无效');
+            const jobKey=context.handle+key+target.href;
+            if(imageJobs.has(jobKey)) return imageJobs.get(jobKey);
+            const job=(async()=>{
+                const release=await imageSlot();
+                try {
+                stillActive(context);
+                const imageRevision=context.store.revision(conversationId);
+                let cached=await context.store.getImage(key); stillActive(context);
+                // Even a local hit must pass the current signed-media permission and
+                // recall check. Offline/unavailable servers never expose stale bytes.
+                const response=await fetch(target.href,{headers:cached?{Range:'bytes=0-0'}:{},redirect:'error',signal:AbortSignal.timeout(120000)});
+                if(!response.ok){await context.store.removeImage(key);throw Error('图片不可访问或已撤回');}
+                if(cached){await response.body?.cancel();stillActive(context);if(context.store.revision(conversationId)!==imageRevision)throw Error('原消息状态已变化');return {...cached,cacheHit:true};}
+                const mime=(response.headers.get('content-type')||'').split(';')[0];
+                if(!['image/png','image/jpeg','image/gif','image/webp'].includes(mime)) {await response.body?.cancel();throw Error('图片格式无效');}
+                const reader=response.body.getReader(),parts=[];let length=0;
+                while(true){const {done,value}=await reader.read();if(done)break; length+=value.length;if(length>20*1024*1024){await reader.cancel();throw Error('图片超过缓存上限');}parts.push(Buffer.from(value));}
+                stillActive(context);
+                const bytes=Buffer.concat(parts);
+                let size=nativeImage.createFromBuffer(bytes).getSize();
+                if(!size.width||!size.height)size=webImageSize(bytes,mime);
+                if(!size.width||!size.height)throw Error('图片无法解析');
+                cached={dataUrl:`data:${mime};base64,${bytes.toString('base64')}`,width:size.width,height:size.height};
+                const saved=await context.store.putImage(key,createdAt,cached,conversationId,imageRevision);stillActive(context);if(!saved)throw Error('原消息状态已变化');return {...cached,cacheHit:false};
+                } finally {release();}
+            })().finally(()=>imageJobs.delete(jobKey));
+            imageJobs.set(jobKey,job);return job;
+        }); },
+        file(handle,descriptor) { return operation(async()=>{
+            const context=active(handle), {id,url,createdAt,conversationId,size,automatic=false}=descriptor||{};
+            if(!guid(id)||!guid(conversationId)||!Number.isSafeInteger(size)||size<0||size>100*1024*1024||typeof automatic!=='boolean')throw Error('文件缓存参数无效');
+            const target=new URL(url,context.origin);
+            if(target.origin!==context.origin||target.username||target.password||!/^\/api\/messages\/media\/[a-zA-Z\d_.~-]+$/.test(target.pathname))throw Error('文件缓存来源无效');
+            const settings=storage?await storage.settings():{autoDownload:true,autoDownloadMB:20};
+            if(automatic&&(!size||!settings.autoDownload||size>=settings.autoDownloadMB*1024*1024))return {skipped:true};
+            const jobKey=context.handle+':'+id;
+            const resultForCaller = value => automatic ? {...value,bytes:undefined} : value;
+            if(fileJobs.has(jobKey))return resultForCaller(await fileJobs.get(jobKey).task);
+            const controller=new AbortController();
+            const task=(async()=>{
+                const release=await imageSlot();
+                try {
+                    stillActive(context); controller.signal.throwIfAborted();
+                    const fileRevision=context.store.revision(conversationId);
+                    let bytes=await context.store.getFile(id);stillActive(context);
+                    const response=await fetch(target.href,{headers:bytes?{Range:'bytes=0-0'}:{},redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])});
+                    if(!response.ok){await context.store.removeFile(id);throw Error('文件不可访问或已撤回');}
+                    if(bytes){await response.body?.cancel();stillActive(context);if(context.store.revision(conversationId)!==fileRevision)throw Error('原消息状态已变化');return {bytes,cacheHit:true,size:bytes.length};}
+                    const maximum=automatic?Math.min(100*1024*1024,settings.autoDownloadMB*1024*1024-1):100*1024*1024;
+                    const length=Number(response.headers.get('content-length'));
+                    if(Number.isFinite(length)&&length>maximum){await response.body?.cancel();throw Error('文件超过自动下载或缓存上限');}
+                    const reader=response.body.getReader(),parts=[];let total=0;
+                    while(true){const value=await reader.read();if(value.done)break;total+=value.value.length;if(total>maximum){await reader.cancel();throw Error('文件超过自动下载或缓存上限');}parts.push(Buffer.from(value.value));}
+                    if(!total)throw Error('文件内容为空');
+                    bytes=Buffer.concat(parts);stillActive(context);controller.signal.throwIfAborted();
+                    if(!await context.store.putFile(id,createdAt,bytes,conversationId,fileRevision))throw Error('原消息状态已变化');
+                    return {bytes,cacheHit:false,size:bytes.length};
+                } finally {release();}
+            })().finally(()=>fileJobs.delete(jobKey));
+            fileJobs.set(jobKey,{task,controller,automatic,size});return resultForCaller(await task);
+        }); }
+    };
+}
+module.exports={createLocalChatCache,createDesktopChatCache};

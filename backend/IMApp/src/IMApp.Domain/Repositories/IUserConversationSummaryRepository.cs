@@ -8,6 +8,8 @@ namespace IMApp.Domain.Repositories;
 /// </summary>
 public interface IUserConversationSummaryRepository : IRepository<UserConversationSummary>
 {
+    Task<IReadOnlyList<UserConversationSummary>> GetDissolutionNoticesAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<UserConversationSummary?> GetDissolutionNoticeAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<UserConversationSummary?> GetByUserAndConversationAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<UserConversationSummary>> GetAllForConversationAsync(Guid conversationId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<UserConversationSummary>> GetByConversationIdAsync(Guid conversationId, CancellationToken cancellationToken = default);

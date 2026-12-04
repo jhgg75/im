@@ -1,5 +1,15 @@
 # IM API 验收
 
+## 国家地区资料与账号复制
+
+设置 `IM_TEST_LEGACY_API_DLL` 为升级前API、`IM_TEST_API_DLL` 为本次API，然后运行 `node tests/acceptance/profile-location-acceptance.mjs`。使用隔离SQLite验证追加列、旧账号与会话保留、部分更新兼容、输入校验、访问边界、重启持久化和清空字段。实际EXE设置 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_TEST_API_URL` 后运行 `node desktop/tests/profile-location-smoke.cjs`，验证真实保存、刷新、完整账号复制、无页面滚动及浅深主题按钮颜色；脚本会创建两名专用验收用户并恢复剪贴板内容。
+
+## GitHub / Gitee OAuth 2.0
+
+桌面回跳验收同时覆盖托盘实例唤醒、无效链接拒绝、DPAPI加密交接以及退出客户端后凭回跳参数恢复登录；回调页分别检查网页返回链接与桌面 `imapp://` 链接。Windows安装器注册可另设 `IM_NSIS_COMPILER` 后运行 `node desktop/tests/oauth-protocol-installer.cjs`，使用独立临时协议验证路径含空格时的引号和卸载所有权判断，不覆盖用户的IM协议。
+
+先构建API，再设置 `IM_TEST_API_DLL` 为构建的 `IMApp.HttpApi.Host.dll` 并执行 `node tests/acceptance/oauth-login-acceptance.mjs`。可额外设置 `IM_TEST_LEGACY_API_DLL` 为旧版API程序集，验证已有数据库升级后账号及会话保留。该脚本自行启动隔离SQLite/API和本地GitHub模拟端，不读取真实GitHub密钥或连接公网数据库。覆盖state、PKCE、浏览器关联Cookie、一次性兑换、错误和取消、首次注册、同名隔离、跨端会话、刷新退出、并发注册和封禁/删除边界。设置 `IM_TEST_OAUTH_PROVIDER=github` 或 `gitee` 分别运行两种平台；额外设置 `IM_TEST_OAUTH_UI=true`、`IM_DESKTOP_TEST_EXECUTABLE` 为本次安装版EXE、`PLAYWRIGHT_BROWSERS_PATH` 为独立测试浏览器目录，可验证桌面自动登录、Web弹窗、移动浏览器回跳和深浅主题选中颜色。模拟端地址只在显式Testing环境允许，并强制loopback；生产始终使用对应平台官方端点。
+
 使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。
 
 ## 跨端已读同步：14 项
@@ -84,3 +94,55 @@ Remove-Item Env:IM_TEST_OWNER_PASSWORD, Env:IM_TEST_FRIEND_PASSWORD, Env:IM_TEST
 node --check tests/acceptance/profile-card-selfchat-acceptance.mjs
 node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 ```
+
+## 群生命周期与聊天滚动回归
+
+`node tests/acceptance/group-lifecycle-acceptance.mjs` 启动独立临时 SQLite API 并创建专用账号，覆盖新群及邀请后立即可见、退出重入、隐藏聊天和旧摘要缺失、非群主解散拦截、在线与离线持久解散提示、原群历史及非成员权限、PC/移动双端已读同步、删除提示后的权限边界。只操作该次临时数据，默认使用当前 Release Host，可通过 `IM_TEST_API_DLL` 指定其他构建。
+
+默认直接执行聊天端 `conversationApi.remove`，覆盖真实客户端参数与服务端绑定。另设 `IM_TEST_GROUP_DELETE_TRANSPORT=body` 或 `query` 分别回归旧客户端 JSON 请求体与 URL 参数，检查冲突或无效参数不会改变会话状态。
+
+`node desktop/tests/chat-stability-smoke.cjs` 需要先构建 H5，并安装聊天端和桌面端依赖。脚本使用独立 API、临时数据库、同源测试代理和隔离 Electron 配置，验证慢请求期间继续滚动及收消息时的历史锚点、分页后滚轮不被延迟写入覆盖、窄屏长昵称表情气泡，以及浅色/深色的会话、消息、收藏、设置和聊天操作菜单。它还验证收到邀请时旧目录响应不会覆盖新结果，以及在线、离线解散后的只读展示与群目录过滤。诊断截图和日志保存在 `.dbg/chat-stability-*`。
+
+## 页面骨架屏与主题过渡
+
+构建 H5 后运行 `node desktop/tests/loading-skeleton-smoke.cjs`。脚本启动临时 SQLite API、同源代理和独立 Electron 配置，创建本次专用账号及数据，分别暂停首屏模块、懒加载页面和业务接口，检查深浅色启动、通讯录各分组、首次消息、朋友圈与缓存刷新、选择和资料弹窗、群邀请的加载取消边界、接口失败重试及空消息状态。还覆盖窄屏群列表、好友申请和聊天消息，以及页面模块失败后的主题与重试。截图和诊断仅写入被 Git 忽略的 `.dbg/loading-skeleton-*`，不操作正式客户端和线上账号。
+
+同一脚本会调用 `desktop/tests/media-picker-recovery-smoke.cjs`，在真实隔离 Electron 中验证聊天发送文件、账号头像、朋友圈多图与窄屏头像的取消后重选、旧 WebView 焦点回退、实际上传预览、临时 URL 释放以及紧凑重试按钮。`node frontend/chat/tests/media-picker-recovery-checks.cjs` 覆盖取消、重复点击、路由切换和 PC/移动拍摄参数；`node frontend/chat/tests/history-media-cache-checks.cjs` 覆盖文本缓存验证、媒体缓存单次读取、撤回和权限失败。
+
+## 朋友圈可见范围、提醒与语言切换
+
+`node tests/acceptance/moment-audience-acceptance.mjs` 使用旧版 Host 创建临时 SQLite 数据后升级，覆盖旧账号和动态保留、重复迁移、双向好友候选搜索分页、四种范围、列表与作者页过滤、详情及图片字节和权限、点赞评论、未读及实时通知、提醒去重和离线持久化，以及无效名单不产生部分写入。`IM_TEST_LEGACY_API_DLL` 和 `IM_TEST_API_DLL` 可分别指定旧版及新版 Host。SQL Server 的追加迁移尚需在对应数据库环境验证。
+
+`desktop/tests/loading-skeleton-smoke.cjs` 还会调用 `moments-options-locales-smoke.cjs`，验证发布范围与提醒的取消和确认、仅自己清空提醒、Esc 只关闭子弹窗、真实发布名单和提醒详情跳转、双击复制完整消息（含表情和换行）、收藏“发送”、中英繁即时切换与重启保存、用户正文和草稿不变、快速历史无骨架闪烁及无加载文字，并覆盖窄屏选择与接口失败重试。设置 `IM_TEST_FOCUS_MOMENTS=true` 可单独验证这一组交互。
+
+## 存储目录、普通文件缓存与网址
+
+`node --test desktop/tests/cache-storage.test.cjs desktop/tests/local-chat-cache.test.cjs` 覆盖设置持久化、大小边界、目录逐文件迁移与原数据保留、目标冲突和链接、失败回滚、旧账号目录兼容、迁移时排队读取、小文件缓存复用、真实字节大小限制、失效链接、撤回及账号隔离。`node frontend/chat/tests/message-links-checks.cjs` 验证网址、标点、括号、换行、表情原文及不安全协议。
+
+构建 H5 后设置 `IM_TEST_FOCUS_STORAGE=true` 运行 `node desktop/tests/loading-skeleton-smoke.cjs`，会使用独立数据库、配置和临时目录调用 `storage-links-smoke.cjs`。它以真实上传和实时投递验证文件自动缓存、开关及大小输入、目录选择取消和实际迁移、系统保存窗口导出原始字节、进程重启后的配置及缓存复用、撤回和清理；网址测试拦截默认浏览器启动并验证点击跳转与双击整条复制。截图覆盖中英文、深浅色，不更改正式客户端配置或用户文件。
+
+## 客户端版本与升级验收
+
+`node tests/acceptance/desktop-releases-acceptance.mjs` 使用临时 SQLite 数据库，验证旧库升级、管理员权限、上传与大小边界、版本顺序、不可变发布、撤回、签名、Range 和差分 blockmap 路径，以及重启后的密钥与记录保留。`IM_TEST_HOST_DLL` 可指定当前发布的 Host。设置 `IM_RELEASE_UI_SCRIPT=desktop/tests/admin-releases-smoke.cjs` 可在同一隔离流程中验收后台真实上传与发布页面。SQL Server 的同等迁移尚需在对应环境验证。
+
+`IM_UPDATE_INSTALL_ACCEPTANCE=true node desktop/tests/update-install-smoke.cjs` 构建独立 QA appId、隔离安装目录与更新缓存，验证冷缓存全量、暖缓存差分及真正静默安装重启，不覆盖用户正式客户端。只在修改升级或安装流程时运行。
+
+`node tests/acceptance/cache-feedback-acceptance.mjs` 使用隔离数据库，先启动旧1.0.17 Host再升级当前Host，覆盖旧图片尺寸、消息版本复用、撤回和引用撤回、权限、反馈去重、管理员处理、并发修订与密文持久化。通过 `IM_TEST_LEGACY_DLL` / `IM_TEST_HOST_DLL` 指定构建文件。
+
+`node desktop/tests/cache-favorites-feedback-smoke.cjs` 需要同源聊天与管理台、隔离API、指定 `IM_DESKTOP_TEST_EXECUTABLE` 和 `IM_TEST_API_URL`，以及预先授权的 `IM_TEST_ADMIN_USERNAME` / `IM_TEST_ADMIN_PASSWORD`。它创建独立用户，验证真实安装版的日期缓存、图片撤回、慢网占位、收藏菜单、反馈与后台处理、新消息提示，以及通过系统文件选择器发布图片、失败保留草稿和好友读取。测试代理对带 `slow-image-qa` 参数的图片延迟2500ms。
+
+`node desktop/tests/chat-layout-smoke.cjs` 覆盖实际拖入文件、粘贴待发送、图片关闭、会话缓存、短文本与长昵称气泡、延迟图片比例和滚动位置，以及托盘显隐和整行导航。`IM_DESKTOP_VERIFY_UPDATES=true` 额外验证 1.0.11 打包客户端的设置更新入口，需要同时指定匹配的 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_DESKTOP_TEST_SERVER_URL` 和 `IM_TEST_API_URL`。这些检查创建独立测试账号，不使用已有账号令牌。
+
+## ChineseBQB 表情库与附件秒传
+
+从仓库根目录执行 `node tests/acceptance/stickers-upload-acceptance.mjs`。脚本启动隔离 SQLite API，覆盖固定素材目录、账号隔离、分组版本冲突、跨端实时变更、首传和哈希复用、并发去重、伪造哈希和长度拒绝、旧客户端上传、附件分类隔离、撤回和离群权限、加密落盘及重启持久化。`IM_TEST_API_DLL` 可指定构建后的 API，不连接公网数据。
+
+目录验收覆盖 115 组、5887 张、小首屏响应、分页搜索、全量个人收藏、839 张大组、按需原图与 WebP 缩略图、不可变缓存、ETag、Range 和资源白名单。加 `--ui` 在同源测试代理和独立 Electron 资料目录中验证真实添加／发送、手选／拖拽／粘贴秒传、浅深主题链接颜色、刷新持久化和 390px 布局；先完成 H5 构建。截图和 API 诊断保存在 `.dbg/stickers-upload-*`，测试密码和密钥随机生成且不输出。`node frontend/chat/scripts/import-stickers.cjs` 另校验全量映射以及 101 张本地图片的尺寸、内容哈希和上游 Git blob。
+
+## 连续消息发送与重试
+
+`node tests/acceptance/message-send-acceptance.mjs --ui` 使用隔离 SQLite、随机账号和独立 Electron 目录，验证消息发送标识去重、旧客户端、不同发送者和会话隔离、撤回与重启持久化，以及慢网连续发送、立即清空、待发送气泡、失败重试、下一条草稿保留、切换会话与移动布局。先构建后端和聊天 H5；`npm --prefix desktop test` 另覆盖队列顺序、重试点击、会话变化及实时确认先于 HTTP 失败的场景。
+
+## Vben 管理台与密码操作
+
+`node tests/acceptance/admin-password-acceptance.mjs --ui` 在隔离 SQLite、随机密码和独立 Electron 资料目录中验证普通账号和匿名访问拒绝、管理员保护、已删除账号、密码长度与确认、旧密码、新旧相同拒绝、PC/移动即时断线、旧访问和刷新令牌失效、管理员会话戳及重启持久化，并检查数据库和日志不含明文密码。`--ui` 还覆盖真实 Vben 生产构建的登录、概览、搜索、修改昵称和群名、密码重置、反馈处理、版本草稿、文件校验、管理员改密及 390px 适配。先运行管理台类型检查和构建，测试不会连接或改写公网账号。

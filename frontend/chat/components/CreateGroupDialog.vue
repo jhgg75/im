@@ -1,37 +1,37 @@
 <template>
     <view class="create-group-overlay" :class="appThemeClass" @tap="closeDialog">
-        <view class="create-group-dialog" role="dialog" aria-modal="true" aria-label="发起群聊" @tap.stop>
+        <view class="create-group-dialog" :class="{ 'invite-members-dialog': selectMembersOnly }" role="dialog" aria-modal="true" :aria-label="title" @tap.stop>
             <view class="group-dialog-directory">
                 <view class="group-dialog-search">
                     <UiIcon name="search" />
-                    <input v-model.trim="keyword" placeholder="搜索" aria-label="搜索群聊和联系人" maxlength="100" />
-                    <button v-if="keyword" class="group-search-clear" role="button" tabindex="0" aria-label="清空搜索" @tap="keyword = ''"><UiIcon name="close" /></button>
+                    <input v-model.trim="keyword" :placeholder="$ui('搜索')" :aria-label="$ui('搜索群聊和联系人')" maxlength="100" />
+                    <button v-if="keyword" class="group-search-clear" role="button" tabindex="0" :aria-label="$ui('清空搜索')" @tap="keyword = ''"><UiIcon name="close" /></button>
                 </view>
                 <scroll-view class="group-dialog-list" scroll-y>
-                    <button class="group-section-toggle" role="button" tabindex="0" :aria-expanded="sectionExpanded('groups')" @tap="expanded.groups = !expanded.groups">
-                        <view class="group-section-chevron" :class="{ expanded: sectionExpanded('groups') }" aria-hidden="true"></view><text>选择一个已有群</text>
+                    <button v-if="!selectMembersOnly" class="group-section-toggle" role="button" tabindex="0" :aria-expanded="sectionExpanded('groups')" @tap="expanded.groups = !expanded.groups">
+                        <view class="group-section-chevron" :class="{ expanded: sectionExpanded('groups') }" aria-hidden="true"></view><text>{{ $ui('选择一个已有群') }}</text>
                     </button>
-                    <view v-if="sectionExpanded('groups')" class="group-dialog-section">
-                        <text v-if="loadingGroups" class="group-list-state">正在加载群聊...</text>
-                        <button v-else-if="groupsError" class="group-list-retry" role="button" tabindex="0" @tap="loadGroups">{{ groupsError }}，点击重试</button>
-                        <text v-else-if="!filteredGroups.length" class="group-list-state">{{ keyword ? '没有匹配的群聊' : '暂无已加入的群聊' }}</text>
+                    <view v-if="!selectMembersOnly && sectionExpanded('groups')" class="group-dialog-section">
+                        <LoadingSkeleton v-if="loadingGroups && !groups.length" :label="$ui('正在加载群聊')" :rows="3" dense />
+                        <button v-else-if="groupsError" class="group-list-retry" role="button" tabindex="0" @tap="loadGroups">{{ $ui('{n0}，点击重试', { n0: (groupsError) }) }}</button>
+                        <text v-else-if="!filteredGroups.length" class="group-list-state">{{ keyword ? $ui('没有匹配的群聊') : $ui('暂无已加入的群聊') }}</text>
                         <button v-for="group in filteredGroups" :key="group.id" class="group-person-row" :class="{ selected: selectedGroupId === group.id }" role="radio" tabindex="0" :aria-checked="selectedGroupId === group.id" :disabled="submitting" @tap="selectGroup(group)">
                             <view class="group-person-selector" :class="{ checked: selectedGroupId === group.id }" aria-hidden="true"><text v-if="selectedGroupId === group.id">✓</text></view>
                             <view class="group-person-avatar"><GroupAvatar :members="group.avatarMembers || []" :label="group.title" /></view>
-                            <text class="group-person-name">{{ group.title || '群聊' }}</text>
+                            <text class="group-person-name">{{ group.title || $ui('群聊') }}</text>
                         </button>
                     </view>
-                    <view class="group-section-divider"></view>
+                    <view v-if="!selectMembersOnly" class="group-section-divider"></view>
                     <button class="group-section-toggle" role="button" tabindex="0" :aria-expanded="sectionExpanded('contacts')" @tap="expanded.contacts = !expanded.contacts">
-                        <view class="group-section-chevron" :class="{ expanded: sectionExpanded('contacts') }" aria-hidden="true"></view><text>联系人</text>
+                        <view class="group-section-chevron" :class="{ expanded: sectionExpanded('contacts') }" aria-hidden="true"></view><text>{{ $ui('联系人') }}</text>
                     </button>
                     <view v-if="sectionExpanded('contacts')" class="group-dialog-section">
-                        <text v-if="loadingContacts" class="group-list-state">正在加载联系人...</text>
-                        <button v-else-if="contactsError" class="group-list-retry" role="button" tabindex="0" @tap="loadContacts">{{ contactsError }}，点击重试</button>
-                        <text v-else-if="!contactSections.length" class="group-list-state">{{ keyword ? '没有匹配的联系人' : '暂无可选择的好友' }}</text>
+                        <LoadingSkeleton v-if="(loadingContacts || suppliedContactsLoading) && !contacts.length" :label="$ui('正在加载联系人')" :rows="5" dense />
+                        <button v-else-if="contactsError || suppliedContactsError" class="group-list-retry" role="button" tabindex="0" @tap="retryContacts">{{ $ui('{n0}，点击重试', { n0: (contactsError || suppliedContactsError) }) }}</button>
+                        <text v-else-if="!contactSections.length" class="group-list-state">{{ keyword ? $ui('没有匹配的联系人') : $ui('暂无可选择的好友') }}</text>
                         <view v-for="section in contactSections" :key="section.letter">
                             <text class="group-contact-letter">{{ section.letter }}</text>
-                            <button v-for="person in section.items" :key="person.contactUserId" class="group-person-row" :class="{ selected: selectedMemberIds.includes(person.contactUserId) }" role="checkbox" tabindex="0" :aria-checked="selectedMemberIds.includes(person.contactUserId)" :disabled="submitting" @tap="toggleContact(person)">
+                            <button v-for="person in section.items" :key="person.contactUserId" class="group-person-row" :class="{ selected: selectedMemberIds.includes(person.contactUserId) }" role="checkbox" tabindex="0" :aria-checked="selectedMemberIds.includes(person.contactUserId)" :disabled="submitting || busy || fixedMemberIds.includes(person.contactUserId)" @tap="toggleContact(person)">
                                 <view class="group-person-selector" :class="{ checked: selectedMemberIds.includes(person.contactUserId) }" aria-hidden="true"><text v-if="selectedMemberIds.includes(person.contactUserId)">✓</text></view>
                                 <view class="group-person-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ avatarText(contactName(person)) }}</text></view>
                                 <text class="group-person-name">{{ contactName(person) }}</text>
@@ -41,31 +41,31 @@
                 </scroll-view>
             </view>
             <view class="group-dialog-selection">
-                <text class="group-dialog-title">发起群聊</text>
+                <text class="group-dialog-title">{{ title }}</text>
                 <scroll-view class="group-selection-scroll" scroll-y>
                     <view v-if="selectedGroup" class="group-existing-selection">
-                        <text class="group-selection-caption">进入已有群聊</text>
+                        <text class="group-selection-caption">{{ $ui('进入已有群聊') }}</text>
                         <view class="group-existing-card">
                             <view class="group-person-avatar"><GroupAvatar :members="selectedGroup.avatarMembers || []" :label="selectedGroup.title" /></view>
-                            <text class="group-person-name">{{ selectedGroup.title || '群聊' }}</text>
-                            <button class="group-selection-remove" role="button" tabindex="0" aria-label="取消选择群聊" :disabled="submitting" @tap="selectedGroupId = ''"><UiIcon name="close" /></button>
+                            <text class="group-person-name">{{ selectedGroup.title || $ui('群聊') }}</text>
+                            <button class="group-selection-remove" role="button" tabindex="0" :aria-label="$ui('取消选择群聊')" :disabled="submitting" @tap="selectedGroupId = ''"><UiIcon name="close" /></button>
                         </view>
                     </view>
                     <template v-else-if="selectedContacts.length">
-                        <text class="group-selection-caption">已选择 {{ selectedContacts.length }} 位联系人</text>
+                        <text class="group-selection-caption">{{ $ui('已选择 {n0} 位联系人', { n0: (selectedContacts.length) }) }}</text>
                         <view class="group-selected-people">
                             <view v-for="person in selectedContacts" :key="person.contactUserId" class="group-selected-person">
                                 <view class="group-person-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ avatarText(contactName(person)) }}</text></view>
                                 <text class="group-selected-name">{{ contactName(person) }}</text>
-                                <button class="group-selected-remove" role="button" tabindex="0" :aria-label="`移除 ${contactName(person)}`" :disabled="submitting" @tap="toggleContact(person)"><UiIcon name="close" /></button>
+                                <button v-if="!fixedMemberIds.includes(person.contactUserId)" class="group-selected-remove" role="button" tabindex="0" :aria-label="$ui('移除 {n0}', { n0: (contactName(person)) })" :disabled="submitting || busy" @tap="toggleContact(person)"><UiIcon name="close" /></button>
                             </view>
                         </view>
                     </template>
                 </scroll-view>
-                <text v-if="error" class="group-dialog-error" role="alert">{{ error }}</text>
+                <text v-if="error" class="group-dialog-error" role="alert">{{ $ui(error) }}</text>
                 <view class="group-dialog-footer">
-                    <button class="group-dialog-confirm" role="button" tabindex="0" :disabled="!canConfirm" @tap="confirmSelection">{{ submitting ? (selectedGroupId ? '正在打开...' : '正在创建...') : '完成' }}</button>
-                    <button class="group-dialog-cancel" role="button" tabindex="0" :disabled="submitting" @tap="closeDialog">取消</button>
+                    <button class="group-dialog-confirm" role="button" tabindex="0" :disabled="!canConfirm" :aria-disabled="!canConfirm" @tap="confirmSelection">{{ busy ? $ui('添加中...') : submitting ? (selectedGroupId ? $ui('正在打开...') : $ui('正在创建...')) : selectMembersOnly ? $ui('添加') : $ui('完成') }}</button>
+                    <button class="group-dialog-cancel" role="button" tabindex="0" :disabled="submitting || busy" @tap="closeDialog">{{ $ui('取消') }}</button>
                 </view>
             </view>
         </view>
@@ -73,6 +73,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import UiIcon from '@/components/UiIcon.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
 import { contactApi, conversationApi } from '@/utils/api.js';
@@ -80,7 +82,18 @@ import { getUserInfo } from '@/utils/request.js';
 
 export default {
     components: { UiIcon, GroupAvatar },
-    emits: ['close', 'open-chat'],
+    props: {
+        title: { type: String, default: '发起群聊' },
+        selectMembersOnly: { type: Boolean, default: false },
+        excludedUserIds: { type: Array, default: () => [] },
+        fixedMemberIds: { type: Array, default: () => [] },
+        minimumMembers: { type: Number, default: 1 },
+        busy: { type: Boolean, default: false },
+        suppliedContacts: { type: Array, default: null },
+        suppliedContactsLoading: Boolean,
+        suppliedContactsError: { type: String, default: '' }
+    },
+    emits: ['close', 'open-chat', 'confirm-members', 'retry-contacts'],
     data() {
         const user = getUserInfo() || {};
         return { currentUserId: user.id || user.userId || '', contacts: [], groups: [], keyword: '', expanded: { groups: false, contacts: true }, selectedMemberIds: [], selectedGroupId: '', loadingContacts: false, loadingGroups: false, contactsError: '', groupsError: '', error: '', submitting: false, disposed: false, contactsRequest: 0, groupsRequest: 0 };
@@ -90,7 +103,7 @@ export default {
             return this.groups.filter(group => this.matches(group.title));
         },
         availableContacts() {
-            return this.contacts.filter(person => person.contactUserId && person.contactUserId !== this.currentUserId && !person.isBlocked);
+            return this.contacts.filter(person => person.contactUserId && person.contactUserId !== this.currentUserId && !person.isBlocked && !(this.excludedUserIds || []).includes(person.contactUserId));
         },
         contactSections() {
             const grouped = new Map();
@@ -111,12 +124,17 @@ export default {
             return this.groups.find(group => group.id === this.selectedGroupId);
         },
         canConfirm() {
-            return !this.submitting && (!!this.selectedGroup || this.selectedContacts.length > 0);
+            return !this.submitting && !this.busy && !this.suppliedContactsLoading && !this.suppliedContactsError && (!!this.selectedGroup || this.selectedContacts.length >= (this.minimumMembers || 1));
         }
     },
+    watch: {
+        suppliedContacts(value) { if (value) this.contacts = value; }
+    },
     mounted() {
-        this.loadContacts();
-        this.loadGroups();
+        if (this.suppliedContacts) this.contacts = this.suppliedContacts;
+        else this.loadContacts();
+        this.selectedMemberIds = [...this.fixedMemberIds];
+        if (!this.selectMembersOnly) this.loadGroups();
         window.addEventListener('keydown', this.handleKey);
         this.$nextTick(() => this.$el.querySelector('.group-dialog-search input')?.focus({ preventScroll: true }));
     },
@@ -127,7 +145,11 @@ export default {
         window.removeEventListener('keydown', this.handleKey);
     },
     methods: {
-        contactName(person) { return person.alias || person.nickname || person.username || '好友'; },
+        retryContacts() {
+            if (this.suppliedContacts !== null) this.$emit('retry-contacts');
+            else this.loadContacts();
+        },
+        contactName(person) { return person.alias || person.nickname || person.username || translateUi('好友'); },
         avatarText(name) { return Array.from(name || '?')[0].toUpperCase(); },
         matches(...values) {
             const keyword = this.keyword.trim().toLocaleLowerCase();
@@ -171,7 +193,7 @@ export default {
             this.selectedGroupId = this.selectedGroupId === group.id ? '' : group.id;
         },
         toggleContact(person) {
-            if (this.submitting) return;
+            if (this.submitting || this.busy || (this.fixedMemberIds || []).includes(person.contactUserId)) return;
             const userId = person.contactUserId;
             if (!this.availableContacts.some(contact => contact.contactUserId === userId)) return;
             this.selectedGroupId = '';
@@ -184,6 +206,7 @@ export default {
             if (!this.canConfirm) return;
             const existingGroup = this.selectedGroup;
             const memberIds = this.selectedContacts.map(person => person.contactUserId);
+            if (this.selectMembersOnly) { this.$emit('confirm-members', memberIds); return; }
             this.submitting = true;
             this.error = '';
             try {
@@ -204,7 +227,7 @@ export default {
                 if (!this.disposed) this.submitting = false;
             }
         },
-        closeDialog() { if (!this.submitting) this.$emit('close'); },
+        closeDialog() { if (!this.submitting && !this.busy) this.$emit('close'); },
         handleKey(event) {
             if (!this.$el?.contains?.(event.target)) return;
             if (event.key === 'Escape') { event.preventDefault(); this.closeDialog(); }

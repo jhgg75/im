@@ -57,6 +57,15 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddSingleton<IIdentityService>(provider => provider.GetRequiredService<JwtIdentityService>());
         services.AddSingleton<IAdministrationTokenIssuer>(provider => provider.GetRequiredService<JwtIdentityService>());
         services.AddSingleton<ICacheService, MemoryCacheService>();
+        services.AddSingleton<IMApp.HttpApi.Host.OAuth.OAuthLoginFlows>();
+        services.AddSingleton<IMApp.HttpApi.Host.OAuth.ExternalOAuthClient>();
+        services.AddTransient<IMApp.Application.Services.IExternalLoginService, IMApp.HttpApi.Host.OAuth.ExternalLoginService>();
+        services.AddHttpClient("ExternalOAuth", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.MaxResponseContentBufferSize = 256 * 1024;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("IMApp-OAuth/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<ApiExceptionFilter>();
         services.AddControllers(options =>
             {
@@ -71,9 +80,17 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddAbpSwaggerGen();
         services.AddSingleton<ChatConnections>();
         services.AddTransient<ChatSessionGuard>();
+        services.AddTransient<AdministrationSessionGuard>();
         services.AddTransient<ChatSessionHubFilter>();
         services.AddSignalR(options => options.AddFilter<ChatSessionHubFilter>());
         services.AddSingleton<MessageMediaStore>();
+        services.AddSingleton<StickerLibraryStore>();
+        services.AddSingleton<IStickerAssetStore, StickerAssetStore>();
+        services.AddHttpClient("StickerSource", client => client.Timeout = TimeSpan.FromSeconds(45))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<IMApp.Application.Stickers.IStickerCatalog>(provider => provider.GetRequiredService<StickerLibraryStore>());
+        services.AddSingleton<IMApp.Domain.Repositories.IStickerSelectionStore>(provider => provider.GetRequiredService<StickerLibraryStore>());
+        services.AddSingleton<IMApp.Application.DesktopUpdates.IDesktopReleaseStore, DesktopReleaseStore>();
         services.AddSingleton<IMessageMediaStore>(provider => provider.GetRequiredService<MessageMediaStore>());
         services.AddSingleton<IChatWireProtection, ChatWireProtection>();
         services.AddScoped<IProtectedMessageMedia, ProtectedMessageMedia>();
@@ -165,6 +182,17 @@ public class IMAppHttpApiHostModule : AbpModule
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ClockSkew = TimeSpan.Zero
+                };
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var guard = context.HttpContext.RequestServices.GetRequiredService<AdministrationSessionGuard>();
+                        if (!await guard.IsValidAsync(context.Principal, context.HttpContext.RequestAborted))
+                        {
+                            context.Fail("administrator_session_revoked");
+                        }
+                    }
                 };
             });
 

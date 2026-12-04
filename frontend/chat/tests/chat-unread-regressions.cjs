@@ -14,6 +14,7 @@ function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0
   let boundaryCalls = 0;
   const backend = { read, last };
   const conversationApi = {
+    getReadPosition: async () => (await conversationApi.getMine())[0],
     getMine: async () => {
       boundaryCalls++;
       if (boundaryCalls === failBoundary) throw new Error('边界读取失败');
@@ -35,7 +36,7 @@ function fixture({ all, loaded = all, read = 0, last = all.at(-1)?.sequence || 0
   };
   const window = { imDesktop: { canReadMessages: async () => foreground } };
   const document = { visibilityState: 'visible' };
-  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', 'window', 'document', source)(
+  const options = new Function('messageApi', 'conversationApi', 'showToast', 'ContextMenu', 'UiIcon', 'UserProfilePopover', 'DesktopResizeHandle', 'window', 'document', 'EmojiText', 'emojiList', 'ChatComposerInput', 'ProgressiveImage', 'FavoriteCollectionDialog', 'CreateGroupDialog', 'MessageText', 'StickerPanel', 'StickerLibraryDialog', source)(
     messageApi, conversationApi, text => notices.push(text), {}, {}, {}, {}, window, document
   );
   const instance = {

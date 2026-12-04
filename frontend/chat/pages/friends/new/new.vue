@@ -1,29 +1,30 @@
 <template>
     <view class="page-shell safe-bottom" :class="appThemeClass" :style="{ '--directory-status-top': statusBarHeight + 'px' }">
         <view class="top-bar">
-            <button class="back-btn" aria-label="返回" @tap="goBack"></button>
-            <text class="headline title">新的朋友</text>
-            <button class="add-link" @tap="goAddFriend">添加朋友</button>
+            <button class="back-btn" :aria-label="$ui('返回')" @tap="goBack"></button>
+            <text class="headline title">{{ $ui('新的朋友') }}</text>
+            <button class="add-link" @tap="goAddFriend">{{ $ui('添加朋友') }}</button>
         </view>
 
         <scroll-view class="content-scroll" scroll-y>
             <view class="search-box">
                 <button class="search-inner search-link" @tap="goAddFriend">
                     <view class="search-icon" aria-hidden="true"></view>
-                    <text>搜索用户</text>
+                    <text>{{ $ui('搜索用户') }}</text>
                 </button>
             </view>
 
             <view class="scroll-content">
                 <view class="phone-row" @tap="showComingSoon('添加手机联系人')">
                     <text class="phone-icon"></text>
-                    <text>添加手机联系人</text>
+                    <text>{{ $ui('添加手机联系人') }}</text>
                 </view>
 
-                <view v-if="loading" class="empty-card">正在加载...</view>
-                <view v-else-if="!receivedRequests.length && !sentRequests.length" class="empty-card">暂时没有新的好友动态</view>
+                <LoadingSkeleton v-if="loading && !receivedRequests.length && !sentRequests.length" :label="$ui('正在加载好友申请')" :rows="5" />
+                <view v-else-if="requestsError" class="empty-card" role="alert"><text>{{ requestsError }}</text><button @tap="loadRequests">{{ $ui('重新加载') }}</button></view>
+                <view v-else-if="!receivedRequests.length && !sentRequests.length" class="empty-card">{{ $ui('暂时没有新的好友动态') }}</view>
 
-                <view v-if="receivedRequests.length" class="section-title">收到的申请</view>
+                <view v-if="receivedRequests.length" class="section-title">{{ $ui('收到的申请') }}</view>
                 <view v-if="receivedRequests.length" class="request-list">
                     <view v-for="item in receivedRequests" :key="item.id" class="person-row">
                         <view class="avatar avatar-amber" @tap="openUserDetail(requestUser(item, 'sender'))">
@@ -32,26 +33,26 @@
                         </view>
                         <view class="person-main" @tap="openUserDetail(requestUser(item, 'sender'))">
                             <text class="headline person-name">{{ item.senderNickname || item.senderUsername }}</text>
-                            <text class="person-sub">{{ item.message || '请求添加你为朋友' }}</text>
+                            <text class="person-sub">{{ item.message || $ui('请求添加你为朋友') }}</text>
                         </view>
                         <view v-if="item.status === 0" class="request-actions">
-                            <button class="mini-btn mini-btn-plain" :disabled="requestLoadingId === item.id" @tap="rejectRequest(item)">拒绝</button>
-                            <button class="mini-btn mini-btn-brand" :disabled="requestLoadingId === item.id" @tap="acceptRequest(item)">接受</button>
+                            <button class="mini-btn mini-btn-plain" :disabled="requestLoadingId === item.id" @tap="rejectRequest(item)">{{ $ui('拒绝') }}</button>
+                            <button class="mini-btn mini-btn-brand" :disabled="requestLoadingId === item.id" @tap="acceptRequest(item)">{{ $ui('接受') }}</button>
                         </view>
                         <text v-else class="request-status">{{ resolveRequestStatus(item.status) }}</text>
                     </view>
                 </view>
 
-                <view v-if="sentRequests.length" class="section-title">我发出的申请</view>
+                <view v-if="sentRequests.length" class="section-title">{{ $ui('我发出的申请') }}</view>
                 <view v-if="sentRequests.length" class="request-list">
                     <view v-for="item in sentRequests" :key="`sent-${item.id}`" class="person-row">
                         <view class="avatar avatar-gray" @tap="openUserDetail(requestUser(item, 'receiver'))">
                             <image v-if="item.receiverAvatar" class="avatar-image" :src="item.receiverAvatar" mode="aspectFill" />
-                            <text v-else>{{ getAvatarText(item.receiverNickname || item.receiverUsername || '友') }}</text>
+                            <text v-else>{{ getAvatarText(item.receiverNickname || item.receiverUsername || $ui('友')) }}</text>
                         </view>
                         <view class="person-main" @tap="openUserDetail(requestUser(item, 'receiver'))">
-                            <text class="headline person-name">{{ item.receiverNickname || item.receiverUsername || '好友申请' }}</text>
-                            <text class="person-sub">{{ item.message || '等待对方通过' }}</text>
+                            <text class="headline person-name">{{ item.receiverNickname || item.receiverUsername || $ui('好友申请') }}</text>
+                            <text class="person-sub">{{ item.message || $ui('等待对方通过') }}</text>
                         </view>
                         <text class="request-status">{{ resolveRequestStatus(item.status) }}</text>
                     </view>
@@ -62,6 +63,8 @@
 </template>
 
 <script>
+import { translateUi } from '@/utils/i18n.js';
+
 import { friendRequestApi, contactApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
@@ -71,6 +74,7 @@ export default {
         return {
             statusBarHeight: 0,
             loading: false,
+            requestsError: '',
             requestLoadingId: '',
             receivedRequests: [],
             sentRequests: []
@@ -85,12 +89,14 @@ export default {
     methods: {
         async loadRequests() {
             this.loading = true;
+            this.requestsError = '';
             try {
                 const data = await friendRequestApi.getMine();
                 this.receivedRequests = data?.receivedRequests || [];
                 this.sentRequests = data?.sentRequests || [];
                 syncTabBarBadges({ pendingFriendCount: data?.totalPendingReceived || 0 });
             } catch (error) {
+                this.requestsError = error.message || '加载好友申请失败';
                 showToast(error.message || '加载失败');
             } finally {
                 this.loading = false;
@@ -135,7 +141,7 @@ export default {
             uni.navigateTo({ url: '/pages/user/detail/detail' });
         },
         resolveRequestStatus(status) {
-            return ({ 0: '等待通过', 1: '已通过', 2: '已拒绝', 3: '已忽略' })[status] || '等待通过';
+            return ({ 0: translateUi('等待通过'), 1: translateUi('已通过'), 2: translateUi('已拒绝'), 3: translateUi('已忽略') })[status] || translateUi('等待通过');
         },
         getAvatarText(name) {
             return (name || '?').slice(0, 1).toUpperCase();

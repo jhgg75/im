@@ -5,6 +5,7 @@ using IMApp.EntityFrameworkCore.Services;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace IMApp.EntityFrameworkCore.Data;
 
@@ -38,10 +39,36 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
     public DbSet<MomentLike> MomentLikes => Set<MomentLike>();
     public DbSet<MomentComment> MomentComments => Set<MomentComment>();
     public DbSet<MomentNotification> MomentNotifications => Set<MomentNotification>();
+    public DbSet<UserFeedback> UserFeedback => Set<UserFeedback>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<UserFeedback>(entity =>
+        {
+            entity.ToTable("UserFeedback"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.RequestId).HasMaxLength(64).IsRequired();
+            entity.Property(item => item.Content).HasConversion(EncryptedMessageField("feedback-content"));
+            entity.Property(item => item.AdminNote).HasConversion(EncryptedMessageField("feedback-note"));
+            entity.Property(item => item.ClientVersion).HasMaxLength(32);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
+            entity.HasIndex(item => new { item.UserId, item.RequestId }).IsUnique();
+            entity.HasIndex(item => new { item.Status, item.CreatedAt });
+        });
+
+        modelBuilder.Entity<DesktopRelease>(entity =>
+        {
+            entity.ToTable("DesktopReleases");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Version).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Notes).HasMaxLength(8000).IsRequired();
+            entity.Property(x => x.InstallerSha512).HasMaxLength(88);
+            entity.Property(x => x.BlockmapSha512).HasMaxLength(88);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.Ignore(x => x.InstallerName);
+            entity.HasIndex(x => x.Version).IsUnique();
+            entity.HasIndex(x => new { x.IsPublished, x.Major, x.Minor, x.Patch });
+        });
 
         var phoneNumberConverter = new ValueConverter<PhoneNumber?, string?>(
             value => value == null ? null : value.Value,
@@ -51,6 +78,9 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         {
             entity.ToTable("Users");
             entity.Property(x => x.SessionStamp).IsConcurrencyToken();
+            // Only the atomic feed-read update may advance this watermark. A concurrent
+            // profile/session write must not persist an older tracked value over it.
+            entity.Property(x => x.MomentsSeenThrough).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
             entity.Property(x => x.SuspensionReason).HasMaxLength(200);
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Username).HasMaxLength(50).IsRequired();
@@ -59,9 +89,13 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
             entity.Property(x => x.Nickname).HasMaxLength(100);
             entity.Property(x => x.Avatar).HasColumnType("TEXT");
             entity.Property(x => x.Email).HasMaxLength(100);
+            entity.Property(x => x.Country).HasMaxLength(IMApp.Domain.UserProfileLimits.CountryMaxLength);
+            entity.Property(x => x.Region).HasMaxLength(IMApp.Domain.UserProfileLimits.RegionMaxLength);
             entity.Property(x => x.PhoneNumber).HasConversion(phoneNumberConverter).HasMaxLength(20);
 
             entity.HasIndex(x => x.Username).IsUnique();
+            entity.HasIndex(x => x.GitHubUserId).IsUnique().HasFilter("[GitHubUserId] IS NOT NULL");
+            entity.HasIndex(x => x.GiteeUserId).IsUnique().HasFilter("[GiteeUserId] IS NOT NULL");
             entity.HasIndex(x => x.Email);
             entity.HasIndex(x => x.Status);
             entity.HasIndex(x => x.PhoneNumber).IsUnique();
@@ -221,6 +255,14 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MomentRecipient>(entity =>
+        {
+            entity.ToTable("MomentRecipients");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.MomentId, x.UserId, x.IsMention }).IsUnique();
+            entity.HasOne(x => x.Moment).WithMany(x => x.Recipients).HasForeignKey(x => x.MomentId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<MomentLike>(entity =>

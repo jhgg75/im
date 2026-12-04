@@ -41,6 +41,36 @@ public class AuthAppService : ApplicationService, IAuthService
         }
 
         EnsureAvailable(user);
+        return await StartSessionAsync(user, platform, cancellationToken);
+    }
+
+    public virtual async Task<LoginResponse> LoginWithExternalAsync(string provider, long providerUserId, string nickname, string? avatar, string clientType, CancellationToken cancellationToken = default)
+    {
+        provider = ExternalLoginProvider.Normalize(provider);
+        var platform = ClientPlatform.Normalize(clientType);
+        if (providerUserId <= 0)
+        {
+            throw new ArgumentException("第三方身份无效");
+        }
+        var user = await _userRepository.GetByExternalIdIncludingDeletedAsync(provider, providerUserId, cancellationToken);
+        if (user is null)
+        {
+            // A stable provider ID owns the account. Never link by username or email.
+            // The random local password is never returned or used by the OAuth client.
+            var salt = _identityService.GenerateSalt();
+            var password = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
+            var prefix = provider == ExternalLoginProvider.GitHub ? "gh" : "gt";
+            var username = $"{prefix}_{providerUserId}_{Guid.NewGuid():N}"[..32];
+            user = User.Create(username, _identityService.HashPassword(password, salt), salt, nickname, avatar);
+            user.BindExternalIdentity(provider, providerUserId);
+            await _userRepository.AddAsync(user, cancellationToken);
+        }
+        EnsureAvailable(user);
+        return await StartSessionAsync(user, platform, cancellationToken);
+    }
+
+    private async Task<LoginResponse> StartSessionAsync(User user, string platform, CancellationToken cancellationToken)
+    {
         var previousSession = user.GetClientSessionId(platform);
         var sessionId = user.StartClientSession(platform);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
@@ -134,6 +164,10 @@ public class AuthAppService : ApplicationService, IAuthService
 
     private static void EnsureAvailable(User user)
     {
+        if (user.IsDeleted)
+        {
+            throw new ForbiddenException("该账号已删除，无法登录");
+        }
         if (!user.IsSuspendedAt(DateTime.UtcNow))
         {
             return;
@@ -165,11 +199,18 @@ public class AuthAppService : ApplicationService, IAuthService
             return OperationResult.ErrorResult("当前密码错误");
         }
 
+        var sessions = new[] { user.PcSessionId, user.MobileSessionId }
+            .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
         var newSalt = _identityService.GenerateSalt();
         var newHash = _identityService.HashPassword(request.NewPassword, newSalt);
         user.UpdatePassword(newHash, newSalt);
         await _userRepository.UpdateAsync(user, cancellationToken);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+
+        foreach (var session in sessions)
+        {
+            await _realtimeNotifier.EndClientSessionAsync(user.Id, session, "密码已修改，请重新登录", cancellationToken);
+        }
 
         return OperationResult.SuccessResult("密码修改成功");
     }

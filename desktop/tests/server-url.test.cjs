@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeServerUrl, isSameOrigin } = require('../server-url.cjs');
+const { normalizeServerUrl, isSameOrigin, configuredServer } = require('../server-url.cjs');
 
 test('HTTPS root addresses are normalized', () => {
     assert.equal(normalizeServerUrl(' https://example.com:8443/ '), 'https://example.com:8443');
@@ -27,4 +27,19 @@ test('HTTP test builds require an explicit opt in and still reject credentials a
     assert.throws(() => normalizeServerUrl('http://192.0.2.1:8080', false, false));
     assert.throws(() => normalizeServerUrl('http://user:password@192.0.2.1', false, true));
     assert.throws(() => normalizeServerUrl('file:///C:/test', false, true));
+});
+
+test('fixed-server packages require a valid configured origin and retain transport validation', () => {
+    assert.throws(() => configuredServer({}), /客户端服务配置缺失/);
+    assert.throws(() => configuredServer({ serverUrl: 'http://example.com' }), /HTTPS/);
+    assert.equal(configuredServer({ serverUrl: 'https://example.com/', allowInsecureHttp: false }).serverUrl, 'https://example.com');
+    assert.equal(configuredServer({ serverUrl: 'http://192.0.2.1:8080', allowInsecureHttp: true }).serverUrl, 'http://192.0.2.1:8080');
+});
+
+test('only the development launcher accepts a server environment override', () => {
+    const packaged = { serverUrl: 'https://example.com', allowInsecureHttp: false };
+    const environment = { IM_DESKTOP_SERVER_URL: 'http://127.0.0.1:3000' };
+    assert.equal(configuredServer(packaged).serverUrl, 'https://example.com');
+    assert.equal(configuredServer(packaged, environment).serverUrl, 'http://127.0.0.1:3000');
+    assert.throws(() => configuredServer(packaged, { IM_DESKTOP_SERVER_URL: 'http://192.0.2.1' }), /HTTPS/);
 });

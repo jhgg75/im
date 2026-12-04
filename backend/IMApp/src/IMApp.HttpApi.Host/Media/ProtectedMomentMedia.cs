@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Collections.Concurrent;
 using IMApp.Application.Common.Interfaces;
 using IMApp.Application.DTOs.Responses;
 using IMApp.Domain.Exceptions;
@@ -18,6 +19,7 @@ public sealed class ProtectedMomentMedia(
     private const int MaximumImageBytes = 20 * 1024 * 1024;
     private static readonly TimeSpan UploadLifetime = TimeSpan.FromHours(2);
     private static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(30);
+    private static readonly ConcurrentDictionary<string, MomentImageSizeResponse> ImageSizes = new();
 
     public async Task<MomentImageUploadResponse> SaveUploadAsync(Guid ownerUserId, string fileName, string contentType,
         Stream source, CancellationToken cancellationToken)
@@ -43,8 +45,9 @@ public sealed class ProtectedMomentMedia(
         var name = $"{ownerUserId:N}_{Guid.NewGuid():N}{extension}";
         buffer.Position = 0;
         var length = await storage.SaveAsync("images", name, buffer, MaximumImageBytes, cancellationToken);
+        var size = MomentImageFormat.ReadSize(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
         var reference = ReferencePrefix + wire.ProtectReference("moment-image-upload",
-            new UploadedImage(ownerUserId, name, DateTime.UtcNow.Add(UploadLifetime)));
+            new UploadedImage(ownerUserId, name, DateTime.UtcNow.Add(UploadLifetime), size.Width, size.Height));
         return new MomentImageUploadResponse
         {
             Reference = reference,
@@ -87,6 +90,31 @@ public sealed class ProtectedMomentMedia(
             .Select(reference => "/api/moments/media/" + wire.ProtectReference("moment-image-download",
                 new DownloadTicket(viewerUserId, momentId, reference, DateTime.UtcNow.Add(LinkLifetime))))
             .ToList();
+    }
+
+    public List<MomentImageSizeResponse> GetImageSizes(Guid ownerUserId, IReadOnlyList<string> references)
+    {
+        return references.Take(9).Select(ReadUpload).Where(upload => upload is not null && upload.OwnerUserId == ownerUserId)
+            .Select(upload =>
+            {
+                if (upload!.Width > 0 && upload.Height > 0) return new MomentImageSizeResponse(upload.Width, upload.Height);
+                if (ImageSizes.TryGetValue(upload.Name, out var known)) return known;
+                // Legacy references have no dimensions. Read only their bounded header,
+                // without transferring the picture to the client or changing stored posts.
+                using var stream = storage.Open("images", upload.Name);
+                if (stream is null) return new MomentImageSizeResponse(0, 0);
+                var header = new byte[(int)Math.Min(stream.Length, 128 * 1024)];
+                var length = 0;
+                while (length < header.Length)
+                {
+                    var read = stream.Read(header, length, header.Length - length); if (read == 0) break; length += read;
+                }
+                var size = MomentImageFormat.ReadSize(header.AsSpan(0, length));
+                var result = new MomentImageSizeResponse(size.Width, size.Height);
+                if (ImageSizes.Count >= 1000) ImageSizes.Clear();
+                ImageSizes[upload.Name] = result;
+                return result;
+            }).ToList();
     }
 
     public async Task<MomentMediaDownload?> OpenAsync(string ticket, CancellationToken cancellationToken)
@@ -134,6 +162,6 @@ public sealed class ProtectedMomentMedia(
         }
     }
 
-    private sealed record UploadedImage(Guid OwnerUserId, string Name, DateTime ExpiresAt);
+    private sealed record UploadedImage(Guid OwnerUserId, string Name, DateTime ExpiresAt, int Width = 0, int Height = 0);
     private sealed record DownloadTicket(Guid ViewerUserId, Guid MomentId, string Reference, DateTime ExpiresAt);
 }
