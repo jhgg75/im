@@ -51,6 +51,17 @@ public class MessageAppService : ApplicationService, IMessageService
             throw new IMApp.Domain.Exceptions.ForbiddenException(restriction);
         }
 
+        if (request.ClientMessageId is { } clientMessageId &&
+            await _messageRepository.GetByIdAsync(clientMessageId, cancellationToken) is { } existing)
+        {
+            existing.EnsureSameSend(currentUserId, conversation.Id, (MessageType)request.MessageType,
+                request.Content, request.ExtraData, request.ReplyToMessageId);
+            var replyTargets = existing.ReplyToMessageId is { } existingReplyId
+                ? await _messageRepository.GetReplyTargetsAsync(conversation.Id, [existingReplyId], cancellationToken)
+                : [];
+            return MapMessage(existing, senderMember.User, replyTargets.SingleOrDefault());
+        }
+
         Message? replyTarget = null;
         if (request.ReplyToMessageId is { } replyToMessageId)
         {
@@ -71,7 +82,8 @@ public class MessageAppService : ApplicationService, IMessageService
             (MessageType)request.MessageType,
             request.Content,
             request.ExtraData,
-            request.ReplyToMessageId);
+            request.ReplyToMessageId,
+            request.ClientMessageId);
 
         message.MarkAsSent();
         conversation.ApplyLastMessage(message);

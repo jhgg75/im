@@ -5,6 +5,7 @@ namespace IMApp.Application.DTOs.Requests;
 /// </summary>
 public class SendMessageRequest
 {
+    public Guid? ClientMessageId { get; set; }
     public Guid ConversationId { get; set; }
     public int MessageType { get; set; }
     public string Content { get; set; } = string.Empty;

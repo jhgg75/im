@@ -6,7 +6,7 @@ export const overrides = defineOverridesPreferences({
     enableCheckUpdates: false, enablePreferences: false, contentPadding: 0,
   },
   logo: { source: `${import.meta.env.BASE_URL}logo.svg` },
-  theme: { mode: 'light' },
+  theme: { mode: 'light', colorPrimary: '#15ac70' },
   sidebar: { width: 220 },
   breadcrumb: { showIcon: false },
   tabbar: { enable: true, keepAlive: false, persist: false, styleType: 'plain', showMaximize: false },

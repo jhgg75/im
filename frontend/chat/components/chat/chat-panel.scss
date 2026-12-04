@@ -247,6 +247,7 @@
 }
 
 .message-main {
+    position: relative;
     max-width: 72%;
     min-width: 0;
 
@@ -256,6 +257,14 @@
         align-items: flex-end;
     }
 }
+
+.message-send-pending, .message-send-retry {
+    position: absolute; right: calc(100% + 10px); top: 10px;
+    width: 16px; height: 16px; margin: 0; padding: 0;
+}
+.message-send-pending { border: 2px solid var(--wx-line); border-top-color: var(--wx-text-2); border-radius: 50%; animation: historySpin .8s linear infinite; }
+.message-send-retry { display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--wx-danger); color: #fff; font-size: 12px; line-height: 16px; }
+@media (prefers-reduced-motion: reduce) { .message-send-pending { animation: none; } }
 
 .message-quote {
     display: block;

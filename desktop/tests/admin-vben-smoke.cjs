@@ -39,6 +39,7 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     const accountInput = page.getByLabel('管理员账号',{exact:true});
     const passwordInput = page.getByLabel('密码',{exact:true});
     const loginButton = page.getByRole('button',{name:'login',exact:true});
+    assert.equal(await loginButton.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(21, 172, 112)', 'Login uses the PC conversation green');
     const fieldBox = await accountInput.boundingBox();
     assert(fieldBox.x > 720, 'Official default login form belongs on the right');
     await page.getByText('用户、群聊、反馈与客户端版本管理',{exact:true}).waitFor();
@@ -78,6 +79,7 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     console.log('PASS UI: production Vben shell, administrator login and real overview data render');
     await page.goto(webBase+'/admin/users');
     await page.getByLabel('用户名 / 昵称').fill(user.username); await page.getByRole('button',{name:'查询',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'查询',exact:true}).evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(21, 172, 112)', 'Ant Design uses the same Vben brand token');
     const row = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:user.username}); await row.waitFor();
     await page.screenshot({path:path.join(work,'admin-users.png')});
     await row.getByRole('button',{name:'重置密码'}).click();

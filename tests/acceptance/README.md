@@ -139,6 +139,10 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 目录验收覆盖 115 组、5887 张、小首屏响应、分页搜索、全量个人收藏、839 张大组、按需原图与 WebP 缩略图、不可变缓存、ETag、Range 和资源白名单。加 `--ui` 在同源测试代理和独立 Electron 资料目录中验证真实添加／发送、手选／拖拽／粘贴秒传、浅深主题链接颜色、刷新持久化和 390px 布局；先完成 H5 构建。截图和 API 诊断保存在 `.dbg/stickers-upload-*`，测试密码和密钥随机生成且不输出。`node frontend/chat/scripts/import-stickers.cjs` 另校验全量映射以及 101 张本地图片的尺寸、内容哈希和上游 Git blob。
 
+## 连续消息发送与重试
+
+`node tests/acceptance/message-send-acceptance.mjs --ui` 使用隔离 SQLite、随机账号和独立 Electron 目录，验证消息发送标识去重、旧客户端、不同发送者和会话隔离、撤回与重启持久化，以及慢网连续发送、立即清空、待发送气泡、失败重试、下一条草稿保留、切换会话与移动布局。先构建后端和聊天 H5；`npm --prefix desktop test` 另覆盖队列顺序、重试点击、会话变化及实时确认先于 HTTP 失败的场景。
+
 ## Vben 管理台与密码操作
 
 `node tests/acceptance/admin-password-acceptance.mjs --ui` 在隔离 SQLite、随机密码和独立 Electron 资料目录中验证普通账号和匿名访问拒绝、管理员保护、已删除账号、密码长度与确认、旧密码、新旧相同拒绝、PC/移动即时断线、旧访问和刷新令牌失效、管理员会话戳及重启持久化，并检查数据库和日志不含明文密码。`--ui` 还覆盖真实 Vben 生产构建的登录、概览、搜索、修改昵称和群名、密码重置、反馈处理、版本草稿、文件校验、管理员改密及 390px 适配。先运行管理台类型检查和构建，测试不会连接或改写公网账号。

@@ -894,5 +894,10 @@
   "账号已切换，请刷新后重试": "Account changed. Refresh and try again.",
   "重试加载图片": "Retry loading image",
   "表情包不存在": "This sticker pack no longer exists.",
-  "表情查询参数无效": "Invalid sticker search parameters."
+  "表情查询参数无效": "Invalid sticker search parameters.",
+  "重试发送消息": "Retry sending message",
+  "待发送消息过多，请稍后再试": "Too many pending messages. Please try again shortly",
+  "登录状态已改变，请重新登录后发送": "Your login session changed. Sign in again before sending",
+  "消息发送标识无效": "Invalid message send identifier",
+  "消息发送标识已用于另一条消息": "This send identifier belongs to another message"
 }
