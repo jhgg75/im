@@ -70,6 +70,7 @@ export default {
             keyword: '',
             searchFocused: false,
             groups: [],
+            groupsRequest: 0,
             loadError: '',
             pageVisible: false,
             loading: false
@@ -100,6 +101,7 @@ export default {
         this.pageVisible = false;
     },
     onUnload() {
+        this.groupsRequest += 1;
         signalr.off('Reconnected', this.handleConversationRefresh);
         uni.$off('conversation-refresh', this.handleConversationRefresh);
     },
@@ -117,17 +119,20 @@ export default {
             }
         },
         async loadGroups() {
+            const request = ++this.groupsRequest;
             this.loading = true;
             this.loadError = '';
             try {
-                const data = await conversationApi.getMine();
-                this.groups = (data || []).filter((item) => Number(item.type) === 2);
+                const data = await conversationApi.getGroups();
+                if (request !== this.groupsRequest) return;
+                this.groups = data || [];
             } catch (error) {
+                if (request !== this.groupsRequest) return;
                 console.error('加载群聊失败', error);
                 this.loadError = error.message || '加载群聊失败';
                 showToast(error.message || '加载群聊失败');
             } finally {
-                this.loading = false;
+                if (request === this.groupsRequest) this.loading = false;
             }
         },
         openGroup(item) {

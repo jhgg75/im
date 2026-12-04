@@ -5,6 +5,7 @@ using IMApp.Application.Services;
 using IMApp.HttpApi.Media;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace IMApp.HttpApi.Controllers;
 
@@ -75,9 +76,19 @@ public class ConversationsController : ControllerBase
     }
 
     [HttpDelete("{conversationId:guid}")]
-    public async Task<ActionResult<ApiResponse<OperationResult>>> Delete(Guid conversationId, [FromQuery] bool dissolveGroup = false, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<ApiResponse<OperationResult>>> Delete(
+        Guid conversationId,
+        [FromQuery] bool? dissolveGroup = null,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DeleteConversationRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _conversationService.DeleteAsync(GetCurrentUserId(), conversationId, dissolveGroup, cancellationToken);
+        if (dissolveGroup.HasValue && request?.DissolveGroup is { } bodyValue && dissolveGroup.Value != bodyValue)
+        {
+            return BadRequest(ApiResponse<OperationResult>.ErrorResult("解散操作参数不一致，请刷新后重试"));
+        }
+
+        var shouldDissolve = dissolveGroup ?? request?.DissolveGroup ?? false;
+        var result = await _conversationService.DeleteAsync(GetCurrentUserId(), conversationId, shouldDissolve, cancellationToken);
         return Ok(ApiResponse<OperationResult>.SuccessResult(result, result.Message));
     }
 

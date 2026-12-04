@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { runInNewContext } from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const signalR = require('../../frontend/chat/node_modules/@microsoft/signalr');
@@ -18,6 +19,19 @@ const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production', ASPNETCORE_U
     ChatEncryption__MediaPath: join(work, 'media'), ChatEncryption__Key: randomBytes(32).toString('base64'), Jwt__Key: randomBytes(48).toString('base64') };
 let host;
 const connections = [], checks = [];
+const deleteTransport = process.env.IM_TEST_GROUP_DELETE_TRANSPORT || 'client';
+assert(['client', 'body', 'query'].includes(deleteTransport));
+const apiSource = await readFile(resolve('frontend/chat/utils/api.js'), 'utf8');
+const conversationApiSource = apiSource.slice(apiSource.indexOf('export const conversationApi ='), apiSource.indexOf('export const messageApi ='))
+    .replace('export const', 'const') + '\nconversationApi;';
+function clientApi(actor) {
+    return runInNewContext(conversationApiSource, { request: { delete: (route, body) => api(actor, route, body, 'DELETE') } });
+}
+function dissolve(actor, id) {
+    if (deleteTransport === 'body') return api(actor, '/api/conversations/' + id, { dissolveGroup: true }, 'DELETE');
+    if (deleteTransport === 'query') return api(actor, '/api/conversations/' + id + '?dissolveGroup=true', null, 'DELETE');
+    return clientApi(actor).remove(id, true);
+}
 async function start() {
     host = spawn('dotnet', [resolve(process.env.IM_TEST_API_DLL || 'backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll')], { cwd: work, env, windowsHide: true, stdio: 'ignore' });
     for (let i = 0; i < 160; i++) { if (host.exitCode !== null) throw Error('Isolated API exited'); try { await fetch(base); return; } catch { await new Promise(done => setTimeout(done, 100)); } }
@@ -89,11 +103,21 @@ try {
         assert.equal((await api(stranger, '/api/conversations/groups')).length, 0);
     });
     await check('a non-owner cannot dissolve the group', async () => {
-        const result = await api(reader, '/api/conversations/' + group.id + '?dissolveGroup=true', null, 'DELETE');
+        const result = await dissolve(reader, group.id);
         assert.equal(result.success, false);
     });
+    await check('conflicting or invalid dissolve flags fail without hiding or dissolving the group', async () => {
+        await api(owner, '/api/conversations/' + group.id + '?dissolveGroup=true', { dissolveGroup: false }, 'DELETE', 400);
+        await api(owner, '/api/conversations/' + group.id + '?dissolveGroup=false', { dissolveGroup: true }, 'DELETE', 400);
+        await api(owner, '/api/conversations/' + group.id + '?dissolveGroup=invalid', null, 'DELETE', 400);
+        await api(owner, '/api/conversations/' + group.id, { dissolveGroup: 'invalid' }, 'DELETE', 400);
+        assert((await api(owner, '/api/conversations/groups')).some(item => item.id === group.id));
+        assert((await mine(owner)).some(item => item.id === group.id));
+        assert(!online.changes.some(event => event.type === 'GroupDissolved' && event.conversationId === group.id));
+    });
     const oldPage = await wire(reader, '/api/messages/history', 'history', { conversationId: group.id, count: 30 });
-    await api(owner, '/api/conversations/' + group.id + '?dissolveGroup=true', null, 'DELETE');
+    const deletion = await dissolve(owner, group.id);
+    assert.equal(deletion.message, '群聊已解散', 'The dissolve action must not silently hide only the current chat');
     let notice;
     await check('online members receive one committed encrypted system notice and the dissolution event', async () => {
         await until(() => online.messages.some(message => message.conversationId === group.id && message.type === 99));
@@ -145,5 +169,5 @@ try {
         await wire(offline, '/api/messages/history', 'history', { conversationId: group.id, count: 30 }, 400);
     });
     await writeFile(join(work, 'result.json'), JSON.stringify({ passed: checks.length, checks }, null, 2));
-    console.log('Completed ' + checks.length + ' isolated group lifecycle checks; no credentials printed');
+    console.log('Completed ' + checks.length + ' isolated group lifecycle checks (' + deleteTransport + '); no credentials printed');
 } finally { await Promise.all(connections.map(connection => connection.stop())); await stop(); }

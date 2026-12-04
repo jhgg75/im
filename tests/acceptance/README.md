@@ -99,6 +99,8 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 `node tests/acceptance/group-lifecycle-acceptance.mjs` 启动独立临时 SQLite API 并创建专用账号，覆盖新群及邀请后立即可见、退出重入、隐藏聊天和旧摘要缺失、非群主解散拦截、在线与离线持久解散提示、原群历史及非成员权限、PC/移动双端已读同步、删除提示后的权限边界。只操作该次临时数据，默认使用当前 Release Host，可通过 `IM_TEST_API_DLL` 指定其他构建。
 
+默认直接执行聊天端 `conversationApi.remove`，覆盖真实客户端参数与服务端绑定。另设 `IM_TEST_GROUP_DELETE_TRANSPORT=body` 或 `query` 分别回归旧客户端 JSON 请求体与 URL 参数，检查冲突或无效参数不会改变会话状态。
+
 `node desktop/tests/chat-stability-smoke.cjs` 需要先构建 H5，并安装聊天端和桌面端依赖。脚本使用独立 API、临时数据库、同源测试代理和隔离 Electron 配置，验证慢请求期间继续滚动及收消息时的历史锚点、分页后滚轮不被延迟写入覆盖、窄屏长昵称表情气泡，以及浅色/深色的会话、消息、收藏、设置和聊天操作菜单。它还验证收到邀请时旧目录响应不会覆盖新结果，以及在线、离线解散后的只读展示与群目录过滤。诊断截图和日志保存在 `.dbg/chat-stability-*`。
 
 ## 页面骨架屏与主题过渡

@@ -353,7 +353,7 @@
                         <text v-if="preferencesError" class="detail-preferences-error">{{ preferencesError }}</text>
                     </view>
 
-                    <button class="detail-danger-btn" @click="handleGroupPrimaryAction">
+                    <button class="detail-danger-btn" :disabled="groupActionPending" @click="handleGroupPrimaryAction">
                         {{ isGroupOwner ? $ui('解散群聊') : $ui('退出群聊') }}
                     </button>
                 </scroll-view>
@@ -629,7 +629,7 @@ import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
 import MessageText from '@/components/MessageText.vue';
 import { splitMessageLinks } from '@/utils/messageLinks.js';
-import { saveDesktopCachedFile } from '@/utils/desktopCache.js';
+import { saveDesktopCachedFile, invalidateLiveConversation } from '@/utils/desktopCache.js';
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
 import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
@@ -1713,6 +1713,7 @@ export default {
                     await this.preparePrivateContext();
                 }
             } catch (error) {
+                if (this.disposed || this.isDissolved || epoch !== this.historyEpoch) return;
                 if (['会话不存在', '你已不在当前会话中'].includes(error.message)) {
                     this.closeUnavailableChat(error.message);
                 } else {
@@ -2153,7 +2154,7 @@ export default {
                 return;
             }
             if (payload.type === 'GroupDissolved') {
-                if (!this.isGroupOwner && payload.creatorId !== this.currentUserId) this.applyGroupDissolution();
+                this.applyGroupDissolution({ isOwner: payload.creatorId === this.currentUserId });
                 return;
             }
             if (!this.detailRefreshTimer) {
@@ -2168,13 +2169,17 @@ export default {
             this.goBack();
         },
 
-        async applyGroupDissolution() {
+        async applyGroupDissolution({ isOwner = this.isGroupOwner } = {}) {
             this.stopVoicePlayback();
+            invalidateLiveConversation(this.conversationId);
+            clearTimeout(this.detailRefreshTimer); this.detailRefreshTimer = null;
             const epoch = ++this.historyEpoch;
             this.conversation = { ...this.conversation, isDissolved: true, members: [], memberCount: 0 };
             this.messages = []; this.historyMessageIds.clear(); this.hasMore = false;
+            this.historyLoading = false; this.historyError = ''; this.initialScrollPending = false;
             this.aboveUnreadCount = 0; this.initialUnreadPending = false; this.newMessageCount = 0;
             this.replyingTo = null; this.closeMoreSheet(); this.closeMessageMenu();
+            if (isOwner) return;
             try {
                 const page = await messageApi.getHistory(this.conversationId, null, 1);
                 if (this.disposed || epoch !== this.historyEpoch) return;
@@ -3269,6 +3274,7 @@ export default {
         },
 
         async handleGroupPrimaryAction() {
+            if (this.groupActionPending) return;
             showModal({
                 title: this.isGroupOwner ? '解散群聊' : '退出群聊',
                 content: this.isGroupOwner ? '解散后群成员将无法继续访问该群聊，确定继续吗？' : '退出后将不再接收该群的消息，确定退出吗？',
@@ -3277,10 +3283,13 @@ export default {
                         return;
                     }
 
+                    if (this.groupActionPending) return;
+                    this.groupActionPending = true;
                     try {
                         if (this.isGroupOwner) {
-                            await conversationApi.remove(this.conversationId, true);
-                            showToast('群聊已解散', 'success');
+                            const result = await conversationApi.remove(this.conversationId, true);
+                            await this.applyGroupDissolution({ isOwner: true });
+                            showToast(result.message || '群聊已解散', 'success');
                         } else {
                             await conversationApi.leave(this.conversationId);
                             showToast('已退出群聊', 'success');
@@ -3292,6 +3301,8 @@ export default {
                     } catch (error) {
                         console.error('处理群聊操作失败', error);
                         showToast(error.message || '操作失败');
+                    } finally {
+                        this.groupActionPending = false;
                     }
                 }
             });

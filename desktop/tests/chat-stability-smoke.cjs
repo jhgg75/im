@@ -244,6 +244,41 @@ const { _electron: electron } = require('playwright');
                 await page.locator('.directory-item').filter({ hasText: group.title }).waitFor();
                 assert.equal(await page.locator('.directory-item').filter({ hasText: missed.title }).count(), 0);
             });
+            const ownerMobile = await api(null, '/api/auth/login', { username: reader.username, password, clientType: 'mobile' });
+            const owned = await api(ownerMobile, '/api/conversations/group', { title: '群主按钮解散回归', initialMembers: [sender.userId] });
+            await page.locator('.uni-tabbar__item').nth(0).click();
+            await page.locator('.conversation-row').filter({ hasText: owned.title }).click();
+            await page.locator('.more-btn').click();
+            const dissolveButton = page.locator('.detail-danger-btn');
+            assert.equal((await dissolveButton.textContent()).trim(), '解散群聊');
+            await dissolveButton.click();
+            await page.locator('.uni-modal').waitFor();
+            const [deleteResponse] = await Promise.all([
+                page.waitForResponse(response => new URL(response.url()).pathname === '/api/conversations/' + owned.id && response.request().method() === 'DELETE'),
+                page.locator('.uni-modal__btn_primary').click()
+            ]);
+            await check('the real owner confirmation sends the dissolve query and removes the group for both members', async () => {
+                assert.equal(new URL(deleteResponse.url()).searchParams.get('dissolveGroup'), 'true');
+                assert.equal((await deleteResponse.json()).data.message, '群聊已解散');
+                for (const member of [ownerMobile, sender]) assert(!(await api(member, '/api/conversations/groups')).some(item => item.id === owned.id));
+                assert((await api(sender, '/api/conversations/' + owned.id)).isDissolved);
+                await assert.rejects(() => send(sender, owned.id, '解散后不允许发送'));
+            });
+            const ownerRemote = await api(ownerMobile, '/api/conversations/group', { title: '群主跨端解散回归', initialMembers: [sender.userId] });
+            await window.evaluate(window => window.setSize(390, 844));
+            await page.goto(webBase + '/#/pages/chat/chat?id=' + ownerRemote.id);
+            await page.locator('.more-btn').waitFor();
+            await api(ownerMobile, '/api/conversations/' + ownerRemote.id, { dissolveGroup: true }, 'DELETE');
+            await check('the owner other session also becomes read-only when a legacy client dissolves the group', async () => {
+                await page.locator('.composer-restricted').filter({ hasText: '群聊已解散' }).waitFor();
+                assert.equal(await page.locator('.composer-input').count(), 0);
+                assert.equal(await page.locator('.more-btn').count(), 0);
+            });
+            await page.goto(webBase + '/#/pages/group/list/list');
+            await check('the mobile joined-group directory excludes every dissolution notice', async () => {
+                await page.locator('.group-row').filter({ hasText: group.title }).waitFor();
+                for (const deletedGroup of [lifecycle, missed, owned, ownerRemote]) assert.equal(await page.locator('.group-row').filter({ hasText: deletedGroup.title }).count(), 0);
+            });
         }
         console.log('Diagnostics directory: ' + work);
         if (process.argv.includes('--baseline')) assert(failures.length >= 2, 'Expected the reported regressions in the baseline');

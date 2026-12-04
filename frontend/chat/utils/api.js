@@ -178,9 +178,7 @@ export const conversationApi = {
     },
 
     remove(conversationId, dissolveGroup = false) {
-        return request.delete(`/api/conversations/${conversationId}`, {
-            dissolveGroup
-        });
+        return request.delete(`/api/conversations/${conversationId}?dissolveGroup=${dissolveGroup ? 'true' : 'false'}`);
     }
 };
 

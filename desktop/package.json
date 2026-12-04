@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.35",
+  "version": "1.0.36",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["按参考图调整 PC 语音气泡的宽度、高度、圆角、尖角、时长字体及头像间距。", "重绘声源和两道声波曲线，保持三段播放动画及停止复位行为。"],
+  "desktopReleaseNotes": ["修复解散群聊被误处理为删除个人会话的问题，服务端同时兼容旧客户端请求。", "解散后停止发送并移出群目录，群主另一端同步停用；群成员在线或离线均可收到持久解散提示。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
