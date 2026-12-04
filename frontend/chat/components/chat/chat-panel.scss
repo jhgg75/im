@@ -384,6 +384,7 @@
 }
 
 .voice-message {
+    box-sizing: border-box;
     min-width: 180rpx;
     height: 72rpx;
     padding: 0 26rpx;
@@ -453,6 +454,21 @@
     border-width: 3rpx;
     border-radius: 0 999rpx 999rpx 0;
     opacity: 1;
+}
+
+.voice-message-svg {
+    overflow: visible;
+}
+
+.voice-message-svg .voice-message-source {
+    fill: currentColor;
+}
+
+.voice-message-svg .voice-message-wave {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
 }
 
 .voice-message.is-playing .voice-message-wave-one {
@@ -1648,10 +1664,18 @@
     .chat-top .back-btn { margin-right: 10px; }
     .message-stack-wrap { padding: 18px 22px 0; }
     .message-row { gap: 12px; margin-bottom: 20px; animation: none; }
+    .message-row.voice-message-row { gap: 14px; }
     .avatar { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 4px; font-size: 14px; }
     .sender { margin-bottom: 5px; font-size: 12px; font-weight: 400; }
     .bubble { width: fit-content; box-sizing: border-box; padding: 7px 11px; border-radius: 5px; font-size: var(--im-chat-font-size, 14px); line-height: 1.6; }
     .bubble.media { padding: 0; }
+    .bubble.voice-bubble { border-radius: 6px; }
+    .voice-message { min-width: 84px; height: 36px; padding: 0 14px; gap: 6px; border-radius: 6px; cursor: pointer; }
+    .voice-message-icon { flex-basis: 16px; width: 16px; height: 16px; color: var(--wx-text); }
+    .voice-duration { font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif; font-size: 15px; line-height: 20px; }
+    .bubble.voice-bubble::before { top: 11.5px; border-top-width: 6px; border-bottom-width: 6px; }
+    .bubble:not(.mine).voice-bubble::before { left: -5px; border-right-width: 6px; }
+    .bubble.mine.voice-bubble::before { right: -5px; border-left-width: 6px; }
     .bubble:not(.media)::before { top: 11px; border-top-width: 4px; border-bottom-width: 4px; }
     .bubble:not(.mine):not(.media)::before { left: -5px; border-right-width: 6px; }
     .bubble.mine:not(.media)::before { right: -5px; border-left-width: 6px; }

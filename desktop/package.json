@@ -1,8 +1,8 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.34",
+  "version": "1.0.35",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["语音播放时显示声波逐段循环动画，结束、停止、缓冲或失败时自动复位。", "同时只播放一条语音，再次点击可停止；切换会话、录音或撤回消息时及时停止播放。"],
+  "desktopReleaseNotes": ["按参考图调整 PC 语音气泡的宽度、高度、圆角、尖角、时长字体及头像间距。", "重绘声源和两道声波曲线，保持三段播放动画及停止复位行为。"],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",

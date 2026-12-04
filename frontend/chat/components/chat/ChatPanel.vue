@@ -94,7 +94,7 @@
                     <template v-for="(item, index) in messages" :key="item.id">
                         <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ $ui(formatDateTime(item.createdAt)) }}</text>
                         <view v-if="Number(item.type) === 99" :id="`message-${item.id}`" class="system-message" :class="{ highlighted: highlightedMessageId === item.id }"><text>{{ item.content }}</text></view>
-                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id, 'history-message': historyMessageIds.has(item.id) }">
+                        <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id, 'history-message': historyMessageIds.has(item.id), 'voice-message-row': Number(item.type) === 4 && !item.recalledAt }">
                             <view v-if="item.senderId !== currentUserId" class="avatar"
                                 @tap="openMessageSenderDetail(item, $event)"
                                 @contextmenu="handleMessageContextMenu($event, item, 'avatar')"
@@ -152,11 +152,11 @@
                                             @click.stop="playVoiceMessage(item)"
                                             @keydown.enter.stop.prevent="!$event.repeat && playVoiceMessage(item)"
                                             @keydown.space.stop.prevent="!$event.repeat && playVoiceMessage(item)">
-                                            <view class="voice-message-icon">
-                                                <text class="voice-message-source"></text>
-                                                <text class="voice-message-wave voice-message-wave-one"></text>
-                                                <text class="voice-message-wave voice-message-wave-two"></text>
-                                            </view>
+                                            <svg class="voice-message-icon voice-message-svg" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                                <circle class="voice-message-source" cx="3.2" cy="8" r="1.1" />
+                                                <path class="voice-message-wave voice-message-wave-one" d="M6 4.6 C8 6.3 8 9.7 6 11.4" />
+                                                <path class="voice-message-wave voice-message-wave-two" d="M9 1 C12.8 4.8 12.8 11.2 9 15" />
+                                            </svg>
                                             <text class="voice-duration">{{ getVoiceDurationText(item) }}</text>
                                         </div>
                                         <!-- #endif -->
