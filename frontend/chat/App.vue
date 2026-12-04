@@ -2,7 +2,7 @@
 import signalr from './utils/signalr.js';
 import { getToken, getUserInfo, invalidateChatSession } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
-import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest } from './utils/notifications.js';
+import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest, initializeMessageSound, disposeMessageSound } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
 import { tokenSessionId } from './utils/clientSession.js';
 import { conversationApi, momentApi } from './utils/api.js';
@@ -20,9 +20,11 @@ export default {
         syncLanguageNavigation();
         // #ifdef H5
         if (window.imDesktop?.hasTitleBarOverlay) document.documentElement.classList.add('desktop-window-overlay');
+        if (window.imDesktop?.hasWindowMaterial) document.documentElement.classList.add('desktop-window-material');
         // #endif
         initializeAppearance();
         initializeDesktopPreferences();
+        initializeMessageSound();
         // #ifdef H5
         this.stopDesktopUpdates = initializeDesktopUpdates();
         this.stopTrayActions = window.imDesktop?.onTrayAction?.(this.handleDesktopTrayAction);
@@ -59,6 +61,7 @@ export default {
         this.stopTrayActions?.();
         this.stopDesktopUpdates?.();
         disposeAppearance();
+        disposeMessageSound();
         signalr.off('ReceiveMessage', this.handleGlobalMessage);
         signalr.off('ConversationChanged', this.handleGlobalGroupChange);
         signalr.off('FriendRequestChanged', this.handleFriendRequestNotice);
@@ -216,8 +219,12 @@ button {
 }
 
 /* #ifdef H5 */
-.desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; background: var(--wx-window-chrome, var(--wx-rail)); -webkit-app-region: drag; }
-.desktop-window-overlay::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 999; background: var(--wx-window-chrome, var(--wx-rail)); pointer-events: none; }
+.desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; -webkit-app-region: drag; }
+.desktop-window-overlay::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 999; background: var(--wx-window-chrome, var(--wx-rail)); backdrop-filter: blur(24px) saturate(1.12); -webkit-backdrop-filter: blur(24px) saturate(1.12); pointer-events: none; }
+html.desktop-window-material,
+html.desktop-window-material body,
+html.desktop-window-material uni-app,
+html.desktop-window-material uni-page-body { background: transparent; }
 html.desktop-window-overlay body { padding-top: 30px; box-sizing: border-box; }
 html.desktop-window-overlay uni-app, html.desktop-window-overlay uni-page, html.desktop-window-overlay uni-page-wrapper, html.desktop-window-overlay uni-page-body { height: calc(100dvh - 30px); min-height: 0; }
 html.desktop-window-overlay .page-shell, html.desktop-window-overlay .page-shell.desktop, html.desktop-window-overlay .discover-page.desktop { height: calc(100dvh - 30px); min-height: calc(100dvh - 30px); }
@@ -369,6 +376,8 @@ uni-page-body {
         right: auto;
         width: var(--im-desktop-rail);
         background: var(--wx-rail);
+        backdrop-filter: blur(24px) saturate(1.12);
+        -webkit-backdrop-filter: blur(24px) saturate(1.12);
         border-right: 1px solid var(--wx-line);
         z-index: 2;
     }
@@ -380,7 +389,7 @@ uni-page-body {
         justify-content: flex-start;
         gap: 4px;
         padding-top: 67px;
-        background: var(--wx-rail) !important;
+        background: transparent !important;
     }
 
     .uni-tabbar-bottom .uni-tabbar__item { flex: 0 0 auto; }

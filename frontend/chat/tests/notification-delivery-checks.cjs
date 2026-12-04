@@ -22,15 +22,16 @@ async function run(platform) {
     }
     assert.deepEqual(calls, { alerts: 0, permissions: 0, pushes: 0 });
     await options.notifyIncomingMessage({ shouldNotify: true, content: '@提醒' });
-    assert.equal(platform === 'h5' ? calls.alerts : calls.pushes, 1);
+    assert.equal(platform === 'h5' ? calls.alerts : calls.pushes, platform === 'h5' ? 0 : 1);
 }
 (async () => {
     await run('h5'); await run('app-plus');
     shared.initPreContext('h5');
     const code = shared.preJs(source).replace(/export /g, '');
     const attention = [];
-    const desktop = new Function('window', 'document', code + '; return {notifyIncomingMessage, notifyIncomingFriendRequest};')(
-        { imDesktop: { notifyIncomingMessage: (sender, preview) => attention.push({ sender, preview }) } }, { visibilityState: 'visible' });
+    const desktop = new Function('window', 'document', 'uni', code + '; return {notifyIncomingMessage, notifyIncomingFriendRequest};')(
+        { imDesktop: { notifyIncomingMessage: (sender, preview) => attention.push({ sender, preview }) } }, { visibilityState: 'visible' },
+        { getStorageSync: () => false });
     await desktop.notifyIncomingMessage({ shouldNotify: false });
     await desktop.notifyIncomingFriendRequest({ isNewRequest: false, pendingReceivedCount: 2 });
     assert.equal(attention.length, 0, 'Muted messages and request status changes do not flash');
