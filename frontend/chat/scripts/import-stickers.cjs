@@ -26,10 +26,22 @@ function dimensions(bytes) {
     const catalog = JSON.parse(await fs.readFile(catalogPath, 'utf8'));
     if (catalog.source !== 'https://github.com/zhaoolee/ChineseBQB' || !/^[a-f0-9]{40}$/.test(catalog.sourceCommit)) throw Error('Unpinned source');
     const items = catalog.packs.flatMap(pack => pack.items);
-    let next = 0, total = 0;
+    const assets = JSON.parse(await fs.readFile(path.join(root, 'backend/IMApp/src/IMApp.HttpApi.Host/Resources/sticker-assets.json'), 'utf8'));
+    const byName = new Map(assets.map(asset => [asset.name, asset]));
+    const originals = new Map(assets.filter(asset => !asset.thumbnail).map(asset => [asset.sha256, asset]));
+    if (new Set(items.map(item => item.id)).size !== items.length || byName.size !== assets.length) throw Error('Duplicate catalog entries');
+    let next = 0, total = 0, local = 0, remote = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
         for (;;) {
             const item = items[next++]; if (!item) break;
+            if (!/^[a-f0-9]{64}$/.test(item.sha256) || !/^[a-f0-9]{40}$/.test(item.gitBlob) || item.width < 1 || item.height < 1 || item.size < 1 || item.size > 20 * 1024 * 1024) throw Error('Invalid metadata: ' + item.id);
+            const asset = originals.get(item.sha256);
+            if (!asset || asset.sha256 !== item.sha256 || asset.gitBlob !== item.gitBlob || asset.size !== item.size || asset.width !== item.width || asset.height !== item.height) throw Error('Invalid original mapping: ' + item.id);
+            if (!/^\/api\/stickers\/assets\/thumb-[a-f0-9]{64}\.webp$/.test(item.thumbnailUrl) || !byName.get(item.thumbnailUrl.split('/').pop())?.thumbnail) throw Error('Invalid thumbnail mapping: ' + item.id);
+            if (item.url.startsWith('/api/stickers/assets/')) {
+                if (item.url !== '/api/stickers/assets/' + asset.name) throw Error('Invalid original URL: ' + item.id);
+                remote++; continue; // Original bytes are verified by the server on first fetch, never bundled into every build.
+            }
             if (!/^\/static\/stickers\/[a-f0-9]{40}\.(jpg|jpeg|png|gif)$/.test(item.url) || !/^[a-f0-9]{40}$/.test(item.gitBlob)) throw Error('Invalid local path');
             const target = path.join(root, 'frontend/chat', item.url.slice(1));
             let bytes;
@@ -54,8 +66,9 @@ function dimensions(bytes) {
                 await fs.writeFile(target, bytes); Object.assign(item, { width, height, sha256: hash });
             } else if (item.sha256 !== hash || item.width !== width || item.height !== height) throw Error('Stale catalog: ' + item.id);
             total += bytes.length;
+            local++;
         }
     }));
     if (process.argv.includes('--download')) await fs.writeFile(catalogPath, JSON.stringify(catalog, null, 2) + '\n');
-    console.log(`PASS: ${catalog.packs.length} packs, ${items.length} authenticated images, ${total} bytes; dimensions and SHA-256 checked`);
+    console.log(`PASS: ${catalog.packs.length} packs, ${items.length} entries; ${local} bundled images (${total} bytes) verified, ${remote} on-demand originals and ${assets.length} immutable asset mappings checked`);
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -59,12 +59,31 @@ public sealed class StickerLibraryStore : IStickerCatalog, IStickerSelectionStor
             try
             {
                 await File.WriteAllTextAsync(temporary, _protector.Protect(JsonSerializer.Serialize(saved, Json), Purpose(userId)), cancellationToken);
-                File.Move(temporary, path, true);
+                await ReplaceAsync(temporary, path, cancellationToken);
             }
             finally { File.Delete(temporary); }
             return saved;
         }
         finally { gate.Release(); }
+    }
+
+    private static async Task ReplaceAsync(string temporary, string path, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporary, path, true);
+                return;
+            }
+            catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                (error is UnauthorizedAccessException || error is IOException && (error.HResult & 0xffff) is 32 or 33))
+            {
+                // Windows can briefly retain a replace/delete handle after a concurrent reader.
+                // Keep the previous encrypted revision intact until an atomic replacement succeeds.
+                await Task.Delay(15 * (attempt + 1) * (attempt + 1), cancellationToken);
+            }
+        }
     }
 
     private string SelectionPath(Guid userId) => userId == Guid.Empty ? throw new ArgumentException("账号无效") : Path.Combine(_root, userId.ToString("N") + ".enc");

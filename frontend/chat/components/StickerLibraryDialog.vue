@@ -5,29 +5,29 @@
             <view class="library-search"><UiIcon name="search" /><input v-model="keyword" :placeholder="$ui('搜索表情或表情包')" :aria-label="$ui('搜索表情或表情包')" maxlength="70" /></view>
             <view class="library-body">
                 <scroll-view scroll-y class="library-sidebar">
-                    <text class="library-section">{{ $ui('精选表情包') }}</text>
-                    <button v-for="pack in packs" :key="pack.id" class="library-nav" :class="{ selected: selected === pack.id }" @tap="choose(pack.id)"><image :src="pack.items[0]?.url" mode="aspectFit" /><text>{{ $ui(pack.name) }}</text></button>
                     <view class="library-group-heading"><text class="library-section">{{ $ui('我的分组') }}</text><button :disabled="state.saving" :aria-label="$ui('新建分组')" @tap="newGroup"><UiIcon name="plus" /></button></view>
-                    <button v-for="group in state.groups" :key="group.id" class="library-nav" :class="{ selected: selected === 'group:' + group.id }" @tap="choose('group:' + group.id)"><image v-if="allItems[group.stickerIds[0]]" :src="allItems[group.stickerIds[0]].url" mode="aspectFit" /><UiIcon v-else name="smile" /><text>{{ group.name }}</text></button>
+                    <button v-for="group in state.groups" :key="group.id" class="library-nav" :class="{ selected: selected === 'group:' + group.id }" @tap="choose('group:' + group.id)"><image v-if="allItems[group.stickerIds[0]]" :src="allItems[group.stickerIds[0]].thumbnailUrl || allItems[group.stickerIds[0]].url" mode="aspectFit" lazy-load /><UiIcon v-else name="smile" /><text>{{ group.name }}</text></button>
+                    <text class="library-section">{{ $ui('全部表情包') }}</text>
+                    <button v-for="pack in packs" :key="pack.id" class="library-nav" :class="{ selected: selected === pack.id || !selected && currentPack?.id === pack.id }" @tap="choose(pack.id)"><image :src="pack.cover?.thumbnailUrl || pack.cover?.url" mode="aspectFit" lazy-load /><text>{{ $ui(pack.name) }}</text></button>
                 </scroll-view>
                 <view class="library-content">
-                    <view class="library-heading"><view class="library-heading-text"><text>{{ currentGroup ? currentGroup.name : $ui(keyword ? '搜索结果' : currentPack?.name || '精选表情包') }}</text><text class="library-count">{{ $ui('{count} 张', { count: items.length }) }}</text></view><button v-if="currentPack && !keyword" class="library-action" :disabled="state.saving || packAdded" @tap="addPack">{{ packAdded ? $ui('已添加') : $ui('添加整组') }}</button><template v-if="currentGroup"><button class="library-icon-action" :disabled="state.saving" :aria-label="$ui('重命名分组')" @tap="renameGroup"><UiIcon name="edit" /></button><button class="library-icon-action library-danger" :disabled="state.saving" :aria-label="$ui('删除分组')" @tap="deleteGroup"><UiIcon name="trash" /></button></template></view>
+                    <view class="library-heading"><view class="library-heading-text"><text>{{ currentGroup ? currentGroup.name : $ui(keyword ? '搜索结果' : currentPack?.name || '精选表情包') }}</text><text class="library-count">{{ $ui('{count} 张', { count: totalCount }) }}</text></view><button v-if="currentPack && !keyword" class="library-action" :disabled="state.saving || packAdding || packAdded" @tap="addPack">{{ packAdded ? $ui('已添加') : $ui('添加整组') }}</button><template v-if="currentGroup"><button class="library-icon-action" :disabled="state.saving" :aria-label="$ui('重命名分组')" @tap="renameGroup"><UiIcon name="edit" /></button><button class="library-icon-action library-danger" :disabled="state.saving" :aria-label="$ui('删除分组')" @tap="deleteGroup"><UiIcon name="trash" /></button></template></view>
                     <LoadingSkeleton v-if="state.loading && !state.loaded" :label="$ui('正在加载表情')" :rows="4" />
                     <view v-else-if="state.error" class="library-error" role="alert"><text>{{ $ui(state.error) }}</text><button :disabled="state.loading" @tap="refresh">{{ $ui('重试') }}</button></view>
-                    <scroll-view scroll-y class="library-items">
-                        <view class="library-grid"><view v-for="item in items" :key="item.id" class="library-tile"><button class="library-image" :title="item.name" :aria-label="$ui('预览表情 {name}', { name: item.name })" @tap="preview = item"><image :src="item.url" :alt="item.name" mode="aspectFit" lazy-load /></button><view class="library-caption"><text>{{ item.name }}</text><button :disabled="state.saving" :aria-label="currentGroup ? $ui('移出分组') : $ui('加入分组')" :title="currentGroup ? $ui('移出分组') : $ui('加入分组')" @tap="currentGroup ? removeItem(item) : addItem(item)"><UiIcon :name="currentGroup ? 'close' : 'plus'" /></button></view></view></view>
-                        <text v-if="!items.length && !state.loading" class="library-empty">{{ keyword ? $ui('没有匹配的表情') : $ui('分组还没有表情，去左侧表情包挑选吧') }}</text>
+                    <scroll-view scroll-y class="library-items" :scroll-top="scrollTop">
+                        <view class="library-grid"><view v-for="item in items" :key="item.id" class="library-tile"><button class="library-image" :title="item.name" :aria-label="$ui('预览表情 {name}', { name: item.name })" @tap="preview = item"><StickerImage :src="item.thumbnailUrl || item.url" :alt="item.name" /></button><view class="library-caption"><text>{{ item.name }}</text><button :disabled="state.saving" :aria-label="currentGroup ? $ui('移出分组') : $ui('加入分组')" :title="currentGroup ? $ui('移出分组') : $ui('加入分组')" @tap="currentGroup ? removeItem(item) : addItem(item)"><UiIcon :name="currentGroup ? 'close' : 'plus'" /></button></view></view></view>
+                        <view v-if="itemsError" class="library-error" role="alert"><text>{{ $ui(itemsError) }}</text><button @tap="loadItems(true)">{{ $ui('重试') }}</button></view><LoadingSkeleton v-if="loadingVisible && !items.length" :label="$ui('正在加载表情')" :rows="3" dense /><button v-if="items.length < totalCount" class="library-load-more" :disabled="itemsLoading" @tap="loadItems(false)">{{ itemsLoading ? $ui('加载中…') : $ui('加载更多（{loaded}/{total}）', { loaded: items.length, total: totalCount }) }}</button><text v-if="!items.length && !state.loading && !itemsLoading && !itemsError" class="library-empty">{{ keyword ? $ui('没有匹配的表情') : $ui('分组还没有表情，去左侧表情包挑选吧') }}</text>
                     </scroll-view>
                 </view>
             </view>
-            <view class="library-footer"><text>{{ state.saving ? $ui('保存中…') : $ui('已添加的分组会同步到其他设备') }}</text><text class="library-source">ChineseBQB</text></view>
+            <view class="library-footer"><text>{{ state.saving ? $ui('保存中…') : $ui('已添加的分组会同步到其他设备') }}</text><text class="library-source">{{ $ui('{groups} 组 · {count} 张', { groups: packs.length, count: state.catalog?.totalCount || 0 }) }}</text></view>
         </view>
         <view v-if="preview || editing || adding" class="library-sub-overlay" @tap.stop="dismissSub">
             <view class="library-sub-dialog" role="dialog" :aria-label="$ui(preview ? '预览表情' : editing ? '编辑分组' : '加入分组')" @tap.stop>
                 <view class="library-top"><text>{{ $ui(preview ? '预览表情' : editing ? '编辑分组' : '加入分组') }}</text><button :disabled="state.saving" :aria-label="$ui('关闭')" @tap="dismissSub"><UiIcon name="close" /></button></view>
-                <template v-if="preview"><image class="library-preview" :src="preview.url" :alt="preview.name" mode="aspectFit" /><text class="library-preview-name">{{ preview.name }}</text><view class="library-sub-actions"><button class="library-action" :disabled="busy" @tap="$emit('select', preview)">{{ busy ? $ui('发送中…') : $ui('发送') }}</button><button :disabled="state.saving" @tap="addItem(preview)">{{ $ui('加入分组') }}</button></view></template>
+                <template v-if="preview"><StickerImage class="library-preview" :src="preview.url" :alt="preview.name" /><text class="library-preview-name">{{ preview.name }}</text><view class="library-sub-actions"><button class="library-action" :disabled="busy" @tap="$emit('select', preview)">{{ busy ? $ui('发送中…') : $ui('发送') }}</button><button :disabled="state.saving" @tap="addItem(preview)">{{ $ui('加入分组') }}</button></view></template>
                 <template v-else-if="editing"><input v-model="groupName" class="library-name-input" maxlength="24" :aria-label="$ui('分组名称')" :placeholder="$ui('分组名称')" :disabled="state.saving" @confirm="saveGroup" /><view class="library-sub-actions"><button class="library-action" :disabled="state.saving || !groupName.trim()" @tap="saveGroup">{{ state.saving ? $ui('保存中…') : $ui('保存') }}</button><button :disabled="state.saving" @tap="dismissSub">{{ $ui('取消') }}</button></view></template>
-                <template v-else-if="adding"><image class="library-add-preview" :src="adding.url" mode="aspectFit" /><scroll-view scroll-y class="library-targets"><button v-for="group in state.groups" :key="group.id" :disabled="state.saving || group.stickerIds.includes(adding.id)" @tap="addToGroup(group)"><text>{{ group.name }}</text><text>{{ group.stickerIds.includes(adding.id) ? $ui('已添加') : '+' }}</text></button></scroll-view><input v-model="groupName" class="library-name-input" maxlength="24" :aria-label="$ui('新分组名称')" :placeholder="$ui('输入新分组名称')" :disabled="state.saving" @confirm="createAndAdd" /><view class="library-sub-actions"><button class="library-action" :disabled="state.saving || !groupName.trim()" @tap="createAndAdd">{{ $ui('新建并添加') }}</button><button :disabled="state.saving" @tap="dismissSub">{{ $ui('取消') }}</button></view></template>
+                <template v-else-if="adding"><StickerImage class="library-add-preview" :src="adding.thumbnailUrl || adding.url" :alt="adding.name" /><scroll-view scroll-y class="library-targets"><button v-for="group in state.groups" :key="group.id" :disabled="state.saving || group.stickerIds.includes(adding.id)" @tap="addToGroup(group)"><text>{{ group.name }}</text><text>{{ group.stickerIds.includes(adding.id) ? $ui('已添加') : '+' }}</text></button></scroll-view><input v-model="groupName" class="library-name-input" maxlength="24" :aria-label="$ui('新分组名称')" :placeholder="$ui('输入新分组名称')" :disabled="state.saving" @confirm="createAndAdd" /><view class="library-sub-actions"><button class="library-action" :disabled="state.saving || !groupName.trim()" @tap="createAndAdd">{{ $ui('新建并添加') }}</button><button :disabled="state.saving" @tap="dismissSub">{{ $ui('取消') }}</button></view></template>
                 <text v-if="subError || state.error" class="library-sub-error" role="alert">{{ $ui(subError || state.error) }}</text>
             </view>
         </view>
@@ -35,25 +35,21 @@
 </template>
 <script>
 import UiIcon from './UiIcon.vue';
+import StickerImage from './StickerImage.vue';
 import { showModal } from '@/utils/request.js';
-import { stickerLibrary, loadStickerLibrary, saveStickerGroups, stickerItems, cloneStickerGroups } from '@/utils/stickerLibrary.js';
+import { stickerLibrary, loadStickerLibrary, saveStickerGroups, stickerItems, cloneStickerGroups, loadStickerPage, resolveStickerItems, getStickerPackIds } from '@/utils/stickerLibrary.js';
 let groupCounter = 0;
 const newId = () => 'custom-' + Date.now().toString(36) + '-' + (++groupCounter).toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 export default {
-    components: { UiIcon }, props: { busy: Boolean }, emits: ['close', 'select'],
-    data() { return { state: stickerLibrary, selected: '', keyword: '', preview: null, editing: '', adding: null, groupName: '', subError: '' }; },
+    components: { UiIcon, StickerImage }, props: { busy: Boolean }, emits: ['close', 'select'],
+    data() { return { state: stickerLibrary, selected: '', keyword: '', preview: null, editing: '', adding: null, groupName: '', subError: '', items: [], totalCount: 0, itemsLoading: false, loadingVisible: false, itemsError: '', requestEpoch: 0, currentPage: 0, scrollTop: 0, packAdding: false, removed: false }; },
     computed: {
         packs() { return this.state.catalog?.packs || []; }, allItems() { return stickerItems(); },
         currentPack() { return this.packs.find(pack => pack.id === this.selected) || (!this.selected ? this.packs[0] : null); },
         currentGroup() { return this.state.groups.find(group => 'group:' + group.id === this.selected); },
-        items() {
-            const keyword = this.keyword.trim().toLowerCase();
-            if (keyword && !this.currentGroup) return this.packs.flatMap(pack => pack.items.filter(item => (item.name + ' ' + pack.name + ' ' + this.$ui(pack.name)).toLowerCase().includes(keyword)));
-            const source = this.currentGroup ? this.currentGroup.stickerIds.map(id => this.allItems[id]).filter(Boolean) : this.currentPack?.items || [];
-            return keyword ? source.filter(item => item.name.toLowerCase().includes(keyword)) : source;
-        },
-        packAdded() { return this.currentPack && this.state.groups.some(group => group.id === 'pack-' + this.currentPack.id && this.currentPack.items.every(item => group.stickerIds.includes(item.id))); }
+        packAdded() { return this.currentPack && this.state.groups.some(group => group.id === 'pack-' + this.currentPack.id && group.stickerIds.filter(id => id.startsWith(this.currentPack.id + '-')).length >= this.currentPack.count); }
     },
+    watch: { selected() { this.loadItems(true); }, keyword() { clearTimeout(this.searchTimer); this.searchTimer = setTimeout(() => this.loadItems(true), 220); }, 'state.groups': { deep: true, handler() { if (this.currentGroup) this.loadItems(true); } } },
     mounted() {
         this.refresh(); uni.$on('sticker-library-changed', this.onChanged);
         // #ifdef H5
@@ -61,23 +57,49 @@ export default {
         // #endif
     },
     beforeUnmount() {
+        this.removed = true; this.requestEpoch++; clearTimeout(this.searchTimer); clearTimeout(this.loadingTimer);
         uni.$off('sticker-library-changed', this.onChanged);
         // #ifdef H5
         window.removeEventListener('keydown', this.onKey);
         // #endif
     },
     methods: {
-        refresh() { return loadStickerLibrary(true); }, onChanged(payload) { if (payload.revision > this.state.revision) this.refresh(); },
-        choose(id) { this.selected = id; this.keyword = ''; },
+        async refresh() { await loadStickerLibrary(true); if (!this.removed) await this.loadItems(true); }, onChanged(payload) { if (payload.revision > this.state.revision) this.refresh(); },
+        choose(id) { this.keyword = ''; this.selected = id; },
+        async loadItems(reset = true) {
+            if (!this.state.loaded || this.removed || !reset && this.itemsLoading) return;
+            clearTimeout(this.searchTimer); clearTimeout(this.loadingTimer);
+            const epoch = ++this.requestEpoch, page = reset ? 1 : this.currentPage + 1;
+            this.itemsLoading = true; this.itemsError = ''; this.loadingVisible = false;
+            this.loadingTimer = setTimeout(() => { if (epoch === this.requestEpoch) this.loadingVisible = true; }, 180);
+            if (reset) { this.items = []; this.totalCount = 0; this.currentPage = 0; this.scrollTop = 1; this.$nextTick(() => { this.scrollTop = 0; }); }
+            try {
+                const keyword = this.keyword.trim(), group = this.currentGroup;
+                let result;
+                if (group) {
+                    const all = await resolveStickerItems(keyword ? group.stickerIds : group.stickerIds.slice(0, page * 48));
+                    const matches = keyword ? all.filter(item => item.name.toLowerCase().includes(keyword.toLowerCase())) : all;
+                    result = { items: matches.slice((page - 1) * 48, page * 48), totalCount: keyword ? matches.length : group.stickerIds.length };
+                } else result = await loadStickerPage({ packId: keyword ? undefined : this.currentPack?.id, keyword, pageNumber: page, pageSize: 48 });
+                if (this.removed || epoch !== this.requestEpoch) return;
+                this.items = reset ? result.items : [...this.items, ...result.items]; this.totalCount = result.totalCount; this.currentPage = page;
+            } catch (error) { if (!this.removed && epoch === this.requestEpoch) this.itemsError = error.message || '表情加载失败'; }
+            finally { if (epoch === this.requestEpoch) { this.itemsLoading = false; this.loadingVisible = false; clearTimeout(this.loadingTimer); } }
+        },
         close() { if (!this.state.saving && !this.busy) this.$emit('close'); },
         onKey(event) { if (event.key === 'Escape') { event.stopPropagation(); this.preview || this.editing || this.adding ? this.dismissSub() : this.close(); } },
         dismissSub() { if (!this.state.saving) { this.preview = null; this.editing = ''; this.adding = null; this.subError = ''; } },
         async addPack() {
-            const pack = this.currentPack; if (!pack) return;
-            const groups = cloneStickerGroups(), id = 'pack-' + pack.id, existing = groups.find(group => group.id === id);
-            if (existing) existing.stickerIds = [...new Set([...existing.stickerIds, ...pack.items.map(item => item.id)])];
-            else groups.push({ id, name: this.$ui(pack.name), stickerIds: pack.items.map(item => item.id) });
-            await saveStickerGroups(groups);
+            const pack = this.currentPack; if (!pack || this.packAdding) return;
+            this.packAdding = true;
+            try {
+                const detail = await getStickerPackIds(pack.id); if (this.removed) return;
+                const groups = cloneStickerGroups(), id = 'pack-' + pack.id, existing = groups.find(group => group.id === id);
+                if (existing) existing.stickerIds = [...new Set([...existing.stickerIds, ...detail.stickerIds])];
+                else groups.push({ id, name: this.$ui(pack.name).slice(0,24), stickerIds: detail.stickerIds });
+                await saveStickerGroups(groups);
+            } catch (error) { this.itemsError = error.message || '表情保存失败'; }
+            finally { this.packAdding = false; }
         },
         newGroup() { this.groupName = ''; this.editing = 'new'; this.subError = ''; },
         renameGroup() { this.groupName = this.currentGroup.name; this.editing = this.currentGroup.id; this.subError = ''; },
@@ -144,6 +166,7 @@ export default {
 .library-caption button:hover { background: var(--wx-conversation-selected); }
 .library-footer { display: flex; justify-content: space-between; gap: 8px; padding: 11px 18px; font-size: 11px; color: var(--wx-text-2); border-top: 1px solid var(--wx-line-soft); }
 .library-source { color: var(--wx-text-3); }
+.library-load-more { display: block; margin: 4px auto 16px; padding: 7px 18px; color: var(--wx-text-2); font-size: 12px; border-radius: 4px; background: var(--wx-card-muted); }
 .library-empty, .library-error { display: block; padding: 28px 18px; font-size: 13px; text-align: center; color: var(--wx-text-2); }
 .library-error button { font-size: 12px; padding: 4px 10px; }
 .library-sub-overlay { z-index: 1; }

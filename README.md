@@ -1,4 +1,45 @@
-# IM 即时通讯
+<div align="center">
+
+# IM
+
+一个共用业务逻辑的跨端即时通信项目。支持 Web、移动布局与 Windows 安装客户端。
+
+![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)
+![ABP](https://img.shields.io/badge/ABP-8.3.2-2563eb)
+![Vue](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)
+![Vben Admin](https://img.shields.io/badge/Vben_Admin-5.7.0-1677ff)
+![Electron](https://img.shields.io/badge/Electron-Windows-47848f?logo=electron&logoColor=white)
+
+[本地启动](#本地开发) · [后台说明](frontend/admin/README.md) · [部署](deploy/README.md) · [Windows 客户端](desktop/README.md) · [参与开发](CONTRIBUTING.md)
+
+</div>
+
+## 功能一览
+
+| 模块 | 当前能力 |
+| --- | --- |
+| 聊天 | 单聊、群聊、回复、撤回、历史分页、已读同步、免打扰与 @ 提醒 |
+| 文件与媒体 | 图片、GIF、视频、语音、拖拽和粘贴发送、账号级 SHA-256 秒传 |
+| 社交 | 好友申请、通讯录、朋友圈、点赞、评论回复和可见范围 |
+| 表情 | ChineseBQB 全量 115 组、5887 张，分页搜索、预览与个人分组跨端同步 |
+| Windows | 托盘提醒、本地加密缓存、独立图片预览、检查更新与差分下载 |
+| 管理台 | Vben Admin 框架、用户密码重置、管理员改密、封禁、群聊、反馈与版本发布 |
+
+## 页面预览
+
+以下为独立验收环境截图，展示数据均为测试数据。
+
+![Vben 用户管理](docs/images/admin-users.png)
+
+<details>
+<summary>查看更多页面</summary>
+
+![Vben 系统概览](docs/images/admin-overview.png)
+
+![ChineseBQB 表情库](docs/images/sticker-library.png)
+
+</details>
+
 
 ## 项目结构
 
@@ -15,7 +56,7 @@
 | `backend/IMApp/src/IMApp.HttpApi.Host` | ASP.NET Core 启动、认证、实时通知和附件存储 |
 | `backend/IMApp/src/IMApp.DbMigrator` | 独立数据库迁移入口 |
 | `frontend/chat` | uni-app IM 客户端，窄屏单列，宽屏 H5 三栏 |
-| `frontend/admin` | Vue 3 管理台，使用 Element Plus 和 [Pure Admin Table](https://github.com/pure-admin/pure-admin-table)，支持概览、用户、群聊和客户端版本管理 |
+| `frontend/admin` | Vben Admin 5.7.0 工作区，基于官方框架与 Ant Design Vue，管理用户、群聊、反馈和客户端版本 |
 | `desktop` | Electron Windows 安装版，加载 HTTPS PC 页面，参见 `desktop/README.md` |
 
 后端依赖版本统一在 `backend/IMApp/Directory.Build.props`。ABP Framework 8.3.2 负责应用模块、EF Core、工作单元、权限与 API 入口。聊天客户端使用现有用户表和 JWT 协议。管理台通过 `/api/admin/auth/login` 签发专用令牌，管理员权限由 ABP 按配置的用户 GUID 校验。
@@ -40,15 +81,15 @@ npm ci
 npm run dev:h5
 ```
 
-在另一终端启动独立的 Vue 3 管理台。管理台需要 Node.js 20.19+ 或 22.12+，开发服务器将后台请求代理至本机 58034 端口。
+在另一终端启动独立的 Vue 3 管理台。管理台需要 Node.js 22.18+ 或 24 与 pnpm 10.33.4，开发服务器将后台请求代理至本机 58034 端口。
 
 ```powershell
 cd frontend/admin
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-访问 [本地管理台](http://127.0.0.1:5174/)。
+访问 [本地管理台](http://127.0.0.1:5174/admin/)。
 
 ## Docker 与旧数据升级
 
@@ -103,6 +144,31 @@ Windows 客户端“通用 → 存储”可查看当前账号的缓存占用、�
 
 ## 可选表情包与附件秒传
 
-聊天表情面板右下角的“+”可打开 ChineseBQB 表情库。首批提供六组 101 张表情，可预览、整组添加、单张加入个人分组、创建或重命名分组及移除；已发送消息不受移除影响。个人选择在现有数据卷中按账号加密保存，跨 PC 和移动端同步；并发修改使用版本检查避免覆盖。经典表情与现有图片收藏入口继续保留。素材来源和固定版本见 `frontend/chat/static/stickers/README.md`。
+聊天表情面板右下角的“+”可打开 ChineseBQB 表情库。提供固定版本的全部 115 组 5887 张表情，可预览、整组添加、单张加入个人分组、创建或重命名分组及移除；已发送消息不受移除影响。个人选择在现有数据卷中按账号加密保存，跨 PC 和移动端同步；并发修改使用版本检查避免覆盖。经典表情与现有图片收藏入口继续保留。目录与个人分组按页加载，缩略图和原图通过服务端按需获取并持久缓存，不把整套原图打进每次安装包。旧版 101 张素材及已选分组继续兼容。素材来源和固定版本见 `frontend/chat/static/stickers/README.md`。
 
 新版上传会在流式加密存储时计算 SHA-256。再次选择相同内容、相同附件分类和扩展名时，先查询当前账号的上传索引；命中后无需重传文件正文，新的消息仍使用独立权限和下载票据，保留本次文件名。手选、拖拽、粘贴、图片、视频及语音共用上传入口。客户端无法计算哈希时继续正常上传；旧文件在新版首次上传后建立索引。跨账号不会因猜中哈希而获得附件，撤回、离群和账号权限仍实时校验。
+
+## 管理员密码操作
+
+用户管理提供“重置密码”，需输入并确认新密码；账号安全提供管理员本人改密，需验证当前密码。密码为 6 至 64 个字符，不允许与旧密码相同。成功后 PC、移动端、刷新令牌及旧后台会话全部失效，需重新登录；重启服务器后仍生效。已删除的用户不可操作，已授权管理员须由本人改密。
+
+## 开发与验证
+
+日常修改先提交 `dev`，完成验证后通过 `dev → main` 的 Pull Request 合并。详细约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+```powershell
+dotnet build backend/IMApp/IMApp.sln -c Release
+pnpm --dir frontend/admin --filter @vben/web-antd typecheck
+pnpm --dir frontend/admin build
+npm --prefix frontend/chat run build:h5
+npm --prefix desktop test
+node tests/acceptance/admin-password-acceptance.mjs --ui
+node tests/acceptance/stickers-upload-acceptance.mjs --ui
+```
+
+接口和界面验收使用独立 SQLite、随机凭据及独立 Electron 资料目录。更多场景见 [验收说明](tests/acceptance/README.md)。
+
+## 第三方来源
+
+- 管理框架来自 [vue-vben-admin v5.7.0](https://github.com/vbenjs/vue-vben-admin/tree/v5.7.0)，保留官方 MIT 许可与来源，见 [VBEN-SOURCE.md](frontend/admin/VBEN-SOURCE.md)。
+- 表情来自 [ChineseBQB](https://github.com/zhaoolee/ChineseBQB)，保留固定提交、内容哈希及原始路径。素材权利与开放数据说明见 [表情来源](frontend/chat/static/stickers/README.md)，不重新声明整套素材为 MIT 许可。

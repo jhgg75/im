@@ -1,0 +1,45 @@
+:root { font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+.admin-page { padding: 24px; min-width: 0; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.page-heading h1 { font-size: 22px; line-height: 1.5; font-weight: 650; margin: 0; color: hsl(var(--foreground)); }
+.page-heading p { margin: 4px 0 0; color: hsl(var(--muted-foreground)); line-height: 1.6; font-size: 13px; }
+.heading-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.surface { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 8px; }
+.search-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; padding: 20px; border-bottom: 1px solid hsl(var(--border)); }
+.search-toolbar .search-field { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+.search-field > label { font-size: 13px; color: hsl(var(--muted-foreground)); }
+.search-keyword { width: 280px; max-width: 100%; }
+.table-wrap { padding: 0 20px; min-width: 0; }
+.list-pagination { padding: 18px 20px; display: flex; justify-content: flex-end; }
+.ant-pagination { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 10px; }
+.view-alert { margin-bottom: 16px; }
+.record { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.record-meta { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.record-meta strong { font-weight: 600; overflow-wrap: anywhere; }
+.record-meta small, .secondary { color: hsl(var(--muted-foreground)); font-size: 12px; }
+.record-avatar { width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px; background: hsl(var(--primary) / .09); color: hsl(var(--primary)); display: grid; place-items: center; font-size: 15px; font-weight: 600; }
+.row-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.row-actions .ant-btn-link { padding: 0; height: 28px; }
+.dialog-target { display: flex; gap: 10px; align-items: center; padding: 12px; background: hsl(var(--muted) / .6); border-radius: 6px; margin-bottom: 18px; }
+.dialog-note { margin: 12px 0; color: hsl(var(--muted-foreground)); font-size: 13px; line-height: 1.65; }
+.ant-table-cell { overflow-wrap: anywhere; }
+.ant-table-wrapper .ant-table { background: transparent; }
+.ant-table-wrapper .ant-table-thead > tr > th { font-size: 13px; font-weight: 600; }
+.dialog-error { margin-bottom: 16px; }
+.account-card { max-width: 720px; padding: 24px; }
+.account-card h2 { font-size: 16px; font-weight: 600; margin: 0 0 20px; }
+.account-card .ant-form { max-width: 480px; }
+.ant-modal { max-width: calc(100vw - 32px); }
+@media (max-width: 767px) {
+ .admin-page { padding: 16px 12px; }
+ .page-heading { align-items: flex-start; flex-direction: column; }
+ .page-heading h1 { font-size: 20px; }
+ .heading-actions { align-self: flex-end; }
+ .search-toolbar { padding: 14px; }
+ .search-keyword { width: 100%; }
+ .search-toolbar .search-field { flex: 1 1 100%; }
+ .table-wrap { padding: 0 12px; }
+ .list-pagination { justify-content: flex-start; padding: 16px 12px; }
+ .account-card { padding: 18px; }
+}

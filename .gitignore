@@ -5,6 +5,9 @@ frontend/chat/.hbuilderx/
 frontend/chat/.vite/
 frontend/admin/node_modules/
 frontend/admin/dist/
+frontend/admin/**/node_modules/
+frontend/admin/**/dist/
+frontend/admin/**/.turbo/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -40,6 +43,8 @@ backend/IMApp/src/IMApp.HttpApi.Host/wwwroot/uploads/
 
 # Local secrets and encrypted media
 .env
+# Public Vben build preferences; server secrets stay in ignored deployment files.
+!frontend/admin/apps/web-antd/.env
 .oauth.env
 deploy/.ip-https/
 deploy/__pycache__/

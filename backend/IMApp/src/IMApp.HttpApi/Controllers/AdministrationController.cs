@@ -30,6 +30,14 @@ public class AdministrationController(IAdministrationAppService service) : Contr
     public async Task<ApiResponse<OperationResult>> UpdateUserNickname(Guid userId, AdministrationName request, CancellationToken cancellationToken) =>
         ApiResponse<OperationResult>.SuccessResult(await service.UpdateUserNicknameAsync(userId, request, cancellationToken));
 
+    [HttpPut("users/{userId:guid}/password")]
+    public async Task<ApiResponse<OperationResult>> ResetPassword(Guid userId, ResetManagedUserPasswordRequest request, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await service.ResetUserPasswordAsync(userId, request, cancellationToken));
+
+    [HttpPut("account/password")]
+    public async Task<ApiResponse<OperationResult>> ChangePassword(ChangeAdministratorPasswordRequest request, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await service.ChangeOwnPasswordAsync(request, cancellationToken));
+
     [HttpPut("users/{userId:guid}/suspension")]
     public async Task<ApiResponse<OperationResult>> UpdateUserSuspension(Guid userId, AdministrationSuspension request, CancellationToken cancellationToken) =>
         ApiResponse<OperationResult>.SuccessResult(await service.UpdateUserSuspensionAsync(userId, request, cancellationToken));

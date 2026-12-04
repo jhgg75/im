@@ -80,10 +80,14 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddAbpSwaggerGen();
         services.AddSingleton<ChatConnections>();
         services.AddTransient<ChatSessionGuard>();
+        services.AddTransient<AdministrationSessionGuard>();
         services.AddTransient<ChatSessionHubFilter>();
         services.AddSignalR(options => options.AddFilter<ChatSessionHubFilter>());
         services.AddSingleton<MessageMediaStore>();
         services.AddSingleton<StickerLibraryStore>();
+        services.AddSingleton<IStickerAssetStore, StickerAssetStore>();
+        services.AddHttpClient("StickerSource", client => client.Timeout = TimeSpan.FromSeconds(45))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddSingleton<IMApp.Application.Stickers.IStickerCatalog>(provider => provider.GetRequiredService<StickerLibraryStore>());
         services.AddSingleton<IMApp.Domain.Repositories.IStickerSelectionStore>(provider => provider.GetRequiredService<StickerLibraryStore>());
         services.AddSingleton<IMApp.Application.DesktopUpdates.IDesktopReleaseStore, DesktopReleaseStore>();
@@ -178,6 +182,17 @@ public class IMAppHttpApiHostModule : AbpModule
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ClockSkew = TimeSpan.Zero
+                };
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var guard = context.HttpContext.RequestServices.GetRequiredService<AdministrationSessionGuard>();
+                        if (!await guard.IsValidAsync(context.Principal, context.HttpContext.RequestAborted))
+                        {
+                            context.Fail("administrator_session_revoked");
+                        }
+                    }
                 };
             });
 

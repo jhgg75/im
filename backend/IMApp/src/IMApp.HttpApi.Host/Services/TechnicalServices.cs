@@ -30,10 +30,10 @@ public class JwtIdentityService : IIdentityService, IAdministrationTokenIssuer
             sessionStamp: sessionStamp, clientType: clientType, clientSessionId: clientSessionId));
     }
 
-    public AdministrationSession Issue(Guid userId, string username, string? nickname)
+    public AdministrationSession Issue(Guid userId, string username, string? nickname, Guid? sessionStamp)
     {
         var expires = DateTime.UtcNow.AddHours(2);
-        var token = WriteToken(userId, username, nickname, [], GetAdministrationAudience(_configuration), expires, administration: true);
+        var token = WriteToken(userId, username, nickname, [], GetAdministrationAudience(_configuration), expires, administration: true, sessionStamp: sessionStamp);
         return new AdministrationSession(userId, username, nickname, token, expires);
     }
 
