@@ -147,5 +147,17 @@ try {
     for (const secret of secrets) { assert(!content.includes(secret)); assert(!logs.includes(secret)); }
   });
   if (process.argv.includes('--ui')) await require('../../desktop/tests/admin-vben-smoke.cjs')({ base, manager, user: { ...user, password: newUserPassword }, second, api, admin: adminOther, work });
+  await check('every administrator list defaults to ten rows, with correct next-page boundaries', async () => {
+    for (const kind of ['users', 'groups', 'feedback', 'desktop-releases']) {
+      const result = await api(adminOther, '/api/admin/' + kind);
+      assert.equal(result.pageSize, 10); assert.equal(result.pageNumber, 1); assert(result.items.length <= 10);
+    }
+    const before = await api(adminOther, '/api/admin/users');
+    for (let i = before.totalCount; i < 11; i++) await actor('分页验收用户 ' + (i + 1));
+    const first = await api(adminOther, '/api/admin/users');
+    const second = await api(adminOther, '/api/admin/users?pageNumber=2');
+    assert.equal(first.items.length, 10); assert.equal(second.items.length, 1);
+    assert(!first.items.some(user => second.items.some(other => other.id === user.id)));
+  });
   console.log(`PASS: ${checks} isolated administrator/password scenarios; diagnostics ${work}`);
 } finally { await Promise.allSettled(connections.map(c => c.stop())); await stop(); }

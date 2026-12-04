@@ -33,7 +33,7 @@ const { gzipSync } = require('node:zlib');
         const page = await application.firstWindow();
         await page.getByLabel('管理员账号').fill(process.env.IM_TEST_ADMIN_USERNAME);
         await page.getByLabel('密码', {exact:true}).fill(process.env.IM_TEST_ADMIN_PASSWORD);
-        await page.getByRole('button', { name: '登录', exact:true }).click();
+        await page.getByRole('button', { name: 'login', exact:true }).click();
         await page.getByRole('heading', { name: '系统概览', exact: true }).waitFor();
         await page.goto(origin + '/admin/desktop-releases');
         await page.getByRole('button', { name: '新建版本' }).click();
