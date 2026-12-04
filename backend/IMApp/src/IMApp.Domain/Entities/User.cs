@@ -192,8 +192,15 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     
     public void UpdatePassword(string newPasswordHash, string newSalt)
     {
+        if (string.IsNullOrWhiteSpace(newPasswordHash) || string.IsNullOrWhiteSpace(newSalt))
+        {
+            throw new ArgumentException("密码凭据无效");
+        }
         PasswordHash = newPasswordHash;
         Salt = newSalt;
+        SessionStamp = Guid.NewGuid();
+        PcSessionId = null;
+        MobileSessionId = null;
         UpdatedAt = DateTime.UtcNow;
     }
     

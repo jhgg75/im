@@ -199,11 +199,18 @@ public class AuthAppService : ApplicationService, IAuthService
             return OperationResult.ErrorResult("当前密码错误");
         }
 
+        var sessions = new[] { user.PcSessionId, user.MobileSessionId }
+            .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
         var newSalt = _identityService.GenerateSalt();
         var newHash = _identityService.HashPassword(request.NewPassword, newSalt);
         user.UpdatePassword(newHash, newSalt);
         await _userRepository.UpdateAsync(user, cancellationToken);
         await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
+
+        foreach (var session in sessions)
+        {
+            await _realtimeNotifier.EndClientSessionAsync(user.Id, session, "密码已修改，请重新登录", cancellationToken);
+        }
 
         return OperationResult.SuccessResult("密码修改成功");
     }

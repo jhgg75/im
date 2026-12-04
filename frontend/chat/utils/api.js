@@ -47,6 +47,10 @@ export const feedbackApi = {
 
 export const stickerApi = {
     catalog() { return request.get('/api/stickers/catalog'); },
+    library() { return request.get('/api/stickers/library'); },
+    items(query) { return request.get('/api/stickers/items', query); },
+    resolve(ids) { return request.post('/api/stickers/resolve', { ids }); },
+    packIds(id) { return request.get(`/api/stickers/packs/${encodeURIComponent(id)}/ids`); },
     mine() { return request.get('/api/stickers/mine'); },
     save(payload) { return request.put('/api/stickers/mine', payload); }
 };

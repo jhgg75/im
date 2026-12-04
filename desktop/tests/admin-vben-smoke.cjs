@@ -1,0 +1,113 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const http = require('node:http');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { _electron: electron } = require('playwright');
+module.exports = async ({ base, manager, user, second, api, admin, work }) => {
+  const webRoot = path.resolve('frontend/admin/dist'), sockets = new Set();
+  const web = http.createServer(async (request, response) => {
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    if (pathname.startsWith('/api/')) {
+      const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => { response.writeHead(remote.statusCode, remote.headers); remote.pipe(response); });
+      upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); }); request.pipe(upstream); return;
+    }
+    const relative = decodeURIComponent(pathname.replace(/^\/admin\/?/, ''));
+    let file = path.resolve(webRoot, relative || 'index.html');
+    if (!file.startsWith(webRoot + path.sep)) { response.writeHead(403); response.end(); return; }
+    if (!path.extname(file)) file = path.join(webRoot, 'index.html');
+    try { const bytes = await fs.readFile(file); response.setHeader('Content-Type', ({ '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.json': 'application/json' })[path.extname(file)] || 'application/octet-stream'); response.end(bytes); }
+    catch { response.writeHead(404); response.end(); }
+  });
+  web.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  await new Promise(done => web.listen(0,'127.0.0.1',done));
+  const webBase = `http://127.0.0.1:${web.address().port}`;
+  const entry = path.join(work,'vben-shell.cjs');
+  await fs.writeFile(entry, `const {app,BrowserWindow}=require('electron'); app.whenReady().then(()=>{const window=new BrowserWindow({width:1440,height:1000,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});window.loadURL(process.env.IM_ADMIN_TEST_URL);});`);
+  const login = actor => api(null,'/api/auth/login',{ username: actor.username,password: actor.password,clientType:'pc' });
+  const currentUser = await login(user);
+  await api(currentUser,'/api/feedback',{ content: '桌面端发送图片后，预览偶尔加载缓慢，希望继续优化。',clientVersion:'1.0.37',requestId:randomUUID() });
+  const group = await api(currentUser,'/api/conversations/group',{ title:'项目讨论组',initialMembers:[second.userId] });
+  let application, page;
+  const errors = [];
+  try {
+    const env = { ...process.env, IM_ADMIN_TEST_URL: webBase + '/admin/login' }; delete env.ELECTRON_RUN_AS_NODE;
+    application = await electron.launch({ executablePath: require('electron'), args:[entry,'--user-data-dir='+path.join(work,'vben-profile')],env });
+    page = await application.firstWindow(); page.setDefaultTimeout(20000);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.getByRole('heading',{name:'登录管理台'}).waitFor();
+    await page.getByLabel('管理员账号').fill(manager.username); await page.getByLabel('密码',{exact:true}).fill(manager.password);
+    await page.getByRole('button',{name:'登录',exact:true}).click();
+    await page.getByRole('heading',{name:'系统概览',exact:true}).waitFor();
+    await page.locator('.metric-card strong').first().waitFor();
+    assert.equal(await page.locator('.metric-card').count(),3);
+    await page.screenshot({path:path.join(work,'admin-overview.png')});
+    console.log('PASS UI: production Vben shell, administrator login and real overview data render');
+    await page.goto(webBase+'/admin/users');
+    await page.getByLabel('用户名 / 昵称').fill(user.username); await page.getByRole('button',{name:'查询',exact:true}).click();
+    const row = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:user.username}); await row.waitFor();
+    await page.screenshot({path:path.join(work,'admin-users.png')});
+    await row.getByRole('button',{name:'重置密码'}).click();
+    await page.getByLabel('新密码',{exact:true}).fill('short'); await page.getByLabel('确认新密码',{exact:true}).fill('different');
+    await page.getByRole('button',{name:'确认重置密码'}).click();
+    await page.getByText('密码长度需为 6 至 64 个字符',{exact:true}).waitFor();
+    await page.getByText('两次输入的密码不一致',{exact:true}).waitFor();
+    const nextPassword = 'QA_'+randomBytes(20).toString('base64url')+'!7';
+    await page.getByLabel('新密码',{exact:true}).fill(nextPassword); await page.getByLabel('确认新密码',{exact:true}).fill(nextPassword);
+    await page.screenshot({path:path.join(work,'admin-reset-password.png')});
+    const reset = page.waitForResponse(r=>new URL(r.url()).pathname===`/api/admin/users/${user.userId}/password` && r.request().method()==='PUT');
+    await page.getByRole('button',{name:'确认重置密码'}).click(); assert.equal((await reset).status(),200);
+    await page.getByRole('dialog',{name:'重置用户密码'}).waitFor({state:'hidden'});
+    user.password=nextPassword; await login(user);
+    console.log('PASS UI: password validation, explicit target, reset submission and login with new password');
+    await row.getByRole('button',{name:'修改昵称'}).click(); await page.getByLabel('昵称',{exact:true}).fill('夜航星');
+    await page.getByRole('button',{name:'保存',exact:true}).click(); await row.getByText('夜航星',{exact:true}).waitFor();
+    await row.getByRole('button',{name:'封禁',exact:true}).click();
+    await page.getByLabel('封禁时长（小时）').fill('1'); await page.getByRole('button',{name:'确认封禁',exact:true}).click();
+    await row.getByText('临时封禁',{exact:true}).waitFor();
+    await row.getByRole('button',{name:'管理封禁',exact:true}).click(); await page.getByRole('button',{name:'确认解封',exact:true}).click();
+    await row.getByText('正常',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'重置',exact:true}).click();
+    const adminRow = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:manager.username}); await adminRow.waitFor();
+    assert.equal(await adminRow.getByRole('button',{name:'重置密码'}).count(),0);
+    assert.equal(await adminRow.getByRole('button',{name:'封禁',exact:true}).count(),0);
+    const rect=await page.locator('.surface').boundingBox(); assert(rect.width>1050,'Directory content is still artificially narrow');
+    await page.screenshot({path:path.join(work,'admin-users-wide.png')});
+    await page.getByRole('button',{name:'dark',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
+    await page.screenshot({path:path.join(work,'admin-users-dark.png')});
+    await page.getByRole('button',{name:'light',exact:true}).click();
+    await page.goto(webBase+'/admin/groups');
+    const groupRow=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:group.title}); await groupRow.waitFor();
+    await groupRow.getByRole('button',{name:'修改群名'}).click(); await page.getByLabel('群名称',{exact:true}).fill('产品协作群'); await page.getByRole('button',{name:'保存',exact:true}).click(); await page.getByText('产品协作群',{exact:true}).waitFor();
+    await page.screenshot({path:path.join(work,'admin-groups.png')});
+    await page.goto(webBase+'/admin/feedback');
+    await page.getByRole('button',{name:'查看处理'}).first().click();
+    await page.getByLabel('处理说明（管理员内部备注）').fill('已复现，正在跟进图片预加载。'); await page.getByRole('button',{name:'保存处理结果'}).click();
+    await page.getByRole('dialog',{name:'处理反馈'}).waitFor({state:'hidden'});
+    const feedback=await api(admin,'/api/admin/feedback?pageNumber=1&pageSize=20'); assert.equal(feedback.items[0].adminNote,'已复现，正在跟进图片预加载。');
+    await page.screenshot({path:path.join(work,'admin-feedback.png')});
+    await page.goto(webBase+'/admin/desktop-releases');
+    await page.getByRole('button',{name:'新建版本'}).click(); await page.getByLabel('版本号',{exact:true}).fill('9.9.9'); await page.getByLabel('更新说明',{exact:true}).fill('隔离验收版本，请勿发布。');
+    await page.getByRole('button',{name:'创建并上传'}).click(); await page.getByRole('dialog',{name:'上传 9.9.9 更新文件'}).waitFor();
+    assert(await page.getByRole('button',{name:'发布版本',exact:true}).isDisabled());
+    await page.locator('input[type=file][accept=".exe"]').setInputFiles({name:'wrong.exe',mimeType:'application/octet-stream',buffer:Buffer.from('not an installer')});
+    await page.getByText(/请选择 IM-Setup-9\.9\.9-x64\.exe/).waitFor(); await page.getByRole('button',{name:'稍后发布'}).click();
+    await page.screenshot({path:path.join(work,'admin-releases.png')});
+    console.log('PASS UI: user/group editing, administrator protection, feedback handling, release draft and upload validation');
+    await page.setViewportSize({width:390,height:844}); await page.goto(webBase+'/admin/users');
+    await page.getByRole('heading',{name:'用户管理',exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.screenshot({path:path.join(work,'admin-mobile.png')});
+    await page.setViewportSize({width:1440,height:1000}); await page.goto(webBase+'/admin/account');
+    await page.getByRole('heading',{name:'账号安全',exact:true}).waitFor();
+    const ownPassword='QA_'+randomBytes(20).toString('base64url')+'!9';
+    await page.getByLabel('当前密码',{exact:true}).fill(manager.password); await page.getByLabel('新密码',{exact:true}).fill(ownPassword); await page.getByLabel('确认新密码',{exact:true}).fill(ownPassword);
+    await page.getByRole('button',{name:'修改密码',exact:true}).click();
+    await page.getByRole('button',{name:'确认修改',exact:true}).click(); await page.getByRole('heading',{name:'登录管理台'}).waitFor();
+    manager.password=ownPassword; await api(null,'/api/admin/auth/login',{ username:manager.username,password:ownPassword });
+    assert.deepEqual(errors,[]);
+    console.log('PASS UI: 390px layout has no page overflow; administrator self password change returns to login');
+  } catch(error) { if(page) await page.screenshot({path:path.join(work,'admin-ui-failure.png')}).catch(()=>{}); console.error('Admin UI diagnostics: '+work); throw error; }
+  finally { if(application) await application.close(); for(const socket of sockets) socket.destroy(); web.closeAllConnections(); await new Promise(done=>web.close(done)); }
+};

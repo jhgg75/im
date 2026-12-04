@@ -6,9 +6,9 @@ public sealed record StickerSelection(long Revision, IReadOnlyList<StickerGroup>
 {
     public static IReadOnlyList<StickerGroup> Validate(IReadOnlyList<StickerGroup>? groups, IReadOnlySet<string> availableIds)
     {
-        if (groups == null || groups.Count > 20 || groups.Sum(group => group?.StickerIds?.Count ?? 0) > 1000)
+        if (groups == null || groups.Count > 150 || groups.Sum(group => group?.StickerIds?.Count ?? 0) > 12000)
         {
-            throw new ValidationException("最多20个表情分组、共1000张表情");
+            throw new ValidationException("最多150个表情分组、共12000张表情");
         }
         var result = new List<StickerGroup>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -17,10 +17,10 @@ public sealed record StickerSelection(long Revision, IReadOnlyList<StickerGroup>
             if (group == null || string.IsNullOrWhiteSpace(group.Id) || group.Id.Length > 64 ||
                 !group.Id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_') || !ids.Add(group.Id) ||
                 string.IsNullOrWhiteSpace(group.Name) || group.Name.Trim().Length > 24 || group.Name.Any(char.IsControl) ||
-                group.StickerIds == null || group.StickerIds.Count > 120 || group.StickerIds.Distinct(StringComparer.Ordinal).Count() != group.StickerIds.Count ||
+                group.StickerIds == null || group.StickerIds.Count > 1000 || group.StickerIds.Distinct(StringComparer.Ordinal).Count() != group.StickerIds.Count ||
                 group.StickerIds.Any(id => id == null || !availableIds.Contains(id)))
             {
-                throw new ValidationException("表情分组无效，每组最多120张，请刷新后重试");
+                throw new ValidationException("表情分组无效，每组最多1000张，请刷新后重试");
             }
             result.Add(new StickerGroup(group.Id, group.Name.Trim(), group.StickerIds.ToArray()));
         }

@@ -137,4 +137,8 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 
 从仓库根目录执行 `node tests/acceptance/stickers-upload-acceptance.mjs`。脚本启动隔离 SQLite API，覆盖固定素材目录、账号隔离、分组版本冲突、跨端实时变更、首传和哈希复用、并发去重、伪造哈希和长度拒绝、旧客户端上传、附件分类隔离、撤回和离群权限、加密落盘及重启持久化。`IM_TEST_API_DLL` 可指定构建后的 API，不连接公网数据。
 
-加 `--ui` 在同源测试代理和独立 Electron 资料目录中验证真实添加／发送、手选／拖拽／粘贴秒传、浅深主题链接颜色、刷新持久化和 390px 布局；先完成 H5 构建。截图和 API 诊断保存在 `.dbg/stickers-upload-*`，测试密码和密钥随机生成且不输出。`node frontend/chat/scripts/import-stickers.cjs` 另校验全部 101 张本地图片的尺寸、内容哈希和上游 Git blob。
+目录验收覆盖 115 组、5887 张、小首屏响应、分页搜索、全量个人收藏、839 张大组、按需原图与 WebP 缩略图、不可变缓存、ETag、Range 和资源白名单。加 `--ui` 在同源测试代理和独立 Electron 资料目录中验证真实添加／发送、手选／拖拽／粘贴秒传、浅深主题链接颜色、刷新持久化和 390px 布局；先完成 H5 构建。截图和 API 诊断保存在 `.dbg/stickers-upload-*`，测试密码和密钥随机生成且不输出。`node frontend/chat/scripts/import-stickers.cjs` 另校验全量映射以及 101 张本地图片的尺寸、内容哈希和上游 Git blob。
+
+## Vben 管理台与密码操作
+
+`node tests/acceptance/admin-password-acceptance.mjs --ui` 在隔离 SQLite、随机密码和独立 Electron 资料目录中验证普通账号和匿名访问拒绝、管理员保护、已删除账号、密码长度与确认、旧密码、新旧相同拒绝、PC/移动即时断线、旧访问和刷新令牌失效、管理员会话戳及重启持久化，并检查数据库和日志不含明文密码。`--ui` 还覆盖真实 Vben 生产构建的登录、概览、搜索、修改昵称和群名、密码重置、反馈处理、版本草稿、文件校验、管理员改密及 390px 适配。先运行管理台类型检查和构建，测试不会连接或改写公网账号。

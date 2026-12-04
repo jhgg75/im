@@ -75,9 +75,43 @@ try {
     const events = await connect(pc);
     const catalog = await api(owner, '/api/stickers/catalog');
     await check('pinned ChineseBQB catalog and anonymous access boundary', async () => {
-        assert.equal(catalog.source, 'https://github.com/zhaoolee/ChineseBQB'); assert.equal(catalog.packs.length, 6); assert.equal(catalog.packs.flatMap(pack => pack.items).length, 101);
+        assert.equal(catalog.source, 'https://github.com/zhaoolee/ChineseBQB'); assert.equal(catalog.packs.length, 115); assert.equal(catalog.packs.flatMap(pack => pack.items).length, 5887);
         assert(catalog.packs.every(pack => pack.items.every(item => item.width > 0 && item.height > 0 && /^[a-f0-9]{64}$/.test(item.sha256))));
         await api(null, '/api/stickers/mine', undefined, 'GET', 401);
+    });
+    await check('small library index, every pack and paginated search expose the complete catalog', async () => {
+        const library = await api(owner, '/api/stickers/library');
+        assert.equal(library.packs.length, 115); assert.equal(library.totalCount, 5887);
+        assert(Buffer.byteLength(JSON.stringify(library)) < 150000);
+        assert.equal(catalog.packs.flatMap(pack => pack.items).filter(item => item.url.startsWith('/static/')).length, 101);
+        const largest = library.packs.reduce((a,b) => a.count > b.count ? a : b);
+        assert.equal(largest.count, 839);
+        const first = await api(owner, `/api/stickers/items?packId=${largest.id}&pageNumber=1&pageSize=48`);
+        const second = await api(owner, `/api/stickers/items?packId=${largest.id}&pageNumber=2&pageSize=48`);
+        assert.equal(first.items.length,48); assert.equal(first.totalCount,839); assert.equal(second.items.length,48);
+        assert(!first.items.some(item => second.items.some(other => other.id === item.id)));
+        const ids = await api(owner, `/api/stickers/packs/${largest.id}/ids`); assert.equal(ids.stickerIds.length,839);
+        const resolved = await api(owner, '/api/stickers/resolve', { ids: ids.stickerIds.slice(-3) }); assert.equal(resolved.length,3);
+        const found = await api(owner,'/api/stickers/items?keyword='+encodeURIComponent('猫')+'&pageSize=48'); assert(found.totalCount>100); assert.equal(found.items.length,48);
+        await api(null,'/api/stickers/library',undefined,'GET',401);
+        await api(owner,'/api/stickers/items?packId=unknown',undefined,'GET',404);
+        await api(owner,'/api/stickers/items?pageNumber=0',undefined,'GET',400);
+        await api(owner,'/api/stickers/items?pageSize=101',undefined,'GET',400);
+        await api(owner,'/api/stickers/resolve',{ids:Array(101).fill(ids.stickerIds[0])},'POST',400);
+    });
+    let publicAsset;
+    await check('on-demand original and thumbnail have valid bytes, immutable caching, range and a fixed asset whitelist', async () => {
+        const item = catalog.packs.flatMap(pack=>pack.items).find(item=>item.url.startsWith('/api/') && item.url.endsWith('.jpg') && item.size<50000);
+        publicAsset = item.url;
+        const response = await fetch(base+item.url,{signal:AbortSignal.timeout(75000)}); assert.equal(response.status,200);
+        const bytes = Buffer.from(await response.arrayBuffer()); assert.equal(createHash('sha256').update(bytes).digest('hex'),item.sha256);
+        assert.equal(response.headers.get('content-type'),'image/jpeg'); assert(response.headers.get('cache-control').includes('immutable'));
+        const conditional = await fetch(base+item.url,{headers:{'If-None-Match':response.headers.get('etag')}}); assert.equal(conditional.status,304);
+        const range = await fetch(base+item.url,{headers:{Range:'bytes=0-63'}}); assert.equal(range.status,206); assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(0,64));
+        const thumbnail = await fetch(base+item.thumbnailUrl,{signal:AbortSignal.timeout(75000)}); assert.equal(thumbnail.status,200);
+        const image=Buffer.from(await thumbnail.arrayBuffer()); assert.equal(thumbnail.headers.get('content-type'),'image/webp'); assert.equal(image.subarray(0,4).toString(),'RIFF'); assert.equal(image.subarray(8,12).toString(),'WEBP');
+        const head=await fetch(base+item.url,{method:'HEAD'}); assert.equal(head.status,200); assert.equal((await head.arrayBuffer()).byteLength,0);
+        assert.equal((await fetch(base+'/api/stickers/assets/'+'0'.repeat(64)+'.jpg')).status,404);
     });
     const pack = catalog.packs[0], groups = [{ id: 'pack-cats', name: '我的猫猫', stickerIds: pack.items.map(item => item.id) }];
     let saved;
@@ -90,11 +124,18 @@ try {
     });
     await check('invalid sticker IDs, duplicate groups, path-like IDs, oversized groups, null groups and stale revisions are rejected', async () => {
         for (const invalid of [ [{ ...groups[0], stickerIds: ['unknown'] }], [groups[0], groups[0]], [{ ...groups[0], id: '../peer' }],
-            [{ ...groups[0], name: 'x'.repeat(25) }], [{ ...groups[0], stickerIds: Array(121).fill(pack.items[0].id) }], [null] ]) {
+            [{ ...groups[0], name: 'x'.repeat(25) }], [{ ...groups[0], stickerIds: Array(1001).fill(pack.items[0].id) }], [null] ]) {
             await api(owner, '/api/stickers/mine', { revision: saved.revision, groups: invalid }, 'PUT', 400);
         }
         await api(owner, '/api/stickers/mine', { revision: 0, groups: [] }, 'PUT', 409);
         assert.deepEqual((await api(owner, '/api/stickers/mine')).groups, groups);
+    });
+    await check('all 115 packs and the complete 839-item largest pack can be saved and synchronized', async () => {
+        const all = catalog.packs.map(pack=>({id:'pack-'+pack.id,name:Array.from(pack.name).slice(0,12).join(''),stickerIds:pack.items.map(item=>item.id)}));
+        const result=await api(owner,'/api/stickers/mine',{revision:saved.revision,groups:all},'PUT');
+        assert.equal(result.groups.length,115); assert.equal(result.groups.flatMap(group=>group.stickerIds).length,5887);
+        assert.equal((await api(pc,'/api/stickers/mine')).revision,result.revision);
+        saved=await api(owner,'/api/stickers/mine',{revision:result.revision,groups},'PUT');
     });
     await check('concurrent saves use one revision and cannot silently overwrite the other device', async () => {
         const responses = await Promise.all([pc, owner].map(person => fetch(base + '/api/stickers/mine', { method: 'PUT', headers: { Authorization: 'Bearer ' + person.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: saved.revision, groups }) })));
@@ -143,7 +184,7 @@ try {
         assert.equal((await fetch(base + received.content)).status, 404);
     });
     await check('animated stickers use image messages, remain byte-exact and do not share a normal-file identity', async () => {
-        const item = catalog.packs.flatMap(pack => pack.items).find(item => item.url.endsWith('.gif'));
+        const item = catalog.packs.flatMap(pack => pack.items).find(item => item.url.startsWith('/static/') && item.url.endsWith('.gif'));
         const image = await fs.readFile(path.resolve('frontend/chat', item.url.slice(1)));
         const uploaded = await upload(owner, 'sticker.gif', image, { type: 'image/gif', asFile: false });
         assert.equal(await preflight(owner, 'sticker.gif', image, true, 'image/gif'), null);
@@ -163,6 +204,7 @@ try {
         owner.wire = await api(owner, '/api/messages/session');
         assert.equal((await api(owner, '/api/stickers/mine')).revision, saved.revision);
         const hit = await preflight(owner, 'after-restart.bin', bytes); assert(hit.instantUpload); assert.equal(hit.fileId, file.fileId);
+        assert.equal((await fetch(base+publicAsset)).status,200);
     });
     if (process.argv.includes('--ui')) await require('../../desktop/tests/stickers-upload-smoke.cjs')({ base, owner, peer, password, api, wire, work });
     console.log(`PASS: ${checks} isolated sticker and upload acceptance scenarios; diagnostics ${work}`);

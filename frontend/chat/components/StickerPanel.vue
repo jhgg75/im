@@ -6,24 +6,33 @@
         <view v-else-if="!state.groups.length" class="sticker-placeholder"><UiIcon name="smile" /><text>{{ $ui('添加喜欢的表情包，或创建自己的分组') }}</text><button class="sticker-start" @tap="$emit('manage')">{{ $ui('去挑选表情') }}</button></view>
         <template v-else>
             <scroll-view scroll-x class="sticker-group-tabs"><view class="sticker-group-track"><button v-for="group in state.groups" :key="group.id" :class="{ selected: activeGroup?.id === group.id }" @tap="selected = group.id">{{ group.name }}</button></view></scroll-view>
-            <view class="sticker-grid"><button v-for="item in items" :key="item.id" class="sticker-cell" :title="item.name" :aria-label="$ui('发送表情 {name}', { name: item.name })" :disabled="busy" @tap="$emit('select', item)"><image :src="item.url" :alt="item.name" mode="aspectFit" lazy-load /></button></view>
-            <text v-if="!items.length" class="sticker-placeholder">{{ $ui('分组还没有表情，点击添加开始挑选') }}</text>
+            <view class="sticker-grid"><button v-for="item in items" :key="item.id" class="sticker-cell" :title="item.name" :aria-label="$ui('发送表情 {name}', { name: item.name })" :disabled="busy" @tap="$emit('select', item)"><StickerImage :src="item.thumbnailUrl || item.url" :alt="item.name" /></button></view>
+            <button v-if="items.length < (activeGroup?.stickerIds.length || 0)" class="sticker-load-more" :disabled="loading" @tap="load(false)">{{ loading ? $ui('加载中…') : $ui('加载更多') }}</button><text v-if="!items.length && !loading" class="sticker-placeholder">{{ $ui('分组还没有表情，点击添加开始挑选') }}</text>
         </template>
     </view>
 </template>
 <script>
 import UiIcon from './UiIcon.vue';
-import { stickerLibrary, loadStickerLibrary, stickerItems } from '@/utils/stickerLibrary.js';
+import StickerImage from './StickerImage.vue';
+import { stickerLibrary, loadStickerLibrary, resolveStickerItems } from '@/utils/stickerLibrary.js';
 export default {
-    components: { UiIcon }, props: { busy: Boolean }, emits: ['manage', 'select'],
-    data() { return { state: stickerLibrary, selected: '' }; },
+    components: { UiIcon, StickerImage }, props: { busy: Boolean }, emits: ['manage', 'select'],
+    data() { return { state: stickerLibrary, selected: '', items: [], page: 0, loading: false, epoch: 0, removed: false }; },
     computed: {
         activeGroup() { return this.state.groups.find(group => group.id === this.selected) || this.state.groups[0]; },
-        items() { const all = stickerItems(); return (this.activeGroup?.stickerIds || []).map(id => all[id]).filter(Boolean); }
+
     },
+    watch: { selected() { this.load(true); }, 'state.groups': { deep: true, handler() { this.load(true); } } },
     mounted() { this.refresh(); uni.$on('sticker-library-changed', this.onChanged); },
-    beforeUnmount() { uni.$off('sticker-library-changed', this.onChanged); },
-    methods: { refresh() { return loadStickerLibrary(true); }, onChanged(payload) { if (payload.revision > this.state.revision) this.refresh(); } }
+    beforeUnmount() { this.removed = true; this.epoch++; uni.$off('sticker-library-changed', this.onChanged); },
+    methods: { async load(reset = true) {
+        if (this.removed || !reset && this.loading) return;
+        const epoch = ++this.epoch, page = reset ? 1 : this.page + 1; this.loading = true;
+        if (reset) { this.items = []; this.page = 0; }
+        try { const items = await resolveStickerItems((this.activeGroup?.stickerIds || []).slice(0,page * 48)); if (!this.removed && this.epoch === epoch) { this.items = items; this.page = page; } }
+        catch (error) { if (!this.removed && this.epoch === epoch) this.state.error = error.message || '表情加载失败'; }
+        finally { if (this.epoch === epoch) this.loading = false; }
+    }, async refresh() { await loadStickerLibrary(true); if (!this.removed) await this.load(true); }, onChanged(payload) { if (payload.revision > this.state.revision) this.refresh(); } }
 };
 </script>
 <style scoped>
@@ -39,5 +48,6 @@ export default {
 .sticker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .sticker-cell { min-width: 0; aspect-ratio: 1; padding: 6px; border-radius: 4px; }
 .sticker-cell image { width: 100%; height: 100%; display: block; }
+.sticker-load-more { display: block; margin: 10px auto; padding: 5px 14px; color: var(--wx-text-2); font-size: 12px; }
 .sticker-cell:hover { background: var(--wx-pressed); }
 </style>

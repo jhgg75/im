@@ -884,5 +884,15 @@
   "文件校验失败，请重新选择文件": "File verification failed. Please select the file again.",
   "表情分组已在其他设备更新，请刷新后重试": "Collections changed on another device. Refresh and try again.",
   "最多20个表情分组、共1000张表情": "You can have up to 20 collections and 1,000 stickers.",
-  "表情分组无效，每组最多120张，请刷新后重试": "Invalid collection. Each collection can contain up to 120 stickers. Refresh and try again."
+  "表情分组无效，每组最多120张，请刷新后重试": "Invalid collection. Each collection can contain up to 120 stickers. Refresh and try again.",
+  "全部表情包": "All sticker packs",
+  "{groups} 组 · {count} 张": "{groups} packs · {count} stickers",
+  "加载更多（{loaded}/{total}）": "Load more ({loaded}/{total})",
+  "最多150个表情分组、共12000张表情": "You can have up to 150 collections and 12,000 stickers.",
+  "表情分组无效，每组最多1000张，请刷新后重试": "Invalid collection. Each collection supports up to 1,000 stickers. Refresh and try again.",
+  "表情暂时无法加载，请稍后重试": "Stickers are temporarily unavailable. Try again later.",
+  "账号已切换，请刷新后重试": "Account changed. Refresh and try again.",
+  "重试加载图片": "Retry loading image",
+  "表情包不存在": "This sticker pack no longer exists.",
+  "表情查询参数无效": "Invalid sticker search parameters."
 }

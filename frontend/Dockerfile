@@ -11,10 +11,9 @@ FROM node:24-alpine AS admin-build
 WORKDIR /app
 
 COPY frontend/admin/package*.json ./
-RUN npm ci
-
 COPY frontend/admin ./
-RUN npm run build
+RUN corepack enable && corepack prepare pnpm@10.33.4 --activate && pnpm install --frozen-lockfile
+RUN pnpm --filter @vben/web-antd typecheck && pnpm build
 
 FROM nginx:1.27-alpine
 ARG IM_HTTP_TRIAL=false

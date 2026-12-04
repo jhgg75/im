@@ -1,8 +1,13 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.37",
+  "version": "1.0.38",
   "description": "IM Windows 客户端",
-  "desktopReleaseNotes": ["接入 ChineseBQB 六组 101 张表情，支持整组添加、单张收藏到个人分组及跨端同步。","相同文件按 SHA-256 安全秒传，覆盖选择、拖拽和粘贴；保持撤回与会话权限。","聊天超链接颜色调整为蓝紫色，并适配深色模式。"],
+  "desktopReleaseNotes": [
+    "管理后台使用官方 Vben Admin 框架重构，统一用户、群聊、反馈及版本管理页面。",
+    "支持管理员重置用户密码和本人修改密码，改密后所有旧会话立即失效。",
+    "ChineseBQB 扩展为完整 115 组、5887 张表情，支持分页搜索、整组加入和跨端个人分组。",
+    "表情缩略图与原图按需加载并持久缓存，兼容已有分组，减少重复下载。"
+  ],
   "author": "IMApp",
   "private": true,
   "main": "main.cjs",
@@ -21,7 +26,14 @@
     "appId": "com.imapp.desktop",
     "productName": "IM",
     "asar": true,
-    "protocols": [{ "name": "IM 登录", "schemes": ["imapp"] }],
+    "protocols": [
+      {
+        "name": "IM 登录",
+        "schemes": [
+          "imapp"
+        ]
+      }
+    ],
     "directories": {
       "output": "../output/desktop"
     },
@@ -54,9 +66,30 @@
       "assets/icon.ico"
     ],
     "extraResources": [
-      { "from": "app-update.yml", "to": "app-update.yml" },
-      { "from": ".", "to": "image-viewer", "filter": ["image-viewer.html", "image-viewer.css", "image-viewer.js", "image-viewer-preload.cjs"] },
-      { "from": ".", "to": "update-window", "filter": ["update-window.html", "update-window.css", "update-window.js", "update-window-preload.cjs"] }
+      {
+        "from": "app-update.yml",
+        "to": "app-update.yml"
+      },
+      {
+        "from": ".",
+        "to": "image-viewer",
+        "filter": [
+          "image-viewer.html",
+          "image-viewer.css",
+          "image-viewer.js",
+          "image-viewer-preload.cjs"
+        ]
+      },
+      {
+        "from": ".",
+        "to": "update-window",
+        "filter": [
+          "update-window.html",
+          "update-window.css",
+          "update-window.js",
+          "update-window-preload.cjs"
+        ]
+      }
     ],
     "win": {
       "target": "nsis",
