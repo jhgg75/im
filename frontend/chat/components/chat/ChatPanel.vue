@@ -153,6 +153,7 @@
                                             role="button" tabindex="0"
                                             :aria-label="$ui(voiceMessageId === item.id ? '停止播放语音' : '播放语音')"
                                             :aria-pressed="voiceMessageId === item.id"
+                                            :aria-busy="voiceMessageId === item.id && playingVoiceMessageId !== item.id"
                                             @click.stop="playVoiceMessage(item)"
                                             @keydown.enter.stop.prevent="!$event.repeat && playVoiceMessage(item)"
                                             @keydown.space.stop.prevent="!$event.repeat && playVoiceMessage(item)">
@@ -550,7 +551,7 @@
                         <button v-if="isGroupConversation" class="tool-btn mention-btn" :aria-label="$ui('提及群成员')" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
                             <UiIcon name="at-sign" />
                         </button>
-                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? $ui('结束录音') : $ui('录制语音')" :disabled="sending" @tap="toggleVoiceRecording">
+                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? $ui('结束录音') : $ui('录制语音')" :aria-busy="isStartingRecording" :disabled="sending || isStartingRecording" @tap="toggleVoiceRecording">
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
@@ -820,11 +821,14 @@ export default {
             recorderManager: null,
             recordingCanceled: false,
             h5MediaRecorder: null,
-            h5RecordChunks: [],
+            h5RecordStream: null,
+            recordingRequestRevision: 0,
+            isStartingRecording: false,
             voiceAudio: null,
             voiceMessageId: '',
             playingVoiceMessageId: '',
             voicePlaybackRevision: 0,
+            voicePlaybackTimer: null,
             pasteHandler: null,
             emojiList
         };
@@ -2685,7 +2689,7 @@ export default {
         },
 
         async startVoiceRecording() {
-            if (this.sending || this.isRecording) {
+            if (this.sending || this.isRecording || this.isStartingRecording) {
                 return;
             }
             this.stopVoicePlayback();
@@ -2710,37 +2714,54 @@ export default {
             this.showMentionPanel = false;
 
             // #ifdef H5
+            const recordingRevision = ++this.recordingRequestRevision;
+            this.isStartingRecording = true;
+            let stream;
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                if (this.disposed || !this.active) {
+                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                if (this.disposed || !this.active || recordingRevision !== this.recordingRequestRevision) {
                     stream.getTracks().forEach((track) => track.stop());
                     return;
                 }
+                const recorder = markRaw(new MediaRecorder(stream));
+                const chunks = [];
+                this.h5MediaRecorder = recorder;
+                this.h5RecordStream = markRaw(stream);
                 this.startRecordingTimer();
                 this.isRecording = true;
-                this.h5RecordChunks = [];
-                this.h5MediaRecorder = new MediaRecorder(stream);
-                this.h5MediaRecorder.ondataavailable = (event) => {
-                    if (event.data?.size) {
-                        this.h5RecordChunks.push(event.data);
-                    }
+                recorder.ondataavailable = (event) => {
+                    if (this.h5MediaRecorder === recorder && event.data?.size) chunks.push(event.data);
                 };
-                this.h5MediaRecorder.onstop = () => {
+                recorder.onstop = () => {
                     stream.getTracks().forEach((track) => track.stop());
-                    if (this.recordingCanceled) {
+                    if (this.h5MediaRecorder !== recorder || this.recordingCanceled || this.disposed || !this.active) return;
+                    const type = recorder.mimeType || chunks[0]?.type || 'audio/webm';
+                    const blob = new Blob(chunks, { type });
+                    if (!blob.size) {
+                        this.resetRecordingState();
+                        showToast('录音失败');
                         return;
                     }
-                    const blob = new Blob(this.h5RecordChunks, { type: this.h5MediaRecorder.mimeType || 'audio/webm' });
-                    const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type });
+                    const extension = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+                    const file = new File([blob], `voice-${Date.now()}.${extension}`, { type: blob.type });
                     this.finishVoiceFile(file, this.recordingSeconds);
                 };
-                this.h5MediaRecorder.start();
+                recorder.onerror = () => {
+                    if (this.h5MediaRecorder !== recorder) return;
+                    this.resetRecordingState();
+                    showToast('录音失败');
+                };
+                recorder.start();
                 return;
             } catch (error) {
-                console.error('浏览器录音失败', error);
-                this.resetRecordingState();
-                showToast(error?.name === 'NotAllowedError' ? '请允许浏览器访问麦克风' : '无法使用麦克风');
+                stream?.getTracks().forEach((track) => track.stop());
+                if (recordingRevision === this.recordingRequestRevision) {
+                    this.resetRecordingState();
+                    showToast(error?.name === 'NotAllowedError' ? '请允许浏览器访问麦克风' : '无法使用麦克风');
+                }
                 return;
+            } finally {
+                if (recordingRevision === this.recordingRequestRevision) this.isStartingRecording = false;
             }
             // #endif
 
@@ -2831,9 +2852,14 @@ export default {
         },
 
         resetRecordingState() {
+            this.recordingRequestRevision += 1;
+            this.isStartingRecording = false;
             this.isRecording = false;
+            const recorder = this.h5MediaRecorder;
             this.h5MediaRecorder = null;
-            this.h5RecordChunks = [];
+            this.h5RecordStream?.getTracks().forEach((track) => track.stop());
+            this.h5RecordStream = null;
+            if (recorder?.state === 'recording') recorder.stop();
             if (this.recordTimer) {
                 clearInterval(this.recordTimer);
                 this.recordTimer = null;
@@ -3937,10 +3963,10 @@ export default {
             return `${duration}"`;
         },
 
-        async ensureMediaLink(item) {
+        async ensureMediaLink(item, { force = false, minimumValidityMs = 5000 } = {}) {
             const reference = item.mediaReference || item.reference;
             if (!reference || item.recalledAt) return false;
-            if (item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 5000) return true;
+            if (!force && item.content && Date.parse(item.mediaExpiresAt) > Date.now() + minimumValidityMs) return true;
             if (!item.pendingMediaLink) {
                 item.pendingMediaLink = messageApi.renewMedia(reference).then(({ url, expiresAt }) => {
                     item.content = url;
@@ -3957,6 +3983,12 @@ export default {
             this.voicePlaybackRevision += 1;
             this.voiceMessageId = '';
             this.playingVoiceMessageId = '';
+            this.releaseVoiceAudio();
+        },
+
+        releaseVoiceAudio() {
+            clearTimeout(this.voicePlaybackTimer);
+            this.voicePlaybackTimer = null;
             const audio = this.voiceAudio;
             this.voiceAudio = null;
             if (!audio) return;
@@ -3979,57 +4011,76 @@ export default {
             this.voiceMessageId = item.id;
             const valid = () => revision === this.voicePlaybackRevision && !this.disposed && this.active &&
                 conversationId === this.conversationId && !item.recalledAt;
-            const ready = await this.ensureMediaLink(item);
-            if (!valid()) return;
-            if (!ready) {
-                this.stopVoicePlayback();
-                showToast('语音暂不可用');
-                return;
-            }
-            try {
-                // H5 uses actual "playing" events and the play promise, so buffering or rejected autoplay never fakes animation.
-                // #ifdef H5
-                const audio = markRaw(new Audio());
-                // #endif
-                // #ifndef H5
-                const audio = markRaw(uni.createInnerAudioContext());
-                // #endif
-                this.voiceAudio = audio;
-                const current = () => valid() && this.voiceAudio === audio;
-                const playing = () => { if (current()) this.playingVoiceMessageId = item.id; };
-                const waiting = () => { if (current()) this.playingVoiceMessageId = ''; };
-                const finished = () => { if (current()) this.stopVoicePlayback(); };
-                const failed = () => {
-                    if (!current()) return;
-                    this.stopVoicePlayback();
-                    showToast('语音播放失败');
-                };
-                // #ifdef H5
-                audio.addEventListener('playing', playing);
-                audio.addEventListener('waiting', waiting);
-                audio.addEventListener('pause', finished);
-                audio.addEventListener('ended', finished);
-                audio.addEventListener('error', failed);
-                audio.src = item.content;
-                await audio.play().catch(failed);
-                // #endif
-                // #ifndef H5
-                audio.onPlay(playing);
-                audio.onWaiting(waiting);
-                audio.onCanplay(() => { if (!audio.paused) playing(); });
-                audio.onPause(finished);
-                audio.onStop(finished);
-                audio.onEnded(finished);
-                audio.onError(failed);
-                audio.src = item.content;
-                audio.play();
-                // #endif
-            } catch (error) {
-                if (valid()) {
-                    this.stopVoicePlayback();
-                    showToast('语音播放失败');
+            let recovered = false;
+            const attempt = async (force = false) => {
+                try {
+                    // Keep a cached source on the original click stack. Renew before a 60s clip can outlive its ticket.
+                    const cached = !force && item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 65000;
+                    const ready = cached || await this.ensureMediaLink(item, { force, minimumValidityMs: 65000 });
+                    if (!valid()) return;
+                    if (!ready) { this.stopVoicePlayback(); showToast('语音暂不可用'); return; }
+                    // H5 uses actual "playing" events and the play promise, so buffering or rejected autoplay never fakes animation.
+                    // #ifdef H5
+                    const audio = markRaw(new Audio());
+                    // #endif
+                    // #ifndef H5
+                    const audio = markRaw(uni.createInnerAudioContext());
+                    // #endif
+                    this.voiceAudio = audio;
+                    const current = () => valid() && this.voiceAudio === audio;
+                    const playing = () => {
+                        if (!current()) return;
+                        clearTimeout(this.voicePlaybackTimer);
+                        this.voicePlaybackTimer = null;
+                        this.playingVoiceMessageId = item.id;
+                    };
+                    const watchLoading = () => {
+                        clearTimeout(this.voicePlaybackTimer);
+                        this.voicePlaybackTimer = setTimeout(() => { void failed({ name: 'TimeoutError' }); }, 10000);
+                    };
+                    const waiting = () => { if (current()) { this.playingVoiceMessageId = ''; watchLoading(); } };
+                    const finished = () => { if (current()) this.stopVoicePlayback(); };
+                    const failed = async (error) => {
+                        if (!current()) return;
+                        // Invalidate this audio before resetting it: both the error event and play rejection may arrive.
+                        this.releaseVoiceAudio();
+                        this.playingVoiceMessageId = '';
+                        if (!recovered && error?.name !== 'NotAllowedError') {
+                            recovered = true;
+                            return attempt(true);
+                        }
+                        this.stopVoicePlayback();
+                        showToast(error?.name === 'NotAllowedError' ? '请再次点击播放语音' : error?.name === 'TimeoutError' ? '语音加载超时，请重试' : '语音播放失败');
+                    };
+                    watchLoading();
+                    // #ifdef H5
+                    audio.addEventListener('playing', playing);
+                    audio.addEventListener('waiting', waiting);
+                    audio.addEventListener('pause', finished);
+                    audio.addEventListener('ended', finished);
+                    audio.addEventListener('error', failed);
+                    audio.src = item.content;
+                    await audio.play().catch(failed);
+                    // #endif
+                    // #ifndef H5
+                    audio.onPlay(playing);
+                    audio.onWaiting(waiting);
+                    audio.onCanplay(() => { if (!audio.paused) playing(); });
+                    audio.onPause(finished);
+                    audio.onStop(finished);
+                    audio.onEnded(finished);
+                    audio.onError(failed);
+                    audio.src = item.content;
+                    audio.play();
+                    // #endif
+                } catch (error) {
+                    if (valid()) {
+                        this.stopVoicePlayback();
+                        showToast('语音播放失败');
+                    }
                 }
-            }
+            };
+            await attempt();
         },
 
         async previewImageMessage(item) {
