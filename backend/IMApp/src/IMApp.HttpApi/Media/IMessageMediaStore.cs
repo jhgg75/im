@@ -3,6 +3,9 @@ namespace IMApp.HttpApi.Media;
 public interface IMessageMediaStore
 {
     Task<long> SaveAsync(string category, string name, Stream source, long maxLength, CancellationToken cancellationToken);
+    Task<StoredMediaUpload> SaveUploadAsync(Guid owner, string category, string extension, Stream source, long maxLength,
+        string? expectedHash, long? expectedSize, CancellationToken cancellationToken);
+    Task<StoredMediaUpload?> FindUploadAsync(Guid owner, string category, string extension, string hash, long size, CancellationToken cancellationToken);
     Stream? Open(string category, string name);
 }
 

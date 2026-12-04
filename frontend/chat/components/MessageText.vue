@@ -40,7 +40,7 @@ export default {
 </script>
 <style scoped>
 .message-text { display: inline; white-space: inherit; }
-.message-link { color: inherit; text-decoration: none; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; user-select: text; }
+.message-link, .message-link:visited { color: var(--wx-message-link, #576b95); text-decoration: none; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; user-select: text; }
 .message-link:hover { text-decoration: underline; }
 .message-link:focus-visible { outline: 1px solid currentColor; outline-offset: 2px; }
 </style>

@@ -42,6 +42,7 @@
         "@dcloudio/uni-i18n": "3.0.0-alpha-3060420220922001",
         "@microsoft/signalr": "^7.0.0",
         "@noble/ciphers": "2.4.0",
+        "@noble/hashes": "2.4.0",
         "vue": "^3.2.45",
         "vuex": "^4.1.0"
     },

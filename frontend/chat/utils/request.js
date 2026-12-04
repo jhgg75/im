@@ -555,7 +555,7 @@ export const request = {
         try {
             response = await fetch(url.startsWith('http') ? url : `${getBaseUrl()}${url}`, {
                 method: 'POST',
-                headers: buildAuthHeader(),
+                headers: buildAuthHeader(options.header),
                 body,
                 signal: controller.signal
             });
@@ -574,6 +574,15 @@ export const request = {
             throw new Error('上传响应解析失败');
         } finally { clearTimeout(timer); }
 
+        if (response.status === 401 && options.retryOnUnauthorized !== false) {
+            try {
+                await refreshAccessToken();
+                return await request.uploadBlob(url, file, name, formData, { ...options, retryOnUnauthorized: false });
+            } catch (error) {
+                redirectToLogin();
+                throw error;
+            }
+        }
         if (response.status === 401) {
             redirectToLogin();
             throw new Error('登录已过期');

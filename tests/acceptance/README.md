@@ -132,3 +132,9 @@ node --check tests/acceptance/moment-pagination-author-acceptance.mjs
 `node desktop/tests/cache-favorites-feedback-smoke.cjs` 需要同源聊天与管理台、隔离API、指定 `IM_DESKTOP_TEST_EXECUTABLE` 和 `IM_TEST_API_URL`，以及预先授权的 `IM_TEST_ADMIN_USERNAME` / `IM_TEST_ADMIN_PASSWORD`。它创建独立用户，验证真实安装版的日期缓存、图片撤回、慢网占位、收藏菜单、反馈与后台处理、新消息提示，以及通过系统文件选择器发布图片、失败保留草稿和好友读取。测试代理对带 `slow-image-qa` 参数的图片延迟2500ms。
 
 `node desktop/tests/chat-layout-smoke.cjs` 覆盖实际拖入文件、粘贴待发送、图片关闭、会话缓存、短文本与长昵称气泡、延迟图片比例和滚动位置，以及托盘显隐和整行导航。`IM_DESKTOP_VERIFY_UPDATES=true` 额外验证 1.0.11 打包客户端的设置更新入口，需要同时指定匹配的 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_DESKTOP_TEST_SERVER_URL` 和 `IM_TEST_API_URL`。这些检查创建独立测试账号，不使用已有账号令牌。
+
+## ChineseBQB 表情库与附件秒传
+
+从仓库根目录执行 `node tests/acceptance/stickers-upload-acceptance.mjs`。脚本启动隔离 SQLite API，覆盖固定素材目录、账号隔离、分组版本冲突、跨端实时变更、首传和哈希复用、并发去重、伪造哈希和长度拒绝、旧客户端上传、附件分类隔离、撤回和离群权限、加密落盘及重启持久化。`IM_TEST_API_DLL` 可指定构建后的 API，不连接公网数据。
+
+加 `--ui` 在同源测试代理和独立 Electron 资料目录中验证真实添加／发送、手选／拖拽／粘贴秒传、浅深主题链接颜色、刷新持久化和 390px 布局；先完成 H5 构建。截图和 API 诊断保存在 `.dbg/stickers-upload-*`，测试密码和密钥随机生成且不输出。`node frontend/chat/scripts/import-stickers.cjs` 另校验全部 101 张本地图片的尺寸、内容哈希和上游 Git blob。

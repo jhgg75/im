@@ -67,9 +67,7 @@ public class MessagesController : ControllerBase
             {
                 if (section.AsFileSection() is { } file && file.Name == "file")
                 {
-                    return asFile
-                        ? await SaveFileUploadAsync(file, cancellationToken)
-                        : await SaveUploadAsync(file, cancellationToken);
+                    return await SaveUploadAsync(file, asFile, cancellationToken);
                 }
             }
         }
@@ -81,89 +79,61 @@ public class MessagesController : ControllerBase
         return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("请选择要发送的文件"));
     }
 
-    private async Task<IActionResult> SaveFileUploadAsync(FileMultipartSection file, CancellationToken cancellationToken)
+    [HttpPost("upload/check")]
+    [RequestSizeLimit(4096)]
+    public async Task<IActionResult> CheckUpload([FromBody] FindUploadRequest request, CancellationToken cancellationToken)
     {
-        var originalName = Path.GetFileName(file.FileName.Replace('\\', '/'));
-        originalName = string.Concat(originalName.Select(character => char.IsControl(character) || "<>:\"/\\|?*".Contains(character) ? '_' : character));
-        if (originalName.Length > 180)
+        try
         {
-            var extension = Path.GetExtension(originalName);
-            extension = extension.Length <= 20 ? extension : string.Empty;
-            var prefix = originalName[..(180 - extension.Length)];
-            if (char.IsHighSurrogate(prefix[^1]))
+            var name = MediaUploadPolicy.NormalizeFileName(request.FileName);
+            var policy = MediaUploadPolicy.Resolve(name, request.ContentType, request.AsFile);
+            if (request.Size > policy.MaxSize)
             {
-                prefix = prefix[..^1];
+                throw new InvalidDataException("聊天附件超出大小限制");
             }
-            originalName = prefix + extension;
+            var existing = await _media.FindUploadAsync(GetCurrentUserId(), policy.Category, policy.Extension, request.Sha256, request.Size, cancellationToken);
+            return Ok(Protect("upload", existing == null ? null : UploadResponse(policy, existing, name)));
         }
-        originalName = originalName.Trim().TrimEnd('.', ' ');
-        if (string.IsNullOrWhiteSpace(originalName))
+        catch (InvalidDataException exception)
         {
-            return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("请选择要发送的文件"));
+            return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult(exception.Message));
         }
-
-        var fileId = Guid.NewGuid().ToString("N");
-        // Ordinary attachments are opaque bytes, never executable or inline web content.
-        var storedName = $"{GetCurrentUserId():N}_{fileId}.bin";
-        var size = await _media.SaveAsync("files", storedName, file.FileStream!, 100 * 1024 * 1024L, cancellationToken);
-        return Ok(Protect("upload", new FileUploadResponse
-        {
-            FileId = fileId,
-            FileName = originalName,
-            FileSize = size,
-            ContentType = "application/octet-stream",
-            MediaReference = _protectedMedia.CreateUploadReference("files", storedName, originalName)
-        }));
     }
 
-    private async Task<IActionResult> SaveUploadAsync(FileMultipartSection file, CancellationToken cancellationToken)
+    private async Task<IActionResult> SaveUploadAsync(FileMultipartSection file, bool asFile, CancellationToken cancellationToken)
     {
-        var extension = Path.GetExtension(file.FileName);
-        var contentType = file.Section.ContentType ?? "application/octet-stream";
-        var normalizedExtension = extension?.ToLowerInvariant() ?? string.Empty;
-        var imageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
-        var videoExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mov", ".m4v", ".webm" };
-        var audioExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".webm", ".amr" };
-
-        var isImage = contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || imageExtensions.Contains(normalizedExtension);
-        var isVideo = contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) || videoExtensions.Contains(normalizedExtension);
-        var isAudio = contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ||
-            (!contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) && audioExtensions.Contains(normalizedExtension));
-        if (!isImage && !isVideo && !isAudio)
+        var originalName = MediaUploadPolicy.NormalizeFileName(file.FileName);
+        var policy = MediaUploadPolicy.Resolve(originalName, file.Section.ContentType, asFile);
+        var hash = Request.Headers["X-File-Sha256"].ToString();
+        var sizeHeader = Request.Headers["X-File-Size"].ToString();
+        long? size = null;
+        if (hash.Length > 0 && (hash.Length != 64 || !hash.All(Uri.IsHexDigit)))
         {
-            return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("仅支持发送图片、视频或语音"));
+            throw new InvalidDataException("文件校验参数无效");
         }
-
-        var maxSize = isImage ? 20 * 1024 * 1024L : isAudio ? 20 * 1024 * 1024L : 100 * 1024 * 1024L;
-        var safeExtension = string.IsNullOrWhiteSpace(extension) ? (isImage ? ".jpg" : isAudio ? ".mp3" : ".mp4") : normalizedExtension;
-        var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        if (sizeHeader.Length > 0)
         {
-            ".jpg", ".jpeg", ".png", ".webp", ".gif",
-            ".mp4", ".mov", ".m4v", ".webm",
-            ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".webm", ".amr"
-        };
-
-        if (!allowedExtensions.Contains(safeExtension))
-        {
-            return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult("文件格式不支持"));
+            if (!long.TryParse(sizeHeader, out var value) || value <= 0 || value > policy.MaxSize)
+            {
+                throw new InvalidDataException("聊天附件超出大小限制");
+            }
+            size = value;
         }
-
-        var subDirectory = isImage ? "images" : isAudio ? "audios" : "videos";
-        var fileId = Guid.NewGuid().ToString("N");
-        var fileName = $"{GetCurrentUserId():N}_{fileId}{safeExtension}";
-        var fileSize = await _media.SaveAsync(subDirectory, fileName, file.FileStream!, maxSize, cancellationToken);
-
-        var response = new FileUploadResponse
-        {
-            FileId = fileId,
-            FileName = file.FileName,
-            MediaReference = _protectedMedia.CreateUploadReference(subDirectory, fileName),
-            FileSize = fileSize,
-            ContentType = contentType
-        };
-
-        return Ok(Protect("upload", response));
+        var saved = await _media.SaveUploadAsync(GetCurrentUserId(), policy.Category, policy.Extension,
+            file.FileStream!, policy.MaxSize, hash.Length == 0 ? null : hash, size, cancellationToken);
+        return Ok(Protect("upload", UploadResponse(policy, saved, originalName)));
     }
+
+    private FileUploadResponse UploadResponse(MediaUploadPolicy policy, StoredMediaUpload saved, string originalName) => new()
+    {
+        FileId = Path.GetFileNameWithoutExtension(saved.Name)[33..],
+        FileName = originalName,
+        FileSize = saved.Size,
+        Sha256 = saved.Sha256,
+        InstantUpload = saved.Reused,
+        ContentType = policy.ContentType,
+        MediaReference = _protectedMedia.CreateUploadReference(policy.Category, saved.Name, policy.Category == "files" ? originalName : null)
+    };
 
     [HttpPost("media")]
     public async Task<ApiResponse<ChatEnvelope>> RenewMedia(ChatEnvelope envelope, CancellationToken cancellationToken)

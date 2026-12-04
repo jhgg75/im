@@ -50,6 +50,7 @@ class SignalRManager {
             uni.$emit('conversation-refresh', payload);
         });
         this.connection.on('FriendRequestChanged', (payload) => this.emit('FriendRequestChanged', payload));
+        this.connection.on('StickerSelectionChanged', payload => { uni.$emit('sticker-library-changed', payload); });
         this.connection.on('ConversationChanged', (payload) => {
             invalidateLiveConversation(payload.conversationId);
             this.emit('ConversationChanged', payload);

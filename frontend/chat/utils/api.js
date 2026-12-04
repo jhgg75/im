@@ -1,6 +1,7 @@
-import { getBaseUrl, getToken, request } from './request.js';
+import { getBaseUrl, getToken, getUserInfo, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
+import { hashUploadFile, localUploadFile } from './fileUploadHash.js';
 import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory, cacheReceivedFiles } from './desktopCache.js';
 // #ifdef H5
 import { optimizeMomentImage } from './momentImageOptimizer.js';
@@ -43,6 +44,33 @@ export const authApi = {
 export const feedbackApi = {
     submit(payload) { return request.post('/api/feedback', payload); }
 };
+
+export const stickerApi = {
+    catalog() { return request.get('/api/stickers/catalog'); },
+    mine() { return request.get('/api/stickers/mine'); },
+    save(payload) { return request.put('/api/stickers/mine', payload); }
+};
+
+async function uploadChatFile(file, asFile) {
+    const account = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}`;
+    const identity = account();
+    const fingerprint = await hashUploadFile(file);
+    if (identity !== account()) throw Error('账号已切换，请重新选择文件');
+    if (fingerprint) {
+        try {
+            const existing = await openChatEnvelope('upload', await request.post('/api/messages/upload/check', { ...fingerprint, asFile }, { timeout: 10000 }));
+            if (identity !== account()) throw Error('账号已切换，请重新选择文件');
+            if (existing?.mediaReference) return existing;
+        } catch (error) {
+            // Older deployments may not support preflight; the real upload still authenticates and verifies the bytes.
+            if (identity !== account()) throw error;
+        }
+    }
+    const header = fingerprint ? { 'X-File-Sha256': fingerprint.sha256, 'X-File-Size': String(fingerprint.size) } : {};
+    const result = await request.uploadBlob('/api/messages/upload' + (asFile ? '?asFile=true' : ''), file, 'file', {}, { header });
+    if (identity !== account()) throw Error('账号已切换，请重新选择文件');
+    return openChatEnvelope('upload', result);
+}
 
 export const userApi = {
     getProfileCard(userId) {
@@ -223,15 +251,17 @@ export const messageApi = {
     },
 
     async uploadMedia(filePath) {
+        const file = await localUploadFile(filePath);
+        if (file) return this.uploadMediaFile(file);
         return openChatEnvelope('upload', await request.upload('/api/messages/upload', filePath, 'file'));
     },
 
     async uploadMediaFile(file) {
-        return openChatEnvelope('upload', await request.uploadBlob('/api/messages/upload', file, 'file'));
+        return uploadChatFile(file, false);
     },
 
     async uploadFile(file) {
-        return openChatEnvelope('upload', await request.uploadBlob('/api/messages/upload?asFile=true', file, 'file'));
+        return uploadChatFile(file, true);
     },
 
     async downloadFile(reference) {

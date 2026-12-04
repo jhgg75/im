@@ -461,6 +461,7 @@
                     </view>
                     <text v-if="!favoriteImages.length" class="emoji-empty">{{ $ui('还没有收藏表情，可在图片消息上选择“添加到表情”') }}</text>
                 </view>
+                <StickerPanel v-else-if="emojiTab === 'stickers'" :busy="sending" @manage="showStickerLibrary = true" @select="sendSticker" />
                 <template v-else>
                 <text v-if="recentEmojis.length" class="emoji-section-label">{{ $ui('最近使用') }}</text>
                 <view v-if="recentEmojis.length" class="emoji-grid recent-emoji-grid"><button v-for="emoji in recentEmojis" :key="emoji" class="emoji-item" :title="emoji" :aria-label="$ui('插入表情 {n0}', { n0: (emoji) })" @tap="insertEmoji(emoji)"><EmojiText :text="emoji" /></button></view>
@@ -481,6 +482,8 @@
                 <view class="emoji-panel-tabs">
                     <button :class="{ active: emojiTab === 'emoji' }" :aria-label="$ui('所有表情')" @tap="emojiTab = 'emoji'"><UiIcon name="smile" /></button>
                     <button :class="{ active: emojiTab === 'favorites' }" :aria-label="$ui('收藏表情')" @tap="showFavoriteEmojiTab"><UiIcon name="heart" /></button>
+                    <button :class="{ active: emojiTab === 'stickers' }" :aria-label="$ui('我的表情')" @tap="emojiTab = 'stickers'"><UiIcon name="image" /></button>
+                    <button class="emoji-library-button" :aria-label="$ui('添加和管理表情')" @tap="showStickerLibrary = true"><UiIcon name="plus" /></button>
                 </view>
             </view>
 
@@ -574,6 +577,7 @@
         </view>
 
         <FavoriteCollectionDialog v-if="showFavoritesModal" :items="allFavorites" :loading="favoritesLoading" :busy="sending" :target-title="chatTitle" @close="closeFavoritesModal" @send="sendFavoriteToCurrent" @tags="updateFavoriteTags" @delete="deleteFavoriteItems" @used="markFavoritesUsed" />
+        <StickerLibraryDialog v-if="showStickerLibrary && active" :busy="sending" @close="showStickerLibrary = false" @select="sendSticker" />
 
         <CreateGroupDialog v-if="showAddMemberSheet && isDesktopLayout" select-members-only :title="isGroupConversation ? $ui('添加群成员') : $ui('邀请好友发起群聊')" :supplied-contacts="contactsCache" :supplied-contacts-loading="inviteContactsLoading" :supplied-contacts-error="inviteContactsError" :excluded-user-ids="isGroupConversation ? (conversation.members || []).map(member => member.userId) : []" :fixed-member-ids="isGroupConversation || isSelfConversation ? [] : [privateChatUser.userId]" :minimum-members="addMemberMinimum" :busy="addingMembers" @close="closeAddMemberSheet" @retry-contacts="loadInviteContacts" @confirm-members="confirmDesktopInvite" />
         <view v-if="showAddMemberSheet && !isDesktopLayout" class="add-member-overlay" @tap="closeAddMemberSheet">
@@ -633,6 +637,8 @@ import { saveDesktopCachedFile, invalidateLiveConversation } from '@/utils/deskt
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
 import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
+import StickerPanel from '@/components/StickerPanel.vue';
+import StickerLibraryDialog from '@/components/StickerLibraryDialog.vue';
 // #ifdef H5
 import ChatComposerInput from './ChatComposerInput.vue';
 // #endif
@@ -646,7 +652,7 @@ import signalr from '@/utils/signalr.js';
 import { markRaw } from 'vue';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
 import { chooseImage, chooseVideo, chooseFile } from '@/utils/mediaPicker.js';
-import { getUserInfo, showToast } from '@/utils/request.js';
+import { getUserInfo, showToast, request } from '@/utils/request.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
 import { isTouchContext, locateContextMenu } from '@/utils/contextMenu.js';
 // #ifdef H5
@@ -664,6 +670,8 @@ export default {
         ProgressiveImage,
         FavoriteCollectionDialog,
         CreateGroupDialog,
+        StickerPanel,
+        StickerLibraryDialog,
         // #ifdef H5
         ChatComposerInput,
         // #endif
@@ -771,6 +779,7 @@ export default {
             profilePopover: null,
             showGroupNicknames: true,
             emojiTab: 'emoji',
+            showStickerLibrary: false,
             emojiPopoverStyle: {},
             recentEmojis: [],
             favoriteImages: [],
@@ -1403,7 +1412,7 @@ export default {
             this.popoverPointerHandler = (event) => {
                 const target = event.target;
                 if (!target?.closest) return;
-                if (this.showEmojiPanel && target?.closest && !target.closest('.emoji-panel, .emoji-btn')) {
+                if (this.showEmojiPanel && target?.closest && !target.closest('.emoji-panel, .emoji-btn, .sticker-library-overlay')) {
                     this.showEmojiPanel = false;
                 }
                 if (this.isDesktopLayout && this.showMoreSheet && !target.closest('.desktop-detail-overlay, .more-btn, .add-member-overlay, .uni-modal, [role="dialog"]')) {
@@ -2530,6 +2539,31 @@ export default {
             }
         },
 
+        async sendSticker(sticker) {
+            if (this.sending || this.speechRestriction) return;
+            const conversationId = this.conversationId;
+            this.sending = true;
+            try {
+                let uploaded;
+                // #ifdef H5
+                const response = await fetch(sticker.url);
+                if (!response.ok) throw Error('表情加载失败');
+                const blob = await response.blob();
+                const extension = sticker.url.split('.').pop();
+                uploaded = await messageApi.uploadMediaFile(new File([blob], sticker.id + '.' + extension, { type: blob.type }));
+                // #endif
+                // #ifndef H5
+                const temporary = await request.downloadFile(sticker.url);
+                uploaded = await messageApi.uploadMedia(temporary);
+                // #endif
+                if (this.disposed || conversationId !== this.conversationId) return;
+                if (uploaded.sha256 && uploaded.sha256 !== sticker.sha256) throw Error('表情加载失败');
+                await this.sendUploadedMediaMessage(uploaded, 2, { width: sticker.width, height: sticker.height, stickerId: sticker.id });
+                this.showStickerLibrary = false;
+            } catch (error) { showToast(error.message || '表情发送失败'); }
+            finally { this.sending = false; }
+        },
+
         async sendUploadedMediaMessage(uploadResult, messageType, extra = {}) {
             if (this.speechRestriction) throw new Error(this.speechRestriction);
             const replyToMessageId = this.replyingTo?.id;
@@ -2889,9 +2923,10 @@ export default {
 
         getImageThumbStyle(item) {
             const dimensions = this.imageDimensions(item) || { width: 240, height: 180 };
-            const maxWidth = this.isDesktopLayout ? 320 : 420;
-            const maxHeight = this.isDesktopLayout ? 360 : 520;
-            const scale = Math.min(maxWidth / dimensions.width, maxHeight / dimensions.height);
+            const sticker = !!this.getMessageExtra(item).stickerId;
+            const maxWidth = sticker ? (this.isDesktopLayout ? 168 : 300) : this.isDesktopLayout ? 320 : 420;
+            const maxHeight = sticker ? (this.isDesktopLayout ? 168 : 300) : this.isDesktopLayout ? 360 : 520;
+            const scale = Math.min(maxWidth / dimensions.width, maxHeight / dimensions.height, sticker ? 1 : Infinity);
             const width = dimensions.width * scale, height = dimensions.height * scale;
             if (this.isDesktopLayout) return {
                 width: 'min(' + width + 'px, 35vw)', height: 'auto', aspectRatio: dimensions.width + ' / ' + dimensions.height
