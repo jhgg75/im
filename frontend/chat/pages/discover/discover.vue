@@ -230,7 +230,7 @@ export default {
     background: conic-gradient(
         #198dff 0deg 60deg, #745fdd 60deg 120deg,
         #e46d89 120deg 180deg, #ff9c48 180deg 240deg,
-        #d4a83a 240deg 300deg, #11a974 300deg
+        #d4a83a 240deg 300deg, #15ac70 300deg
     );
 }
 

@@ -3,8 +3,8 @@ import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
-    light: { background: '#ededed', text: '#48554e', active: '#087848', border: 'black' },
-    dark: { background: '#2f2f30', text: '#929296', active: '#0da869', border: 'white' },
+    light: { background: '#ededed', text: '#666666', active: '#15ac70', border: 'black' },
+    dark: { background: '#2f2f30', text: '#929296', active: '#15ac70', border: 'white' },
     wecom: { background: '#f5f7fa', text: '#75879b', active: '#2785f5', border: 'black' }
 };
 const appearanceChoices = ['light', 'dark', 'system', 'wecom'];

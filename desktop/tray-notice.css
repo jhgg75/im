@@ -7,12 +7,12 @@ button { border: 0; background: none; color: inherit; font: inherit; cursor: poi
 .conversation { width: 100%; height: 56px; padding: 0 14px; display: flex; align-items: center; gap: 12px; text-align: left; }
 .conversation:hover, .conversation:focus-visible { background: var(--hover); outline: none; }
 .avatar-wrap { position: relative; width: 34px; height: 34px; flex: none; }
-.avatar { display: flex; justify-content: center; align-items: center; width: 100%; height: 100%; border-radius: 4px; background: #dce7e0; color: #38634a; overflow: hidden; font-size: 15px; }
+.avatar { display: flex; justify-content: center; align-items: center; width: 100%; height: 100%; border-radius: 4px; background: #eeeef0; color: #15ac70; overflow: hidden; font-size: 15px; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .dark .avatar:not(.group):not(.friends) { background: #39393a; color: #e1e1e5; }
 .group { flex-direction: column; gap: 1px; padding: 1px; background: #d9d9d9; }
 .group-row { display: flex; justify-content: center; width: 100%; gap: 1px; }
-.group-cell { width: var(--cell-size); aspect-ratio: 1; background: #f5f5f5; display: grid; place-items: center; color: #4b6154; font-size: 8px; overflow: hidden; }
+.group-cell { width: var(--cell-size); aspect-ratio: 1; background: #f5f5f5; display: grid; place-items: center; color: #15ac70; font-size: 8px; overflow: hidden; }
 .group-cell img { width: 100%; height: 100%; object-fit: cover; }
 .friends { background: #eea243; color: #fff; }
 .friends svg { width: 24px; height: 24px; }
