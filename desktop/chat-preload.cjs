@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('imDesktop', {
     hasTitleBarOverlay: process.platform === 'win32',
+    hasWindowMaterial: process.argv.includes('--im-window-material'),
     notifyIncomingMessage: (sender, preview) => ipcRenderer.send('chat:attention', sender, preview),
     setUnreadSummary: (count, sender, preview, items) => ipcRenderer.send('chat:unread', count, sender, preview, items),
     setPendingFriends: count => ipcRenderer.send('chat:friends', count),

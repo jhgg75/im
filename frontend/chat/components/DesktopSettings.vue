@@ -49,6 +49,22 @@
                 <text class="settings-section-title settings-section-gap">{{ $ui('聊天') }}</text>
                 <view class="settings-row"><text>{{ $ui('发送消息') }}</text><select class="settings-select" :aria-label="$ui('发送消息快捷键')" :value="sendShortcut" @change="changeSendShortcut($event.target.value)"><option value="enter">{{ $ui('Enter 发送') }}</option><option value="modifier-enter">{{ $ui('Ctrl / ⌘ + Enter 发送') }}</option></select></view>
                 <text class="settings-description settings-shortcut-hint">{{ sendShortcut === 'enter' ? $ui('Shift + Enter 换行') : $ui('Enter 换行') }}</text>
+                <view class="settings-row">
+                    <view><text>{{ $ui('消息提示音') }}</text><text class="settings-description">{{ $ui('收到新消息和好友申请时播放，遵循会话免打扰设置。') }}</text></view>
+                    <view class="settings-sound-controls">
+                        <button class="settings-small-button" role="button" tabindex="0" :disabled="!messageSoundEnabled" @tap="previewSound"
+                            @keydown.enter.prevent="previewSound" @keydown.space.prevent="previewSound">{{ $ui('试听') }}</button>
+                        <button class="settings-sound-switch" role="switch" tabindex="0" :aria-label="$ui('消息提示音')" :aria-checked="messageSoundEnabled"
+                            @tap="toggleMessageSound" @keydown.enter.prevent="toggleMessageSound" @keydown.space.prevent="toggleMessageSound"><view></view></button>
+                    </view>
+                </view>
+                <view class="settings-row">
+                    <text>{{ $ui('提示音类型') }}</text>
+                    <select class="settings-select" :aria-label="$ui('提示音类型')" :value="messageSoundTone" :disabled="!messageSoundEnabled"
+                        @change="changeMessageSoundTone($event.target.value)">
+                        <option v-for="choice in soundChoices" :key="choice.value" :value="choice.value">{{ $ui(choice.label) }}</option>
+                    </select>
+                </view>
                 <DesktopStorageSettings v-if="storageSupported" @busy-change="storageBusy = $event" />
                 <template v-else-if="cacheSupported"><view class="settings-row"><view><text>{{ $ui('本地聊天缓存') }}</text><text class="settings-description">{{ $ui('按账号和日期加密保存，最多300 MB，90天未使用自动清理。') }}</text></view><button class="settings-small-button" :disabled="clearingCache" @tap="clearCache">{{ clearingCache ? $ui('清理中...') : $ui('清理缓存') }}</button></view><text class="settings-description">{{ $ui('请更新客户端后使用存储设置') }}</text><text v-if="cacheMessage" class="settings-description" role="status">{{ $ui(cacheMessage) }}</text></template>
             </view>
@@ -80,6 +96,7 @@ import { clearLocalChatCache, desktopStorageSupported } from '@/utils/desktopCac
 import DesktopStorageSettings from './DesktopStorageSettings.vue';
 import { chooseImage } from '@/utils/mediaPicker.js';
 import LanguageSettings from '@/components/LanguageSettings.vue';
+import { isMessageSoundEnabled, setMessageSoundEnabled, playMessageSound, messageSoundChoices, getMessageSoundTone, setMessageSoundTone } from '@/utils/notifications.js';
 
 export default {
     components: { UiIcon, CopyableAccount, LanguageSettings, DesktopStorageSettings },
@@ -95,6 +112,8 @@ export default {
         return {
             tabs: [{ id: 'account', label: '账号设置', icon: 'person' }, { id: 'general', label: '通用', icon: 'settings' }, { id: 'about', label: '关于 IM', icon: 'info' }],
             activeTab: 'account', editingProfile: false, form: { nickname: '', email: '', country: '', region: '' }, formError: '', clearingCache: false, cacheMessage: '',
+            messageSoundEnabled: isMessageSoundEnabled(),
+            messageSoundTone: getMessageSoundTone(), soundChoices: messageSoundChoices,
             profileLoading: false, profileSaving: false, avatarUploading: false, profileError: '', savedMessage: '', showHelp: false, storageBusy: false
         };
     },
@@ -111,6 +130,16 @@ export default {
     mounted() { this.loadCurrentProfile(); },
     beforeUnmount() { this.disposed = true; this.avatarPicker?.cancel?.(); this.$emit('busy-change', false); },
     methods: {
+        toggleMessageSound() {
+            this.messageSoundEnabled = !this.messageSoundEnabled;
+            setMessageSoundEnabled(this.messageSoundEnabled);
+        },
+        previewSound() { playMessageSound(true); },
+        changeMessageSoundTone(tone) {
+            setMessageSoundTone(tone);
+            this.messageSoundTone = getMessageSoundTone();
+            this.previewSound();
+        },
         clearCache() {
             if (this.clearingCache) return;
             showModal({ title: '清理本地缓存', content: '只清理此设备上的缓存，服务器聊天记录和收藏会保留。', success: async ({ confirm }) => {
@@ -238,6 +267,12 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--wx-brand);
 .settings-slider-labels { display: flex; justify-content: space-between; color: var(--wx-text-3); font-size: 11px; }
 .settings-font-preview { display: block; margin: 15px 0; line-height: 1.6; }
 .settings-shortcut-hint { margin-top: 10px; }
+.settings-sound-controls { display: flex; align-items: center; gap: 12px; flex-shrink: 0; margin-left: 16px; }
+.settings-sound-switch { width: 34px; height: 20px; padding: 3px; border-radius: 20px; background: var(--wx-line); cursor: pointer; }
+.settings-sound-switch > view { width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
+.settings-sound-switch[aria-checked="true"] { background: var(--wx-brand); }
+.settings-sound-switch[aria-checked="true"] > view { transform: translateX(14px); }
+.settings-sound-switch:focus-visible { outline: 2px solid var(--wx-brand-deep); outline-offset: 3px; }
 .settings-about { display: flex; flex-direction: column; }
 .settings-about > .settings-row:first-child { padding-top: 0; }
 .settings-about-footer { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: auto; padding-top: 35px; color: var(--wx-text-3); font-size: 11px; }

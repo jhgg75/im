@@ -900,5 +900,12 @@
   "登录状态已改变，请重新登录后发送": "Your login session changed. Sign in again before sending",
   "消息发送标识无效": "Invalid message send identifier",
   "消息发送标识已用于另一条消息": "This send identifier belongs to another message",
-  "企业微信": "WeCom"
+  "企业微信": "WeCom",
+  "提示音类型": "Sound",
+  "清脆": "Clear",
+  "轻柔": "Soft",
+  "双音铃声": "Two-tone bell",
+  "消息提示音": "Message sound",
+  "试听": "Preview",
+  "收到新消息和好友申请时播放，遵循会话免打扰设置。": "Play for new messages and friend requests, respecting conversation mute settings."
 }

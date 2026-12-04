@@ -93,6 +93,12 @@ pnpm dev
 
 访问 [本地管理台](http://127.0.0.1:5174/admin/)。
 
+## iPhone 主屏幕应用
+
+在 iPhone 的 Safari 中打开已部署的 HTTPS 聊天站点，点击“共享 → 添加到主屏幕”，保留“作为网页 App 打开”。图标和名称使用 IM，启动时以独立窗口打开，无需安装证书。聊天需要联网，当前网页端的实时连接在应用打开时工作。iOS 锁屏、切到后台后的消息推送需要另行接入 Web Push。
+
+PC 新消息默认播放提示音，开关和试听入口位于“设置 → 通用 → 消息提示音”。内置清脆、轻柔和双音铃声，选择保存在当前设备。会话免打扰继续由服务器判断，连续消息合并为短提示音。
+
 ## Docker 与旧数据升级
 
 Compose 从环境变量或本机 `.env` 读取 `CHAT_ENCRYPTION_KEY`、`JWT_SIGNING_KEY` 和可选的 `IM_ADMIN_USER_IDS`。将 `IM_TLS_CERTIFICATE` 和 `IM_TLS_KEY` 指向部署域名对应的 PEM 证书链及私钥文件，再运行 `docker compose up --build -d`。默认对外端口为 8443，可以通过 `IM_HTTPS_PORT` 调整。聊天端位于 HTTPS 根路径，管理台位于 `/admin/`。API 容器只在 Compose 网络内提供服务，供受信任的 Nginx 代理访问。

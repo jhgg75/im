@@ -10,13 +10,13 @@ page,
     --wx-text: #111111;
     --wx-text-2: #666666;
     --wx-text-3: #697381;
-    --wx-brand: #07c160;
-    --wx-send-button: #07c160;
-    --wx-send-button-hover: #06ad56;
-    --wx-send-button-pressed: #059b4c;
+    --wx-brand: #15ac70;
+    --wx-send-button: #15ac70;
+    --wx-send-button-hover: #129961;
+    --wx-send-button-pressed: #0e8654;
     --wx-send-button-text: #fff;
     --wx-brand-deep: #087848;
-    --wx-on-brand: #102a19;
+    --wx-on-brand: #fff;
     --wx-danger: #c6373c;
     --wx-badge: #f43530;
     --wx-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.05);
@@ -103,7 +103,8 @@ html[data-im-theme='dark'] page {
         --wx-card: #fff;
         --wx-card-muted: #ebedee;
         --wx-nav: #eeeef0;
-        --wx-rail: #e0e0e0;
+        --wx-rail: rgba(220, 222, 229, .72);
+        --wx-window-chrome: rgba(220, 222, 229, .72);
         --wx-chat-bg: #fafafa;
         --wx-line: #e4e4e5;
         --wx-line-soft: #e7e7e8;
@@ -129,7 +130,8 @@ html[data-im-theme='dark'] page {
     .im-theme-dark,
     html[data-im-theme='dark'],
     html[data-im-theme='dark'] page {
-        --wx-rail: #252526;
+        --wx-rail: rgba(37, 37, 38, .8);
+        --wx-window-chrome: rgba(37, 37, 38, .8);
     }
 }
 /* #endif */

@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { configuredServer, isSameOrigin } = require('./server-url.cjs');
@@ -15,6 +16,7 @@ const { scheme: oauthScheme, createOAuthReturn } = require('./oauth-return.cjs')
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
+const hasWindowMaterial = process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22621;
 
 let window;
 let connectionWindow;
@@ -80,11 +82,13 @@ function createChatWindow() {
     activeAppearance = undefined;
     window = new BrowserWindow({
         width: 1180, height: 800, minWidth: 960, minHeight: 640, show: false,
-        title: '', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
+        title: '', backgroundColor: hasWindowMaterial ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#1e1e1f' : '#ededed', icon: path.join(__dirname, 'assets/icon.ico'),
+        ...(hasWindowMaterial ? { backgroundMaterial: 'mica' } : {}),
         ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
-            color: nativeTheme.shouldUseDarkColors ? '#252526' : '#e0e0e0', symbolColor: nativeTheme.shouldUseDarkColors ? '#ddd' : '#333', height: 30
+            color: hasWindowMaterial ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#252526' : '#dcdde3', symbolColor: nativeTheme.shouldUseDarkColors ? '#ddd' : '#333', height: 30
         } } : {}),
-        webPreferences: { preload: path.join(__dirname, 'chat-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false }
+        webPreferences: { preload: path.join(__dirname, 'chat-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false,
+            autoplayPolicy: 'no-user-gesture-required', additionalArguments: hasWindowMaterial ? ['--im-window-material'] : [] }
     });
     window.setMenu(null);
     hideOnClose(window);
@@ -389,8 +393,8 @@ else {
             activeAppearance = mode;
             const dark = mode === 'dark';
             nativeTheme.themeSource = dark ? 'dark' : 'light';
-            window.setBackgroundColor(dark ? '#1e1e1f' : mode === 'wecom' ? '#f5f7fa' : '#ededed');
-            if (process.platform === 'win32') window.setTitleBarOverlay({ color: dark ? '#252526' : mode === 'wecom' ? '#f5f7fa' : '#e0e0e0', symbolColor: dark ? '#ddd' : '#333', height: 30 });
+            window.setBackgroundColor(hasWindowMaterial ? '#00000000' : dark ? '#1e1e1f' : mode === 'wecom' ? '#f5f7fa' : '#ededed');
+            if (process.platform === 'win32') window.setTitleBarOverlay({ color: hasWindowMaterial ? '#00000000' : dark ? '#252526' : mode === 'wecom' ? '#f5f7fa' : '#dcdde3', symbolColor: dark ? '#ddd' : '#333', height: 30 });
             connectionWindow?.setBackgroundColor(dark ? '#1e1e1f' : '#f5f5f5');
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
