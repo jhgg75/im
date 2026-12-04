@@ -59,6 +59,13 @@ module.exports = async function verifySettings({ page, application, api, reader,
     await page.getByRole('button', { name: '取消编辑', exact: true }).click();
     await page.getByRole('tab', { name: '通用', exact: true }).click();
     const appearance = page.getByLabel('外观', { exact: true });
+    await appearance.selectOption('wecom');
+    await page.waitForFunction(() => document.documentElement.dataset.imTheme === 'wecom');
+    assert.equal((await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wx-rail'))).trim(), '#dbeaf7');
+    assert.equal((await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wx-conversation-selected'))).trim(), '#4890f9');
+    assert.equal((await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wx-chat-bg'))).trim(), '#f5f7fa');
+    await page.locator('.uni-tabbar__icon img[src*="-selected-blue.svg"]').waitFor();
+    await page.screenshot({ path: path.resolve('output/desktop/settings-general-wecom.png') });
     await appearance.selectOption('dark');
     await page.waitForFunction(() => document.documentElement.dataset.imTheme === 'dark');
     await page.screenshot({ path: path.resolve('output/desktop/settings-general-dark.png') });

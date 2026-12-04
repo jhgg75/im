@@ -3,16 +3,27 @@ import argparse
 import asyncio
 import base64
 from collections import Counter
+from contextlib import closing
 import json
 import math
 import os
 from pathlib import Path
+import sqlite3
 import time
+import uuid
+
+import aiohttp
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from websockets.asyncio.client import connect
 
 RS = "\x1e"
+WORK = Path(os.environ.get('IM_LOAD_WORK', '/work'))
+
+
+def active_indices(target, ratio):
+    count = min(target, math.ceil(target * ratio))
+    return [index * target // count for index in range(count)] if count else []
 
 
 def percentile(values, quantile):
@@ -29,6 +40,7 @@ class Metrics:
         self.pending = {}
         self.seen = set()
         self.ack_ms, self.delivery_ms, self.loop_ms = [], [], []
+        self.requests = {}
 
     def receive(self, receiver, message):
         try:
@@ -60,10 +72,11 @@ class Metrics:
         offered = self.counts["offered"]
         expected = self.counts["deliveryExpected"]
         return {**{name: self.counts[name] for name in ["offered", "attempted", "accepted", "failed", "pacingMisses", "deliveryExpected", "deliveryReceived", "duplicates", "unexpectedRecipients", "disconnects", "decodeErrors"]},
-                "sendSuccessRatio": self.counts["accepted"] / offered if offered else 0,
-                "deliveryRatio": self.counts["deliveryReceived"] / expected if expected else 0,
+                "sendSuccessRatio": self.counts["accepted"] / offered if offered else None,
+                "deliveryRatio": self.counts["deliveryReceived"] / expected if expected else None,
                 "ackP50Ms": percentile(self.ack_ms, .5), "ackP95Ms": percentile(self.ack_ms, .95), "ackP99Ms": percentile(self.ack_ms, .99),
-                "deliveryP95Ms": percentile(self.delivery_ms, .95), "clientLoopP95Ms": percentile(self.loop_ms, .95)}
+                "deliveryP95Ms": percentile(self.delivery_ms, .95), "clientLoopP95Ms": percentile(self.loop_ms, .95),
+                "errors": {key.removeprefix('error_'): value for key, value in self.counts.items() if key.startswith('error_')}}
 
 
 class Hub:
@@ -161,7 +174,7 @@ class Benchmark:
         self.base = os.environ["IM_LOAD_BASE_URL"]
         if self.base != "http://api:8080" and not self.base.startswith("http://127.0.0.1:"):
             raise ValueError("Benchmark is restricted to the isolated test API")
-        self.run = fixture["run"]
+        self.run = fixture["run"] + ':' + uuid.uuid4().hex[:8]
         self.hubs = {}
         self.recipients = {}
         for player in self.users:
@@ -172,6 +185,7 @@ class Benchmark:
         self.disconnects = 0
         self.connection_errors = Counter()
         self.results = []
+        self.http = None
 
     async def ramp(self, target):
         semaphore = asyncio.Semaphore(40)
@@ -185,14 +199,39 @@ class Benchmark:
                     self.connection_errors[type(error).__name__] += 1
                     if hub.socket:
                         await hub.socket.close()
-        missing = [index for index in range(target) if index not in self.hubs]
+        missing = [index for index in range(target) if index not in self.hubs or not self.hubs[index].open]
         for offset in range(0, len(missing), 100):
             started = time.monotonic()
             await asyncio.gather(*(one(index) for index in missing[offset:offset + 100]))
             if sum(self.connection_errors.values()) > max(5, target * .01):
                 break
             await asyncio.sleep(max(0, 1 - (time.monotonic() - started)))
+            (WORK / 'progress.json').write_text(json.dumps({'event':'ramp','target':target,'connected':sum(hub.open for hub in self.hubs.values()),'errors':dict(self.connection_errors)}), encoding='utf-8')
         print(json.dumps({"event": "ramp", "target": target, "connected": sum(hub.open for hub in self.hubs.values()), "errors": dict(self.connection_errors)}), flush=True)
+
+    async def resize(self, target):
+        removed = [index for index in self.hubs if index >= target or not self.hubs[index].open]
+        for offset in range(0, len(removed), 100):
+            batch = [self.hubs.pop(index) for index in removed[offset:offset + 100]]
+            for hub in batch:
+                hub.intentional = True
+            await asyncio.gather(*(hub.socket.close() for hub in batch), return_exceptions=True)
+        await self.ramp(target)
+
+    def persisted(self, metrics):
+        ids = list(metrics.requests)
+        if not ids:
+            return {"attemptedPersisted": 0, "acknowledgedMissingAtCheck": 0, "unconfirmedPersisted": 0}
+        file = Path(os.environ.get("IM_LOAD_DATA", "/data")) / "IMDatabase.db"
+        with closing(sqlite3.connect(file.resolve().as_uri() + '?mode=ro', uri=True, timeout=3)) as database:
+            found = set()
+            for offset in range(0, len(ids), 400):
+                batch = ids[offset:offset + 400]
+                rows = database.execute('SELECT Id FROM Messages WHERE Id IN (' + ','.join('?' for _ in batch) + ')', [identity.upper() for identity in batch])
+                found.update(row[0].lower() for row in rows)
+        return {"attemptedPersisted": len(found),
+                "acknowledgedMissingAtCheck": sum(accepted and identity not in found for identity, accepted in metrics.requests.items()),
+                "unconfirmedPersisted": sum(not metrics.requests[identity] for identity in found)}
 
     async def heartbeats(self):
         while not self.closing:
@@ -208,29 +247,45 @@ class Benchmark:
     async def measure(self, target, seconds, group_share):
         metrics = Metrics(self.run + ":" + str(len(self.results)))
         self.current = metrics
-        active = [hub for index, hub in self.hubs.items() if index < target and index % 10 == 0 and hub.open]
-        expected_rate = target * .1 / 5
+        indices = active_indices(target, 0 if self.args.idle else self.args.active_ratio)
+        active = [(index, self.hubs.get(index)) for index in indices]
+        online_ids = {hub.player['id'] for index, hub in self.hubs.items() if index < target and hub.open}
+        expected_rate = len(indices) / self.args.send_interval
         start = time.monotonic() + .25
         end = start + seconds
-        due = {hub.index: start + index * 5 / max(1, len(active)) for index, hub in enumerate(active)}
+        due = {identity: start + index * self.args.send_interval / max(1, len(active)) for index, (identity, _) in enumerate(active)}
         busy, tasks = set(), set()
         offered_sequence = 0
         early = False
         async def send(hub, nonce, group):
             cid = hub.player["group" if group else "private"]
-            expected = self.recipients[cid]
+            expected = self.recipients[cid] & online_ids
             record = {"expected": expected, "seen": set(), "started": time.monotonic(), "accepted": False}
             metrics.pending[nonce] = record
             content = json.dumps({"loadMessage": nonce, "text": "独立容量测试消息" * 10}, ensure_ascii=False, separators=(",", ":"))
             metrics.counts["attempted"] += 1
+            identity = str(uuid.uuid4())
+            metrics.requests[identity] = False
             try:
-                result = await hub.invoke("SendMessage", hub.seal("send", {"conversationId": cid, "messageType": 1, "content": content}))
+                envelope = hub.seal("send", {"clientMessageId": identity, "conversationId": cid, "messageType": 1, "content": content})
+                if self.args.transport == 'http':
+                    async with self.http.post(self.base + '/api/messages', json=envelope, headers={'Authorization': 'Bearer ' + hub.player['token']}) as response:
+                        if response.status != 200:
+                            metrics.counts['error_HTTP_' + str(response.status)] += 1
+                            raise RuntimeError('HTTP send rejected')
+                        payload = await response.json()
+                        if not payload.get('success'):
+                            raise RuntimeError('Send rejected')
+                        result = payload['data']
+                else:
+                    result = await hub.invoke("SendMessage", envelope)
                 response = hub.unseal("send", result)
-                if response.get("content") != content:
+                if response.get("content") != content or response.get('id') != identity:
                     raise RuntimeError("Unexpected acknowledgement content")
                 metrics.ack_ms.append((time.monotonic() - record["started"]) * 1000)
                 record["accepted"] = True
                 metrics.counts["accepted"] += 1
+                metrics.requests[identity] = True
                 metrics.counts["deliveryExpected"] += len(expected)
                 metrics.counts["deliveryReceived"] += len(record["seen"])
                 if record["seen"] == expected:
@@ -247,13 +302,13 @@ class Benchmark:
             now = time.monotonic()
             metrics.loop_ms.append(max(0, now - previous - .02) * 1000)
             previous = now
-            for hub in active:
-                if now >= due[hub.index]:
-                    missed = int((now - due[hub.index]) // 5)
-                    due[hub.index] += (missed + 1) * 5
+            for identity, hub in active:
+                if now >= due[identity]:
+                    missed = int((now - due[identity]) // self.args.send_interval)
+                    due[identity] += (missed + 1) * self.args.send_interval
                     metrics.counts["offered"] += missed + 1
                     metrics.counts["pacingMisses"] += missed
-                    if hub.index in busy or not hub.open:
+                    if identity in busy or hub is None or not hub.open:
                         metrics.counts["pacingMisses"] += 1
                         continue
                     offered_sequence += 1
@@ -264,8 +319,8 @@ class Benchmark:
                     tasks.add(task)
                     task.add_done_callback(tasks.discard)
             if now >= next_progress:
-                progress = {"event": "progress", "target": target, "elapsed": round(max(0, now - start)), **metrics.summary()}
-                Path("/work/progress.json").write_text(json.dumps(progress), encoding="utf-8")
+                progress = {"event": "progress", "target": target, "connectedOnline":sum(hub.open for index,hub in self.hubs.items() if index < target), "elapsed": round(max(0, now - start)), **metrics.summary()}
+                (WORK / 'progress.json').write_text(json.dumps(progress), encoding="utf-8")
                 print(json.dumps(progress), flush=True)
                 next_progress = now + 15
             if metrics.counts["failed"] > 30 and metrics.counts["failed"] / max(1, metrics.counts["offered"]) > .1:
@@ -278,11 +333,12 @@ class Benchmark:
         while any(record["accepted"] for record in metrics.pending.values()) and time.monotonic() < deadline:
             await asyncio.sleep(.1)
         result = {"targetOnline": target, "connectedOnline": sum(hub.open for index, hub in self.hubs.items() if index < target),
-                  "scenario": "private" if group_share == 0 else "mixed-20-member-groups", "groupShare": group_share,
+                  "scenario": "online-idle" if self.args.idle else "private" if group_share == 0 else "20-member-groups" if group_share == 1 else "mixed-20-member-groups", "groupShare": group_share,
                   "requestedSeconds": seconds, "measurementSeconds": round(max(0, min(seconds, time.monotonic() - start)), 2),
-                  "expectedMessagesPerSecond": expected_rate, "stoppedEarly": early, **metrics.summary()}
+                  "expectedMessagesPerSecond": expected_rate, "stoppedEarly": early, **metrics.summary(), **self.persisted(metrics)}
         result["clientBottleneck"] = (result["clientLoopP95Ms"] or 0) > 200
-        result["stable"] = not early and not result["clientBottleneck"] and result["connectedOnline"] >= target * .999 and result["sendSuccessRatio"] >= .999 and result["deliveryRatio"] >= .999 and result["duplicates"] == 0 and result["unexpectedRecipients"] == 0 and metrics.counts["decodeErrors"] == 0 and result["disconnects"] == 0 and (result["ackP95Ms"] or float('inf')) <= 1000 and (result["deliveryP95Ms"] or float('inf')) <= 2000 and result["offered"] >= expected_rate * seconds * .995
+        transport_ok = self.args.idle or ((result["sendSuccessRatio"] or 0) >= .999 and (result["deliveryRatio"] or 0) >= .999 and (result["ackP95Ms"] or float('inf')) <= 1000 and (result["deliveryP95Ms"] or float('inf')) <= 2000 and result['acknowledgedMissingAtCheck'] == 0 and result["offered"] >= expected_rate * seconds * .995)
+        result["stable"] = not early and not result["clientBottleneck"] and result["connectedOnline"] >= target * .999 and result["duplicates"] == 0 and result["unexpectedRecipients"] == 0 and metrics.counts["decodeErrors"] == 0 and result["disconnects"] == 0 and transport_ok
         self.results.append(result)
         self.save()
         print(json.dumps({"event": "stage", **result}), flush=True)
@@ -290,38 +346,53 @@ class Benchmark:
         return result["stable"]
 
     def save(self):
-        report = {"run": self.run, "activeRatio": .1, "sendIntervalSeconds": 5, "transport": "authenticated SignalR JSON over WebSocket; AES-256-GCM envelopes",
+        report = {"run": self.run, "activeRatio": 0 if self.args.idle else self.args.active_ratio, "sendIntervalSeconds": self.args.send_interval, "sendTransport": self.args.transport, "transport": "authenticated HTTP or SignalR sends; SignalR WebSocket delivery; AES-256-GCM envelopes",
                   "excludes": ["login/password hashing throughput", "TLS or public WAN bandwidth", "image/video uploads", "long-term multi-hour soak"],
                   "stages": self.results, "connectionErrors": dict(self.connection_errors), "unexpectedDisconnects": self.disconnects,
-                  "largestVerifiedPrivateCohort": max([row["targetOnline"] for row in self.results if row["stable"] and row["groupShare"] == 0] or [0])}
-        Path("/work/report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+                  "largestVerifiedPrivateCohort": max([row["targetOnline"] for row in self.results if row["stable"] and row["groupShare"] == 0 and not self.args.idle] or [0]),
+                  "largestConfirmedCohort": max([row['targetOnline'] for row in self.results if row['stable'] and row['requestedSeconds'] >= self.args.confirm_seconds] or [0])}
+        (WORK / 'report.json').write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     async def run_all(self):
         pinger = asyncio.create_task(self.heartbeats())
         maximum = 0
+        failed = None
+        self.http = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=512), timeout=aiohttp.ClientTimeout(total=10), cookie_jar=aiohttp.DummyCookieJar(), trust_env=False)
         try:
             for target in self.args.stages:
                 await self.ramp(target)
                 duration = self.args.final_seconds if target == self.args.stages[-1] else self.args.seconds
-                if not await self.measure(target, duration, 0):
+                if not await self.measure(target, duration, self.args.workload_share):
+                    failed = target
                     break
                 maximum = target
+            if failed and self.args.refine:
+                high = failed
+                for _ in range(self.args.refine_steps):
+                    target = ((maximum + high) // 2) // self.args.resolution * self.args.resolution
+                    if target <= maximum or target >= high or target < 2:
+                        break
+                    await self.resize(target)
+                    if await self.measure(target, self.args.seconds, self.args.workload_share):
+                        maximum = target
+                    else:
+                        high = target
             if maximum:
-                # Close higher unverified cohorts before the confirmation and mixed workload.
-                removed = [index for index in self.hubs if index >= maximum]
-                for index in removed:
-                    hub = self.hubs.pop(index)
-                    hub.intentional = True
-                    await hub.socket.close()
-                if maximum < self.args.stages[-1]:
-                    await self.measure(maximum, self.args.confirm_seconds, 0)
-                await self.measure(maximum, self.args.confirm_seconds, self.args.group_share)
+                while maximum:
+                    await self.resize(maximum)
+                    confirmed = any(row['stable'] and row['targetOnline'] == maximum and row['requestedSeconds'] >= self.args.confirm_seconds for row in self.results)
+                    if confirmed or await self.measure(maximum, self.args.confirm_seconds, self.args.workload_share):
+                        break
+                    maximum = max([row['targetOnline'] for row in self.results if row['stable'] and row['targetOnline'] < maximum] or [0])
+                if maximum and not self.args.idle and self.args.workload_share == 0 and not self.args.skip_mixed:
+                    await self.measure(maximum, self.args.confirm_seconds, self.args.group_share)
         finally:
             self.closing = True
             pinger.cancel()
             for offset in range(0, len(self.hubs), 200):
                 batch = list(self.hubs.values())[offset:offset + 200]
                 await asyncio.gather(*(hub.socket.close() for hub in batch), return_exceptions=True)
+            await self.http.close()
             self.save()
 
 
@@ -332,16 +403,27 @@ if __name__ == "__main__":
     parser.add_argument("--final-seconds", type=int, default=600)
     parser.add_argument("--confirm-seconds", type=int, default=300)
     parser.add_argument("--group-share", type=float, default=.2)
+    parser.add_argument('--workload-share', type=float, default=0)
+    parser.add_argument('--active-ratio', type=float, default=.1)
+    parser.add_argument('--send-interval', type=float, default=5)
+    parser.add_argument('--transport', choices=['http', 'hub'], default='http')
+    parser.add_argument('--idle', action='store_true')
+    parser.add_argument('--skip-mixed', action='store_true')
+    parser.add_argument('--refine', action='store_true')
+    parser.add_argument('--resolution', type=int, default=20)
+    parser.add_argument('--refine-steps', type=int, default=3)
     args = parser.parse_args()
     args.stages = [int(value) for value in args.stages.split(',')]
-    if args.stages != sorted(set(args.stages)) or not all(20 <= value <= 10000 and value % 20 == 0 for value in args.stages):
+    if args.stages != sorted(set(args.stages)) or not all(2 <= value <= 10000 and value % 2 == 0 for value in args.stages):
         raise ValueError("Invalid bounded cohort stages")
     if not all(10 <= value <= 600 for value in [args.seconds, args.final_seconds, args.confirm_seconds]) or not 0 <= args.group_share <= 1:
         raise ValueError("Invalid bounded durations or workload mix")
-    marker = json.loads(Path("/work/marker.json").read_text())
+    if not 0 <= args.workload_share <= 1 or not 0 < args.active_ratio <= 1 or not .1 <= args.send_interval <= 30 or args.resolution < 2 or args.resolution % 2 or not 0 <= args.refine_steps <= 6:
+        raise ValueError('Invalid bounded activity or refinement settings')
+    marker = json.loads((WORK / 'marker.json').read_text())
     if marker.get("kind") != "imapp-disposable-load-test":
         raise ValueError("Disposable environment marker required")
-    fixture = json.loads(Path("/work/players.json").read_text())
+    fixture = json.loads((WORK / 'players.json').read_text())
     if fixture["run"] != marker["run"] or args.stages[-1] > len(fixture["users"]):
         raise ValueError("Cohort does not match the marked test environment")
     asyncio.run(Benchmark(args, fixture).run_all())

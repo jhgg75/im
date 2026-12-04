@@ -1,7 +1,11 @@
 import importlib.util
 from pathlib import Path
 import time
+import os
+import sqlite3
+import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("benchmark", Path(__file__).with_name("benchmark.py"))
 benchmark = importlib.util.module_from_spec(spec)
@@ -48,6 +52,28 @@ class MetricsTests(unittest.TestCase):
     def test_empty_samples_are_not_invented_as_zero_latency(self):
         self.assertIsNone(benchmark.percentile([], .95))
         self.assertEqual(benchmark.percentile(list(range(1, 101)), .95), 95)
+
+    def test_idle_is_not_reported_as_zero_percent_successful_chat(self):
+        summary = benchmark.Metrics('idle').summary()
+        self.assertIsNone(summary['sendSuccessRatio'])
+        self.assertIsNone(summary['deliveryRatio'])
+
+    def test_activity_selection_preserves_the_requested_open_rate(self):
+        self.assertEqual(benchmark.active_indices(20, .1), [0, 10])
+        self.assertEqual(benchmark.active_indices(10, 1), list(range(10)))
+        self.assertEqual(benchmark.active_indices(10000, 0), [])
+
+    def test_reconciliation_distinguishes_lost_acknowledgements_from_missing_persistence(self):
+        with tempfile.TemporaryDirectory() as root:
+            database = sqlite3.connect(Path(root) / 'IMDatabase.db')
+            database.execute('CREATE TABLE Messages (Id TEXT PRIMARY KEY)')
+            database.executemany('INSERT INTO Messages VALUES (?)', [('ONE',), ('TWO',)])
+            database.commit(); database.close()
+            metrics = benchmark.Metrics('run')
+            metrics.requests.update({'one': True, 'two': False, 'three': True})
+            with patch.dict(os.environ, {'IM_LOAD_DATA': root}):
+                result = benchmark.Benchmark.persisted(None, metrics)
+            self.assertEqual(result, {'attemptedPersisted': 2, 'acknowledgedMissingAtCheck': 1, 'unconfirmedPersisted': 1})
 
 
 if __name__ == "__main__":

@@ -91,5 +91,6 @@ try {
     const result = await wire(owner, '/api/messages', 'send', payload); assert.equal(result.id, first.id); assert(result.recalledAt);
   });
   if (process.argv.includes('--ui')) await require('../../desktop/tests/message-send-smoke.cjs')({ base, owner, peer, password, api, wire, work });
+  if (process.argv.includes('--theme-ui')) await require('../../desktop/tests/wecom-theme-smoke.cjs')({ base, owner, peer, password, api, wire, work });
   console.log(`PASS: ${checks} isolated message-send scenarios; diagnostics ${work}`);
 } finally { await stop(); }

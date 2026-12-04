@@ -133,3 +133,71 @@ html[data-im-theme='dark'] page {
     }
 }
 /* #endif */
+
+// Latest WeCom desktop palette: blue-grey navigation, blue selection and a white composer.
+.im-theme-wecom,
+html[data-im-theme='wecom'],
+html[data-im-theme='wecom'] page {
+    color-scheme: light;
+    --wx-bg: #f5f7fa;
+    --wx-card: #fff;
+    --wx-card-muted: #e6e9ee;
+    --wx-line: #dfe4eb;
+    --wx-line-soft: #e7ebf0;
+    --wx-text: #202833;
+    --wx-text-2: #677586;
+    --wx-text-3: #8995a4;
+    --wx-brand: #2785f5;
+    --wx-send-button: #4890f9;
+    --wx-send-button-hover: #3582ec;
+    --wx-send-button-pressed: #2674d8;
+    --wx-send-button-text: #fff;
+    --wx-brand-deep: #2674ca;
+    --wx-on-brand: #fff;
+    --wx-danger: #c6373c;
+    --wx-badge: #f43530;
+    --wx-shadow: 0 8rpx 24rpx rgba(38, 61, 87, .06);
+    --wx-pressed: #dde5ef;
+    --wx-input: #e2e5ea;
+    --wx-skeleton: #e1e6ed;
+    --wx-link: #2674ca;
+    --wx-message-link: #2674ca;
+    --wx-overlay: rgba(25, 42, 65, .32);
+    --wx-accent-muted: #dbeafc;
+    --wx-nav: #e6e9ee;
+    --wx-rail: #dbeaf7;
+    --wx-window-chrome: #f5f7fa;
+    --wx-bubble-in: #e8ecf1;
+    --wx-bubble-out: #d7eaff;
+    --wx-bubble-out-text: #202833;
+    --wx-chat-bg: #f5f7fa;
+    --wx-dim-button: #e2e5ea;
+    --wx-chat-header: #f5f7fa;
+    --wx-composer: #fff;
+    --wx-list-search: #e2e5ea;
+    --wx-conversation-selected: #4890f9;
+    --wx-conversation-selected-title: #fff;
+    --wx-conversation-selected-icon-filter: brightness(0) invert(1);
+    --wx-conversation-selected-meta: #edf5ff;
+    --wx-conversation-selected-time: #deedff;
+    --wx-conversation-selected-mention: #fff;
+    --wx-scrollbar-thumb: #b0bbc9;
+    --wx-scrollbar-thumb-hover: #94a3b6;
+}
+
+/* #ifdef H5 */
+@media (min-width: 860px) {
+    html[data-im-theme='wecom'] {
+        uni-tabbar.uni-tabbar-bottom,
+        .uni-tabbar-bottom .uni-tabbar {
+            background: linear-gradient(180deg, #dbeaf7, #dbe7f2) !important;
+        }
+
+        .uni-tabbar-bottom .uni-tabbar__bd:hover,
+        .rail-menu-button:hover,
+        .rail-menu-button[aria-expanded='true'] { background: #d2e1f3; }
+
+        .uni-tabbar-bottom .uni-tabbar__bd:has(img[src*='-selected-']) { background: #c6dcf7; }
+    }
+}
+/* #endif */

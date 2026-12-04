@@ -160,7 +160,8 @@ export default {
 
 page,
 .im-theme-light,
-.im-theme-dark {
+.im-theme-dark,
+.im-theme-wecom {
     background: var(--wx-bg);
     color: var(--wx-text);
     font-family: 'PingFang SC', 'SF Pro Text', 'Hiragino Sans GB', 'Microsoft YaHei', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
@@ -215,8 +216,8 @@ button {
 }
 
 /* #ifdef H5 */
-.desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; background: var(--wx-rail); -webkit-app-region: drag; }
-.desktop-window-overlay::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 999; background: var(--wx-rail); pointer-events: none; }
+.desktop-window-overlay::before { content: ''; position: fixed; top: 0; left: 0; right: 138px; height: 30px; z-index: 1000; background: var(--wx-window-chrome, var(--wx-rail)); -webkit-app-region: drag; }
+.desktop-window-overlay::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 999; background: var(--wx-window-chrome, var(--wx-rail)); pointer-events: none; }
 html.desktop-window-overlay body { padding-top: 30px; box-sizing: border-box; }
 html.desktop-window-overlay uni-app, html.desktop-window-overlay uni-page, html.desktop-window-overlay uni-page-wrapper, html.desktop-window-overlay uni-page-body { height: calc(100dvh - 30px); min-height: 0; }
 html.desktop-window-overlay .page-shell, html.desktop-window-overlay .page-shell.desktop, html.desktop-window-overlay .discover-page.desktop { height: calc(100dvh - 30px); min-height: calc(100dvh - 30px); }
@@ -272,7 +273,8 @@ uni-page-body {
 }
 
 .im-theme-light uni-button,
-.im-theme-dark uni-button {
+.im-theme-dark uni-button,
+.im-theme-wecom uni-button {
     margin: 0;
     padding: 0;
     border: 0;
@@ -281,7 +283,8 @@ uni-page-body {
 }
 
 .im-theme-light uni-button::after,
-.im-theme-dark uni-button::after {
+.im-theme-dark uni-button::after,
+.im-theme-wecom uni-button::after {
     display: none;
 }
 

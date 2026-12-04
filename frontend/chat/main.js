@@ -11,7 +11,7 @@ export function createApp() {
     app.mixin({
         computed: {
             appThemeClass() {
-                return appearanceMode.value === 'dark' ? 'im-theme-dark' : 'im-theme-light';
+                return `im-theme-${appearanceMode.value}`;
             }
         }
     });

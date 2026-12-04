@@ -4,8 +4,10 @@ import { getWebLayout, subscribeWebLayout } from './webLayout.js';
 const STORAGE_KEY = 'im-appearance';
 const palettes = {
     light: { background: '#ededed', text: '#48554e', active: '#087848', border: 'black' },
-    dark: { background: '#2f2f30', text: '#929296', active: '#0da869', border: 'white' }
+    dark: { background: '#2f2f30', text: '#929296', active: '#0da869', border: 'white' },
+    wecom: { background: '#f5f7fa', text: '#75879b', active: '#2785f5', border: 'black' }
 };
+const appearanceChoices = ['light', 'dark', 'system', 'wecom'];
 const themeMode = ref('light');
 const themePreference = ref('light');
 let stopAppearanceLayout;
@@ -21,7 +23,7 @@ function applyAppearancePreference() {
 
 export function initializeAppearance() {
     const saved = uni.getStorageSync(STORAGE_KEY);
-    themePreference.value = ['light', 'dark', 'system'].includes(saved) ? saved : 'light';
+    themePreference.value = appearanceChoices.includes(saved) ? saved : 'light';
     // #ifdef H5
     stopAppearanceLayout?.();
     stopAppearanceLayout = subscribeWebLayout(syncAppearanceChrome);
@@ -40,7 +42,7 @@ export function disposeAppearance() {
 }
 
 export function setAppearanceMode(mode) {
-    if (!['light', 'dark', 'system'].includes(mode)) {
+    if (!appearanceChoices.includes(mode)) {
         return;
     }
     uni.setStorageSync(STORAGE_KEY, mode);
@@ -54,7 +56,7 @@ export function syncAppearanceChrome() {
     // #ifdef H5
     if (typeof document !== 'undefined') {
         const desktop = getWebLayout().desktop;
-        if (desktop) {
+        if (desktop && themeMode.value !== 'wecom') {
             palette = themeMode.value === 'dark'
                 ? { ...palette, background: '#252526' }
                 : { ...palette, background: '#e7e9e9' };
@@ -66,6 +68,13 @@ export function syncAppearanceChrome() {
     // #endif
 
     // Native runtimes may reject this call on a non-tab page. It is also applied when each page shows.
+    ['chat', 'contacts', 'discover', 'profile'].forEach((name, index) => {
+        uni.setTabBarItem?.({
+            index,
+            selectedIconPath: `/static/tabbar/${name}-selected-${themeMode.value === 'wecom' ? 'blue' : 'green'}.svg`,
+            fail: () => {}
+        });
+    });
     uni.setTabBarStyle?.({
         backgroundColor: palette.background,
         color: palette.text,

@@ -56,13 +56,34 @@ def main(args):
     start = time.monotonic()
     samples, abort, completed = [], None, False
     state = root / "state"
+    reports = {}
+    host = {"cpus": os.cpu_count(), "memoryKiB": next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines() if line.startswith('MemTotal:')),
+            "diskAvailableMiB": round(shutil.disk_usage(root).free / 1048576)}
+    image = next(line.split('=', 1)[1] for line in (root / '.env').read_text().splitlines() if line.startswith('IM_LOAD_API_IMAGE='))
+    host['apiImage'] = image
+    host['apiImageId'] = command(['docker', 'image', 'inspect', image, '--format', '{{.Id}}']).stdout.strip()
     def save():
         (state / "supervision.json").write_text(json.dumps({
             "completed": completed, "abortReason": abort, "elapsedSeconds": round(time.monotonic() - start),
             "apiLimits": {"cpus": 1.5, "memoryMiB": 768}, "clientLimits": {"cpus": .75, "memoryMiB": 768},
             "minimumHostAvailableMiB": args.reserve_mib, "baselineProductionHealthMs": baseline_health,
+            "host": host, "suite": args.suite,
             "minimumObservedAvailableMiB": min([row["availableMiB"] for row in samples] or [available_memory() / 1048576]),
             "samples": samples}, indent=2), encoding="utf-8")
+        export = {"reports": reports, "supervision": json.loads((state / 'supervision.json').read_text())}
+        (state / 'summary.json').write_text(json.dumps(export, indent=2), encoding='utf-8')
+        public_export = root.parent / (root.name + '-export.json')
+        public_export.write_text(json.dumps(export, indent=2), encoding='utf-8')
+        os.chmod(public_export, 0o644)
+        try:
+            progress = json.loads((state / 'progress.json').read_text())
+        except (OSError, ValueError):
+            progress = None
+        compact = {"completed": completed, "abortReason": abort, "elapsedSeconds": round(time.monotonic() - start),
+                   "scenario": samples[-1]['scenario'] if samples else 'preparing', "progress": progress,
+                   "confirmed": {name: report.get('largestConfirmedCohort', 0) for name, report in reports.items()},
+                   "resource": samples[-1] if samples else None}
+        (state / 'live-summary.json').write_text(json.dumps(compact, indent=2), encoding='utf-8')
     def stop_tests():
         # Container names are fixed constants; never stop the production Compose project.
         command(["docker", "stop", "-t", "5", *sorted(TEST_CONTAINERS)], timeout=30, check=False)
@@ -98,6 +119,9 @@ def main(args):
                             reason = "Disposable API stopped or exhausted its memory limit"
                     stats = command(["docker", "stats", "--no-stream", "--format", "{{json .}}", *sorted(TEST_CONTAINERS)], timeout=10, check=False)
                     sample["testContainers"] = [json.loads(line) for line in stats.stdout.splitlines() if line.startswith('{')]
+                    diagnostics = command(['docker', 'exec', 'imapp-load-api', 'sh', '-c', 'cat /sys/fs/cgroup/cpu.stat; cat /sys/fs/cgroup/memory.events'], timeout=5, check=False)
+                    sample['apiCgroup'] = {line.split()[0]: int(line.split()[1]) for line in diagnostics.stdout.splitlines() if len(line.split()) == 2 and line.split()[1].isdigit()}
+                    sample['databaseMiB'] = round(sum(file.stat().st_size for file in (root / 'data').glob('IMDatabase.db*')) / 1048576, 2)
                     samples.append(sample)
                     if time.monotonic() - start > args.max_seconds:
                         reason = "Bounded test deadline reached"
@@ -110,6 +134,13 @@ def main(args):
                     raise RuntimeError(abort)
                 if code:
                     raise RuntimeError(name + " runner failed; see its isolated log")
+                report = json.loads((state / 'report.json').read_text())
+                (state / (name + '-report.json')).write_text(json.dumps(report, indent=2), encoding='utf-8')
+                logs = command(['docker', 'logs', '--tail', '10000', 'imapp-load-api'], timeout=10, check=False)
+                text = logs.stdout + logs.stderr
+                report['recentLogOccurrences'] = {pattern: text.lower().count(pattern) for pattern in ['database is locked', 'unique constraint failed', 'sqliteexception', 'outofmemoryexception']}
+                reports[name] = report
+                save()
             finally:
                 if process.poll() is None:
                     stop_tests()
@@ -149,7 +180,13 @@ def main(args):
         (state / "smoke-report.json").write_text(json.dumps(smoke, indent=2), encoding="utf-8")
         if not smoke["stages"] or not all(row["stable"] for row in smoke["stages"]):
             raise RuntimeError("The short protocol/delivery smoke failed; refusing capacity load")
-        run_benchmark("capacity", [])
+        if args.suite == 'extended':
+            run_benchmark('high-frequency', ['--stages', '10,20,40,80,160,320,640,1000,2500,5000,10000', '--active-ratio', '1', '--send-interval', '1', '--seconds', '45', '--confirm-seconds', '300', '--final-seconds', '300', '--refine', '--resolution', '2'])
+            run_benchmark('group-fanout', ['--stages', '4,8,12,20,40,80,160,320,1000,2500,5000,10000', '--active-ratio', '1', '--send-interval', '1', '--workload-share', '1', '--seconds', '45', '--confirm-seconds', '180', '--final-seconds', '180', '--refine', '--resolution', '2', '--skip-mixed'])
+            run_benchmark('light-chat', ['--stages', '100,500,750,1000,1500,2500,5000,10000', '--seconds', '45', '--confirm-seconds', '180', '--final-seconds', '180', '--refine', '--resolution', '100', '--refine-steps', '2'])
+            run_benchmark('online-idle', ['--stages', '500,1000,2500,5000,7500,10000', '--idle', '--seconds', '30', '--confirm-seconds', '300', '--final-seconds', '300', '--refine', '--resolution', '100', '--skip-mixed'])
+        else:
+            run_benchmark("capacity", [])
         completed = True
         print("Completed capped isolated capacity test; report saved under state/", flush=True)
     except Exception as failure:
@@ -166,6 +203,7 @@ if __name__ == "__main__":
     parser.add_argument("--production-origin", required=True, help="Existing approved IM origin; used only as the Host header for loopback health checks")
     parser.add_argument("--reserve-mib", type=int, default=512)
     parser.add_argument("--max-seconds", type=int, default=2400)
+    parser.add_argument('--suite', choices=['standard', 'extended'], default='standard')
     options = parser.parse_args()
     origin = urlsplit(options.production_origin)
     if origin.scheme != 'http' or not origin.netloc or origin.username or origin.password or origin.path not in ['', '/']:
