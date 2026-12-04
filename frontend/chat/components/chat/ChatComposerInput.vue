@@ -52,6 +52,7 @@ export default {
     beforeUnmount() { document.removeEventListener('selectionchange', this.selectionListener); },
     methods: {
         focus(options = { preventScroll: true }) { this.$refs.editor.focus(options); },
+        clear() { this.composing = false; this.render('', 0, 0); this.resetHistory(); this.emitInput(); },
         selection() {
             const editor = this.$refs.editor;
             const selection = window.getSelection();
@@ -120,9 +121,15 @@ export default {
         },
         handleInput() {
             const selection = this.selection();
-            const value = readText(this.$refs.editor).slice(0, Number(this.maxlength));
+            const raw = readText(this.$refs.editor);
+            const value = raw.slice(0, Number(this.maxlength));
             if (this.composing) { this.currentText = value; this.emitInput(); return; }
-            this.render(value, Math.min(selection.start, value.length), Math.min(selection.end, value.length));
+            const expected = splitEmojiText(value).filter(part => part.image);
+            const rendered = [...this.$refs.editor.querySelectorAll('img[data-emoji]')];
+            const needsRender = raw !== value || rendered.length !== expected.length ||
+                rendered.some((image, index) => image.dataset.emoji !== expected[index].text);
+            if (needsRender) this.render(value, Math.min(selection.start, value.length), Math.min(selection.end, value.length));
+            else { this.currentText = value; this.savedSelection = selection; }
             this.record(); this.emitInput();
         },
         compositionEnd() { this.composing = false; this.handleInput(); },
@@ -137,8 +144,9 @@ export default {
             if (['historyUndo', 'historyRedo'].includes(event.inputType)) { event.preventDefault(); this.undo(event.inputType === 'historyRedo'); }
         },
         handleKeydown(event) {
+            if (event.isComposing || this.composing || event.keyCode === 229) return;
             this.$emit('keydown', event);
-            if (event.defaultPrevented || event.isComposing || this.composing || event.keyCode === 229) return;
+            if (event.defaultPrevented) return;
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); this.undo(event.shiftKey); return; }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); this.undo(true); return; }
             if (event.key === 'Enter') { event.preventDefault(); this.insertText('\n'); return; }

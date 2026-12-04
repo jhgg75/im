@@ -75,11 +75,11 @@
             @refresherrefresh="loadMore"
             >
         <!-- #endif -->
-            <LoadingSkeleton v-if="historySkeletonVisible && !messages.length" class="message-loading-skeleton" variant="messages" :rows="5" :label="$ui('正在加载聊天消息')" />
-            <view v-if="historyError && !messages.length" class="message-load-error" role="alert">
+            <LoadingSkeleton v-if="historySkeletonVisible && !displayedMessages.length" class="message-loading-skeleton" variant="messages" :rows="5" :label="$ui('正在加载聊天消息')" />
+            <view v-if="historyError && !displayedMessages.length" class="message-load-error" role="alert">
                 <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">{{ $ui('重新加载') }}</button>
             </view>
-            <view v-show="messages.length || (!historyLoading && !historyError)" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
+            <view v-show="displayedMessages.length || (!historyLoading && !historyError)" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
                 <view
                     v-if="messages.length && (historyLoading || hasMore)"
                     class="history-tip"
@@ -91,7 +91,7 @@
                     </view>
                 </view>
                 <view class="message-list">
-                    <template v-for="(item, index) in messages" :key="item.id">
+                    <template v-for="(item, index) in displayedMessages" :key="item.id">
                         <text v-if="showTimestamp(item, index)" class="message-timestamp">{{ $ui(formatDateTime(item.createdAt)) }}</text>
                         <view v-if="Number(item.type) === 99" :id="`message-${item.id}`" class="system-message" :class="{ highlighted: highlightedMessageId === item.id }"><text>{{ item.content }}</text></view>
                         <view v-else :id="`message-${item.id}`" class="message-row" :class="{ mine: item.senderId === currentUserId, highlighted: highlightedMessageId === item.id, 'history-message': historyMessageIds.has(item.id), 'voice-message-row': Number(item.type) === 4 && !item.recalledAt }">
@@ -107,6 +107,10 @@
                             </view>
 
                             <view class="message-main" :class="{ mine: item.senderId === currentUserId }">
+                                <button v-if="item.deliveryState === 'failed'" class="message-send-retry" role="button"
+                                    :aria-label="$ui('重试发送消息')" :title="$ui(item.error)" @tap.stop="retryOutgoingMessage(item)">!</button>
+                                <view v-else-if="item.deliveryState && item.deliveryState !== 'sent'" class="message-send-pending"
+                                    role="status" :aria-label="$ui('发送中')"></view>
                                 <text v-if="item.senderId !== currentUserId && Number(conversation.type) === 2 && (!isDesktopLayout || showGroupNicknames)" class="sender">{{ item.senderName || $ui('未知用户') }}</text>
                                 <view
                                     class="bubble"
@@ -550,8 +554,8 @@
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
-                    <button class="send-btn" :disabled="sending || (!draft.trim() && !pendingImages.length)" @click="sendMessage">
-                        {{ sending ? $ui('发送中') : $ui('发送') }}
+                    <button class="send-btn" :disabled="mediaSending || (textOutbox?.state.running && pendingImages.length > 0) || (!draft.trim() && !pendingImages.length)" @click="sendMessage">
+                        {{ mediaSending ? $ui('发送中') : $ui('发送') }}
                     </button>
                 </view>
             </view>
@@ -651,6 +655,7 @@ import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
 import { markRaw } from 'vue';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
+import { createClientMessageId, getMessageOutbox } from '@/utils/messageOutbox.js';
 import { chooseImage, chooseVideo, chooseFile } from '@/utils/mediaPicker.js';
 import { getUserInfo, showToast, request } from '@/utils/request.js';
 import { getTimeValue, parseAppDate } from '@/utils/time.js';
@@ -700,7 +705,8 @@ export default {
             replyHighlightTimer: null,
             pendingContextPress: '',
             messageMenu: null,
-            sending: false,
+            mediaSending: false,
+            textOutbox: null,
             filePicker: null,
             pendingImages: [],
             fileDragDepth: 0,
@@ -824,6 +830,16 @@ export default {
         };
     },
     computed: {
+        sending: {
+            get() { return this.mediaSending || !!this.textOutbox?.state.running; },
+            set(value) { this.mediaSending = value; }
+        },
+        displayedMessages() {
+            if (this.isDissolved) return this.messages;
+            const known = new Set(this.messages.map(item => item.id));
+            const outgoing = (this.textOutbox?.state.entries || []).filter(item => item.deliveryState !== 'sent' && !known.has(item.id));
+            return [...this.messages, ...outgoing];
+        },
         isDesktopLayout() {
             return this.desktop;
         },
@@ -1058,6 +1074,8 @@ export default {
         this.stopDesktopFocusTracking = window.imDesktop?.onWindowFocused?.(this.resumeReadTracking);
         // #endif
         const user = getUserInfo();
+        this.textOutbox = getMessageOutbox(this.conversationId);
+        uni.$on('outgoing-message-sent', this.handleRealtimeMessage);
         this.currentUserId = user?.id || user?.userId || '';
         // #ifdef H5
         this.showGroupNicknames = uni.getStorageSync(`group-nickname-display:${this.currentUserId}:${this.conversationId}`) !== false;
@@ -1103,6 +1121,7 @@ export default {
         this.mediaPicker?.cancel?.();
         this.filePicker = null;
         this.disposed = true;
+        uni.$off('outgoing-message-sent', this.handleRealtimeMessage);
         this.stopVoicePlayback();
         this.favoritesRequest += 1;
         this.preferencesRequest += 1;
@@ -1858,35 +1877,30 @@ export default {
             const content = draft.trim();
             const images = this.pendingImages.slice();
             const conversationId = this.conversationId;
-            if ((!content && !images.length) || this.sending || this.speechRestriction || this.disposed || !this.active) {
+            if ((!content && !images.length) || this.mediaSending || this.speechRestriction || this.disposed || !this.active) {
                 return;
             }
+
+            if (!images.length) {
+                try {
+                    this.enqueueComposerText(content, conversationId);
+                    this.clearSubmittedDraft();
+                    this.newMessageCount = 0;
+                    this.ensureBottomVisible(true);
+                    this.restoreComposerFocus();
+                } catch (error) { showToast(error.message || '发送失败'); }
+                return;
+            }
+            if (this.sending) return;
 
             this.sending = true;
 
             try {
+                const textEntry = content ? this.enqueueComposerText(content, conversationId) : null;
+                this.clearSubmittedDraft();
                 if (content) {
-                  const result = await messageApi.send({
-                    conversationId: this.conversationId,
-                    messageType: 1,
-                    content,
-                    replyToMessageId: this.replyingTo?.id,
-                    extraData: this.buildMessageExtraData()
-                });
-
-                this.upsertMessage(result);
-                this.replyingTo = null;
-                if (this.draft === draft) {
-                    this.draft = '';
-                    this.selectedMentions = [];
-                }
-                this.showMentionPanel = false;
-                this.showEmojiPanel = false;
-                this.newMessageCount = 0;
-                this.ensureBottomVisible(true);
-                this.queueMarkAllRead();
-                uni.$emit('conversation-refresh');
-                this.restoreComposerFocus();
+                    await this.textOutbox.flush();
+                    if (textEntry.deliveryState === 'failed') return;
                 }
                 for (const image of images) {
                     if (this.disposed || !this.active || conversationId !== this.conversationId) return;
@@ -1903,6 +1917,29 @@ export default {
             } finally {
                 this.sending = false;
             }
+        },
+
+        enqueueComposerText(content, conversationId) {
+            this.textOutbox = getMessageOutbox(conversationId);
+            return this.textOutbox.enqueue({
+                clientMessageId: createClientMessageId(), conversationId, messageType: 1, content,
+                replyToMessageId: this.replyingTo?.id, extraData: this.buildMessageExtraData()
+            }, getUserInfo(), this.replyingTo);
+        },
+
+        clearSubmittedDraft() {
+            this.draft = ''; this.replyingTo = null; this.selectedMentions = [];
+            this.showMentionPanel = false; this.showEmojiPanel = false;
+            // #ifdef H5
+            const input = this.$refs.draftInput;
+            if (input?.clear) input.clear();
+            else if (input) input.value = '';
+            // #endif
+        },
+
+        retryOutgoingMessage(item) {
+            if (this.speechRestriction || this.mediaSending || this.disposed || !this.active) return;
+            this.textOutbox?.retry(item.id);
         },
 
         canMarkRead() {
@@ -1988,6 +2025,7 @@ export default {
         },
 
         async openMessageMenu(item, kind, grid) {
+            if (item.deliveryState && item.deliveryState !== 'sent') return;
             if (kind === 'message' && item.recalledAt) return;
 
             const member = this.isGroupConversation && this.groupMembers.find(candidate => candidate.userId === item.senderId);
@@ -2131,6 +2169,7 @@ export default {
             }
 
             const isOwnMessage = payload.senderId === this.currentUserId;
+            if (isOwnMessage) this.textOutbox?.acknowledge(payload);
             const isComposing = this.inputFocused && !!this.draft.trim();
             const shouldFollow = isOwnMessage || (this.isNearBottom && !isComposing);
             this.upsertMessage(payload);
@@ -2331,14 +2370,14 @@ export default {
             // #endif
             this.syncMentionPanel();
             this.syncSelectedMentions();
-            this.scheduleLayoutMeasure(this.isNearBottom);
+            if (!this.isDesktopLayout) this.scheduleLayoutMeasure(this.isNearBottom);
         },
 
         handleComposerEnter(event) {
             const shortcutMatches = desktopSendShortcut.value === 'modifier-enter' ? event.ctrlKey || event.metaKey : !event.ctrlKey && !event.metaKey;
             if (shortcutMatches && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
-                this.sendMessage();
+                if (!event.repeat) this.sendMessage();
             }
         },
 
@@ -2866,16 +2905,25 @@ export default {
             const index = this.messages.findIndex((item) => item.id === message.id);
             const recalledAt = message.recalledAt || this.messages[index]?.recalledAt;
             if (recalledAt) message = { ...message, recalledAt, content: '', mediaReference: null, extraData: null };
-            if (index >= 0) {
+            if (index >= 0 && this.messages[index].sequence === message.sequence) {
                 this.messages.splice(index, 1, {
                     ...this.messages[index],
                     ...message
                 });
             } else {
-                this.messages.push(message);
+                if (index >= 0) this.messages.splice(index, 1);
+                const last = this.messages[this.messages.length - 1];
+                if (!last || last.sequence <= message.sequence) this.messages.push(message);
+                else {
+                    let low = 0, high = this.messages.length;
+                    while (low < high) {
+                        const middle = (low + high) >>> 1;
+                        if (this.messages[middle].sequence < message.sequence) low = middle + 1;
+                        else high = middle;
+                    }
+                    this.messages.splice(low, 0, message);
+                }
             }
-
-            this.messages = this.messages.sort((left, right) => left.sequence - right.sequence);
             this.beforeSequence = this.messages[0]?.sequence || null;
         },
 
@@ -4027,7 +4075,7 @@ export default {
         },
 
         showTimestamp(message, index) {
-            return index === 0 || getTimeValue(message.createdAt) - getTimeValue(this.messages[index - 1].createdAt) >= 5 * 60 * 1000;
+            return index === 0 || getTimeValue(message.createdAt) - getTimeValue(this.displayedMessages[index - 1].createdAt) >= 5 * 60 * 1000;
         },
 
         formatDateTime(value) {
