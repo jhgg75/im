@@ -1,8 +1,9 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.40",
+  "version": "1.0.41",
   "description": "IM Windows 客户端",
   "desktopReleaseNotes": [
+    "精简安装包内未使用的语言资源并提高压缩率，保留简体中文、繁体中文、英语以及完整音视频功能。",
     "管理后台主题色统一为 PC 会话选中的绿色，保留 Vben 原生布局与深浅主题。",
     "文字发送立即清空并显示待发送气泡，连续消息依次提交，不覆盖下一条草稿。",
     "失败消息可单独重试，服务端按发送标识去重，兼容旧客户端及撤回消息。",
@@ -26,6 +27,8 @@
     "appId": "com.imapp.desktop",
     "productName": "IM",
     "asar": true,
+    "compression": "maximum",
+    "electronLanguages": ["zh-CN", "zh-TW", "en-US"],
     "protocols": [
       {
         "name": "IM 登录",
