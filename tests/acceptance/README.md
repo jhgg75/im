@@ -1,5 +1,15 @@
 # IM API 验收
 
+## 客户端修改密码
+
+构建 API 与聊天 H5 后，设置 `IM_TEST_API_DLL` 为该次 Release 的 `IMApp.HttpApi.Host.dll`，执行 `node tests/acceptance/admin-password-acceptance.mjs --client-ui`。脚本使用隔离数据库和随机测试账号，覆盖当前密码、新密码长度、重复密码、未授权访问、失败时会话保留、成功后的 PC/移动实时断线与刷新令牌/后台会话失效，以及重启持久化。
+
+`--client-ui` 通过 Electron 加载真实 H5 和 API，验证电脑端、390px 手机布局、深浅主题、确认取消、错误反馈、防重复提交、输入清理、改密后旧密码失败及新密码登录。测试不读取正式管理员密码，不操作正式账号，也不在诊断记录中保存密码或令牌。
+
+同一脚本覆盖 GitHub / Gitee 来源标记及改密限制、管理员专用令牌、群封控后的加密 HTTP / Hub 拦截、群主限制、解封保留原群禁言、管理员解散后的在线/离线通知与历史访问边界及重启持久化。可设置 `IM_TEST_LEGACY_API_DLL` 为升级前程序集，先在旧结构创建账号和群，再验证兼容升级。
+
+构建管理端后附加 `--ui` 验证注册来源列、授权账号无改密操作、封控/解封/解散确认与取消，以及真实列表刷新。Windows 无前台测试窗口时可设置 `IM_TEST_OFFSCREEN=true` 使用 Electron 离屏渲染。
+
 ## 国家地区资料与账号复制
 
 设置 `IM_TEST_LEGACY_API_DLL` 为升级前API、`IM_TEST_API_DLL` 为本次API，然后运行 `node tests/acceptance/profile-location-acceptance.mjs`。使用隔离SQLite验证追加列、旧账号与会话保留、部分更新兼容、输入校验、访问边界、重启持久化和清空字段。实际EXE设置 `IM_DESKTOP_TEST_EXECUTABLE`、`IM_TEST_API_URL` 后运行 `node desktop/tests/profile-location-smoke.cjs`，验证真实保存、刷新、完整账号复制、无页面滚动及浅深主题按钮颜色；脚本会创建两名专用验收用户并恢复剪贴板内容。

@@ -20,6 +20,7 @@
                 <view class="user-meta">
                     <text class="user-name ellipsis">{{ profile.nickname || profile.username || $ui('我的资料') }}</text>
                     <text v-if="profile.username" class="user-id ellipsis">{{ $ui('账号 {n0}', { n0: (profile.username) }) }}</text>
+                    <AccountProviderBadge :providers="profile.externalProviders || []" />
                 </view>
                 <text class="edit-label">{{ $ui('更换头像') }}</text>
             </button>
@@ -52,15 +53,19 @@ import { showLoading } from '@/utils/request.js';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
 // #endif
 import { userApi } from '@/utils/api.js';
+import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
 import { getToken, getUserInfo, setUserInfo, showToast } from '@/utils/request.js';
 import { syncAppearanceChrome } from '@/utils/theme.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 import { chooseImage } from '@/utils/mediaPicker.js';
 
 export default {
-    // #ifdef H5
-    components: { DesktopRailProfile },
-    // #endif
+    components: {
+        AccountProviderBadge,
+        // #ifdef H5
+        DesktopRailProfile
+        // #endif
+    },
     data() {
         return {
             statusBarHeight: 0,

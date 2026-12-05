@@ -3,8 +3,8 @@ import type { AxiosResponse } from '@vben/request';
 import { endSession, session } from './session';
 import type { AdministratorSession } from './session';
 export interface Page<T> { items: T[]; totalCount: number; totalPages: number; pageNumber: number; pageSize: number }
-export interface User { id: string; username: string; nickname: null | string; createdAt: string; lastSeenAt: null | string; permanentlySuspended: boolean; suspendedUntil: null | string; suspensionReason: null | string; isAdministrator: boolean }
-export interface Group { id: string; title: null | string; creator: null | string; memberCount: number; createdAt: string }
+export interface User { id: string; username: string; nickname: null | string; createdAt: string; lastSeenAt: null | string; permanentlySuspended: boolean; suspendedUntil: null | string; suspensionReason: null | string; isAdministrator: boolean; isExternalAccount: boolean; registrationSource: 'github' | 'gitee' | 'password' }
+export interface Group { id: string; title: null | string; creator: null | string; memberCount: number; createdAt: string; isAdministrativelyRestricted: boolean }
 export interface Overview { users: number; groups: number; messages: number }
 export interface Feedback { id: string; username: string; nickname: null | string; content: string; clientVersion: string; status: number; adminNote: string; revision: string; createdAt: string }
 export interface Release { id: string; version: string; notes: string; isPublished: boolean; wasPublished: boolean; publishedAt: null | string; installerName: string; installerSize: number; blockmapSize: number }
@@ -45,6 +45,8 @@ export const administration = {
   overview: (signal?: AbortSignal) => request<Overview>('/overview', { signal }),
   users: (filters: Query, signal: AbortSignal) => request<Page<User>>(`/users?${query(filters)}`, { signal }),
   groups: (filters: Query, signal: AbortSignal) => request<Page<Group>>(`/groups?${query(filters)}`, { signal }),
+  dissolveGroup: (id: string) => request<Result>(`/groups/${encodeURIComponent(id)}/dissolve`, { method: 'POST' }),
+  restrictGroup: (id: string, isRestricted: boolean) => request<Result>(`/groups/${encodeURIComponent(id)}/restriction`, { method: 'PUT', body: { isRestricted } }),
   rename: (kind: 'groups' | 'users', id: string, name: string) => request<Result>(`/${kind}/${encodeURIComponent(id)}/${kind === 'users' ? 'nickname' : 'title'}`, { method: 'PUT', body: { name } }),
   suspend: (id: string, body: { mode: string; hours: null | number; reason: null | string }) => request<Result>(`${userPath(id)}/suspension`, { method: 'PUT', body }),
   resetPassword: (id: string, newPassword: string, confirmPassword: string) => request<Result>(`${userPath(id)}/password`, { method: 'PUT', body: { newPassword, confirmPassword } }),

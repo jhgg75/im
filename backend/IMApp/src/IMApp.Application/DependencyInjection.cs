@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddTransient<IContactService, ContactAppService>();
         services.AddTransient<IFriendRequestService, FriendRequestAppService>();
         services.AddTransient<IConversationService, ConversationAppService>();
+        services.AddTransient<GroupDissolutionService>();
         services.AddTransient<IMessageService, MessageAppService>();
         services.AddTransient<IMApp.Application.Stickers.IStickerLibraryService, IMApp.Application.Stickers.StickerLibraryService>();
         services.AddTransient<IMomentService, MomentAppService>();

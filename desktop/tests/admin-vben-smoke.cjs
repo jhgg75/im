@@ -4,7 +4,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { _electron: electron } = require('playwright');
-module.exports = async ({ base, manager, user, second, api, admin, work }) => {
+module.exports = async ({ base, manager, user, second, api, admin, work, externalActors = [] }) => {
   const webRoot = path.resolve('frontend/admin/dist'), sockets = new Set();
   const web = http.createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -23,9 +23,9 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
   await new Promise(done => web.listen(0,'127.0.0.1',done));
   const webBase = `http://127.0.0.1:${web.address().port}`;
   const entry = path.join(work,'vben-shell.cjs');
-  await fs.writeFile(entry, `const {app,BrowserWindow}=require('electron'); app.whenReady().then(()=>{const window=new BrowserWindow({width:1440,height:1000,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});window.loadURL(process.env.IM_ADMIN_TEST_URL);});`);
+  await fs.writeFile(entry, `const {app,BrowserWindow}=require('electron'); app.whenReady().then(()=>{const window=new BrowserWindow({width:1440,height:1000,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,offscreen:process.env.IM_TEST_OFFSCREEN==='true'}});window.loadURL(process.env.IM_ADMIN_TEST_URL);});`);
   const login = actor => api(null,'/api/auth/login',{ username: actor.username,password: actor.password,clientType:'pc' });
-  const currentUser = await login(user);
+  let currentUser = await login(user);
   await api(currentUser,'/api/feedback',{ content: '桌面端发送图片后，预览偶尔加载缓慢，希望继续优化。',clientVersion:'1.0.37',requestId:randomUUID() });
   const group = await api(currentUser,'/api/conversations/group',{ title:'项目讨论组',initialMembers:[second.userId] });
   let application, page;
@@ -54,8 +54,10 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     assert.equal(loginCalls,0,'Empty form must not call the API');
     await page.getByRole('button',{name:'dark',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
+    await page.waitForTimeout(700);
     await page.screenshot({path:path.join(work,'admin-login-dark.png')});
     await page.getByRole('button',{name:'light',exact:true}).click();
+    await page.waitForTimeout(700);
     await page.setViewportSize({width:390,height:844});
     const mobileBox=await accountInput.boundingBox();
     assert(mobileBox.x>=0 && mobileBox.x+mobileBox.width<=390,'Login fields fit the mobile viewport');
@@ -79,6 +81,8 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     console.log('PASS UI: production Vben shell, administrator login and real overview data render');
     await page.goto(webBase+'/admin/users');
     await page.getByLabel('用户名 / 昵称').fill(user.username); await page.getByRole('button',{name:'查询',exact:true}).click();
+    await page.mouse.move(0,0);
+    await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='查询'&&getComputedStyle(button).backgroundColor==='rgb(21, 172, 112)'));
     assert.equal(await page.getByRole('button',{name:'查询',exact:true}).evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(21, 172, 112)', 'Ant Design uses the same Vben brand token');
     const row = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:user.username}); await row.waitFor();
     await page.screenshot({path:path.join(work,'admin-users.png')});
@@ -102,11 +106,18 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     await row.getByText('临时封禁',{exact:true}).waitFor();
     await row.getByRole('button',{name:'管理封禁',exact:true}).click(); await page.getByRole('button',{name:'确认解封',exact:true}).click();
     await row.getByText('正常',{exact:true}).waitFor();
+    currentUser = await login(user);
     await page.getByRole('button',{name:'重置',exact:true}).click();
     const adminRow = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:manager.username}); await adminRow.waitFor();
     assert.equal(await adminRow.getByRole('button',{name:'重置密码'}).count(),0);
     assert.equal(await adminRow.getByRole('button',{name:'封禁',exact:true}).count(),0);
     const rect=await page.locator('.surface').boundingBox(); assert(rect.width>1050,'Directory content is still artificially narrow');
+    await page.getByRole('columnheader',{name:'注册来源',exact:true}).waitFor();
+    for (const external of externalActors) {
+      const externalRow=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:external.username});
+      await externalRow.getByText(external.provider==='github'?'GitHub':'Gitee',{exact:true}).waitFor();
+      assert.equal(await externalRow.getByRole('button',{name:'重置密码',exact:true}).count(),0);
+    }
     await page.screenshot({path:path.join(work,'admin-users-wide.png')});
     await page.getByRole('button',{name:'dark',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
@@ -116,6 +127,22 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     const groupRow=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:group.title}); await groupRow.waitFor();
     await groupRow.getByRole('button',{name:'修改群名'}).click(); await page.getByLabel('群名称',{exact:true}).fill('产品协作群'); await page.getByRole('button',{name:'保存',exact:true}).click(); await page.getByText('产品协作群',{exact:true}).waitFor();
     await page.screenshot({path:path.join(work,'admin-groups.png')});
+    const renamedGroup=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:'产品协作群'});
+    await renamedGroup.getByRole('button',{name:'封控',exact:true}).click();
+    const restrictionDialog=page.getByRole('dialog',{name:'封控群聊',exact:true});
+    await restrictionDialog.getByRole('button',{name:'取消',exact:true}).click();
+    assert.equal((await api(currentUser,'/api/conversations/'+group.id)).isAdministrativelyRestricted,false);
+    await renamedGroup.getByRole('button',{name:'封控',exact:true}).click();
+    await page.getByRole('button',{name:'确认封控',exact:true}).click(); await renamedGroup.getByText('已封控',{exact:true}).waitFor();
+    assert((await api(currentUser,'/api/conversations/'+group.id)).isAdministrativelyRestricted);
+    await renamedGroup.getByRole('button',{name:'解封',exact:true}).click(); await page.getByRole('button',{name:'确认解封',exact:true}).click();
+    await renamedGroup.getByText('正常',{exact:true}).waitFor();
+    await renamedGroup.getByRole('button',{name:'解散群聊',exact:true}).click();
+    await page.getByRole('dialog',{name:'解散群聊',exact:true}).getByRole('button',{name:'取消',exact:true}).click();
+    assert((await api(admin,'/api/admin/groups?pageSize=100')).items.some(row=>row.id===group.id));
+    await renamedGroup.getByRole('button',{name:'解散群聊',exact:true}).click(); await page.getByRole('button',{name:'确认解散',exact:true}).click();
+    await renamedGroup.waitFor({state:'detached'}); assert(!(await api(admin,'/api/admin/groups?pageSize=100')).items.some(row=>row.id===group.id));
+    console.log('PASS UI: registration-source column and OAuth password protection; actual group restriction, release and dissolution with cancellable confirmations');
     await page.goto(webBase+'/admin/feedback');
     await page.getByRole('button',{name:'查看处理'}).first().click();
     await page.getByLabel('处理说明（管理员内部备注）').fill('已复现，正在跟进图片预加载。'); await page.getByRole('button',{name:'保存处理结果'}).click();
@@ -135,7 +162,7 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
       assert(requests.every(url => url.searchParams.get('pageSize') === '10'), kind + ' must default to ten rows');
     }
     console.log('PASS UI: user/group editing, administrator protection, feedback handling, release draft and upload validation');
-    await page.setViewportSize({width:390,height:844}); await page.goto(webBase+'/admin/users');
+    await page.waitForTimeout(700); await page.setViewportSize({width:390,height:844}); await page.goto(webBase+'/admin/users');
     await page.getByRole('heading',{name:'用户管理',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.screenshot({path:path.join(work,'admin-mobile.png')});

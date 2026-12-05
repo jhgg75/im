@@ -36,6 +36,10 @@ export const authApi = {
         return request.post('/api/auth/register', { ...payload, clientType: getClientType() }, { withAuth: false });
     },
 
+    changePassword(payload) {
+        return request.post('/api/auth/change-password', payload);
+    },
+
     logout() {
         return request.post('/api/auth/logout');
     }

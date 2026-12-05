@@ -50,6 +50,16 @@ public class User : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEv
     
     private User() { }
 
+    public bool IsExternalAccount() => GitHubUserId.HasValue || GiteeUserId.HasValue;
+
+    public List<string> GetExternalProviders()
+    {
+        var providers = new List<string>();
+        if (GitHubUserId.HasValue) providers.Add("github");
+        if (GiteeUserId.HasValue) providers.Add("gitee");
+        return providers;
+    }
+
     public void BindExternalIdentity(string provider, long providerUserId)
     {
         provider = ExternalLoginProvider.Normalize(provider);

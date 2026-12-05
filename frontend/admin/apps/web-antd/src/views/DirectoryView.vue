@@ -20,27 +20,43 @@ const { rows, total, page, pageSize, loading, error, load, search, paginate } = 
 const { message } = App.useApp();
 const displayName = (row: Row) => 'username' in row ? row.nickname || row.username : row.title || '未命名群聊';
 const userOf = (row: Row): User | undefined => 'username' in row ? row : undefined;
+const registrationSourceLabel = (row: Row) => { const source = userOf(row)?.registrationSource; return source ? { github: 'GitHub', gitee: 'Gitee', password: '账号密码' }[source] : '未知'; };
 const suspension = (row: Row) => { const u = userOf(row); return u?.permanentlySuspended ? 'permanent' : u?.suspendedUntil && parseDate(u.suspendedUntil).getTime() > Date.now() ? 'temporary' : 'none'; };
 const columns = computed(() => [
   { title: isUsers.value ? '用户' : '群聊', key: 'identity', width: 200 },
   ...(isUsers.value ? [
+    { title: '注册来源', key: 'registrationSource', width: 105 },
     { title: '账号状态', key: 'status', width: 135 },
-    { title: '注册时间', dataIndex: 'createdAt', key: 'date', width: 155 },
-    { title: '最近登录', dataIndex: 'lastSeenAt', key: 'date', width: 155 },
+    { title: '注册时间', dataIndex: 'createdAt', key: 'date', width: 145 },
+    { title: '最近登录', dataIndex: 'lastSeenAt', key: 'date', width: 145 },
   ] : [
+    { title: '群状态', key: 'groupStatus', width: 100 },
     { title: '群主', dataIndex: 'creator', width: 150 }, { title: '成员数', dataIndex: 'memberCount', width: 95 },
     { title: '创建时间', dataIndex: 'createdAt', key: 'date', width: 170 },
   ]),
-  { title: isUsers.value ? '用户 ID' : '群 ID', dataIndex: 'id', key: 'id', width: 180, ellipsis: true },
-  { title: '操作', key: 'actions', width: isUsers.value ? 235 : 130, fixed: 'right' as const },
+  { title: isUsers.value ? '用户 ID' : '群 ID', dataIndex: 'id', key: 'id', width: 150, ellipsis: true },
+  { title: '操作', key: 'actions', width: isUsers.value ? 235 : 250, fixed: 'right' as const },
 ]);
 const editing = ref<Row | null>(null), edit = reactive({ name: '' }), editError = ref(''), saving = ref(false);
 const resetTarget = ref<User | null>(null), password = reactive({ password: '', confirmation: '' }), passwordError = ref(''), resetting = ref(false);
 const suspendedTarget = ref<User | null>(null), state = reactive({ mode: 'temporary', hours: 24, reason: '' }), suspensionError = ref(''), moderating = ref(false);
+const groupAction = ref<{ target: Group; operation: 'dissolve' | 'restrict' | 'release' } | null>(null), groupBusy = ref(false), groupError = ref('');
+const groupActionTitle = computed(() => groupAction.value?.operation === 'dissolve' ? '解散群聊' : groupAction.value?.operation === 'restrict' ? '封控群聊' : '解封群聊');
+const groupConfirmText = computed(() => groupAction.value?.operation === 'dissolve' ? '确认解散' : groupAction.value?.operation === 'restrict' ? '确认封控' : '确认解封');
+function openGroupAction(row: Row, operation: 'dissolve' | 'restrict' | 'release') { if ('username' in row || groupBusy.value) return; groupAction.value = { target: row, operation }; groupError.value = ''; }
+async function confirmGroupAction() {
+  if (!groupAction.value || groupBusy.value) return;
+  const { target, operation } = groupAction.value; groupBusy.value = true; groupError.value = '';
+  try {
+    const result = operation === 'dissolve' ? await administration.dissolveGroup(target.id) : await administration.restrictGroup(target.id, operation === 'restrict');
+    if (!result.success) throw new Error(result.message);
+    groupAction.value = null; message.success(result.message); await load();
+  } catch (failure) { groupError.value = errorMessage(failure); } finally { groupBusy.value = false; }
+}
 function query() { keyword.value = input.value.trim(); search(); }
 function clear() { input.value = ''; keyword.value = ''; search(); }
 function openEdit(row: Row) { editing.value = row; edit.name = displayName(row); editError.value = ''; }
-function openPassword(row: Row) { const u = userOf(row); if (!u || u.isAdministrator) return; resetTarget.value = u; password.password = ''; password.confirmation = ''; passwordError.value = ''; }
+function openPassword(row: Row) { const u = userOf(row); if (!u || u.isAdministrator || u.isExternalAccount) return; resetTarget.value = u; password.password = ''; password.confirmation = ''; passwordError.value = ''; }
 function closePassword() { if (!resetting.value) { resetTarget.value = null; password.password = ''; password.confirmation = ''; } }
 function openSuspension(row: Row) { const u = userOf(row); if (!u || u.isAdministrator) return; suspendedTarget.value = u; state.mode = suspension(row) === 'none' ? 'temporary' : 'none'; state.hours = 24; state.reason = ''; suspensionError.value = ''; }
 async function saveName() {
@@ -67,28 +83,36 @@ async function saveSuspension() {
     suspendedTarget.value = null; message.success(result.message); await load();
   } catch (failure) { suspensionError.value = errorMessage(failure); } finally { moderating.value = false; }
 }
-watch(() => props.kind, () => { editing.value = null; closePassword(); suspendedTarget.value = null; clear(); });
+watch(() => props.kind, () => { editing.value = null; closePassword(); suspendedTarget.value = null; groupAction.value = null; clear(); });
 </script>
 <template>
   <section class="admin-page">
-    <PageHeading :title="title" :description="isUsers ? '查看用户信息，管理账号状态与登录密码' : '查看群聊与成员数量，维护群聊名称'" :loading="loading" @refresh="load" />
+    <PageHeading :title="title" :description="isUsers ? '查看用户信息，管理账号状态与登录密码' : '查看群聊与成员，管理群聊封控、解封和解散'" :loading="loading" @refresh="load" />
     <a-alert v-if="error" :message="error" type="error" show-icon class="view-alert" />
     <div class="surface">
       <form class="search-toolbar" @submit.prevent="query">
         <div class="search-field"><label for="directory-keyword">{{ isUsers ? '用户名 / 昵称' : '群聊名称' }}</label><a-input id="directory-keyword" v-model:value="input" class="search-keyword" :placeholder="isUsers ? '搜索用户名或昵称' : '搜索群聊名称'" :maxlength="100" allow-clear /></div>
         <a-button type="primary" html-type="submit"><template #icon><Search :size="15" /></template>查询</a-button><a-button @click="clear"><template #icon><RotateCw :size="15" /></template>重置</a-button>
       </form>
-      <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: isUsers ? 1060 : 925 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : keyword ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
+      <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: 1115 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : keyword ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
         <template #bodyCell="{ column, record, text }">
           <template v-if="column.key === 'identity'"><div class="record"><span class="record-avatar"><template v-if="isUsers">{{ initial(displayName(record)) }}</template><MessageSquareCode v-else :size="18" /></span><span class="record-meta"><strong>{{ displayName(record) }}</strong><small v-if="isUsers">{{ userOf(record)?.username }}</small></span></div></template>
           <template v-else-if="column.key === 'status'"><a-tag :color="suspension(record) === 'none' ? 'success' : 'error'">{{ { none: '正常', temporary: '临时封禁', permanent: '永久封禁' }[suspension(record)] }}</a-tag><a-tag v-if="userOf(record)?.isAdministrator" color="blue">管理员</a-tag><p v-if="suspension(record) === 'temporary'" class="secondary">至 {{ formatDate(userOf(record)?.suspendedUntil) }}</p></template>
           <template v-else-if="column.key === 'date'">{{ formatDate(text) }}</template>
+          <template v-else-if="column.key === 'groupStatus'"><a-tag :color="record.isAdministrativelyRestricted ? 'error' : 'success'">{{ record.isAdministrativelyRestricted ? '已封控' : '正常' }}</a-tag></template>
+          <template v-else-if="column.key === 'registrationSource'"><a-tag>{{ registrationSourceLabel(record) }}</a-tag></template>
           <template v-else-if="column.key === 'id'"><a-typography-text :copyable="{ text: record.id, tooltips: ['复制 ID', '已复制'] }" :ellipsis="true" :content="record.id" /></template>
-          <template v-else-if="column.key === 'actions'"><div class="row-actions"><a-button type="link" @click="openEdit(record)"><template #icon><UserRoundPen :size="14" /></template>修改{{ isUsers ? '昵称' : '群名' }}</a-button><template v-if="isUsers && !userOf(record)?.isAdministrator"><a-button type="link" @click="openPassword(record)"><template #icon><LockKeyhole :size="14" /></template>重置密码</a-button><a-button type="link" :danger="suspension(record) === 'none'" @click="openSuspension(record)">{{ suspension(record) === 'none' ? '封禁' : '管理封禁' }}</a-button></template></div></template>
+          <template v-else-if="column.key === 'actions'"><div class="row-actions"><a-button type="link" @click="openEdit(record)"><template #icon><UserRoundPen :size="14" /></template>修改{{ isUsers ? '昵称' : '群名' }}</a-button><template v-if="isUsers && !userOf(record)?.isAdministrator"><a-button v-if="!userOf(record)?.isExternalAccount" type="link" @click="openPassword(record)"><template #icon><LockKeyhole :size="14" /></template>重置密码</a-button><a-button type="link" :danger="suspension(record) === 'none'" @click="openSuspension(record)">{{ suspension(record) === 'none' ? '封禁' : '管理封禁' }}</a-button></template><template v-if="!isUsers"><a-button type="link" :danger="!record.isAdministrativelyRestricted" :disabled="groupBusy" @click="openGroupAction(record, record.isAdministrativelyRestricted ? 'release' : 'restrict')">{{ record.isAdministrativelyRestricted ? '解封' : '封控' }}</a-button><a-button type="link" danger :disabled="groupBusy" @click="openGroupAction(record, 'dissolve')">解散群聊</a-button></template></div></template>
         </template>
       </a-table></div>
       <ListPagination :page="page" :page-size="pageSize" :total="total" :loading="loading" @change="paginate" />
     </div>
+    <a-modal :open="!!groupAction" :title="groupActionTitle" :footer="null" :mask-closable="!groupBusy" :closable="!groupBusy" :keyboard="!groupBusy" destroy-on-close @cancel="groupAction = null">
+      <template v-if="groupAction"><div class="dialog-target"><span class="record-meta"><strong>{{ groupAction.target.title || '未命名群聊' }}</strong><small>{{ groupAction.target.id }} · {{ groupAction.target.memberCount }} 位成员</small></span></div>
+        <a-alert :type="groupAction.operation === 'release' ? 'info' : 'warning'" show-icon class="view-alert" :message="groupAction.operation === 'dissolve' ? '解散后群成员无法继续使用该群，所有成员（包括群主）会收到“该群已被系统管理员解散”的通知。' : groupAction.operation === 'restrict' ? '封控后所有成员（包括群主）暂停发送消息，群聊和历史记录保留。' : '解封后恢复发送消息，群主原先设置的禁言规则继续生效。'" />
+        <a-alert v-if="groupError" :message="groupError" type="error" show-icon class="dialog-error" /><a-space><a-button :disabled="groupBusy" @click="groupAction = null">取消</a-button><a-button type="primary" :danger="groupAction.operation !== 'release'" :loading="groupBusy" @click="confirmGroupAction">{{ groupConfirmText }}</a-button></a-space>
+      </template>
+    </a-modal>
     <a-modal :open="!!editing" :title="isUsers ? '修改昵称' : '修改群名'" :footer="null" :mask-closable="!saving" :closable="!saving" :keyboard="!saving" destroy-on-close @cancel="editing = null">
       <a-form v-if="editing" :model="edit" layout="vertical" @finish="saveName"><a-form-item :label="isUsers ? '昵称' : '群名称'" name="name" :rules="[{ required: true, whitespace: true, message: '请输入名称' }, { max: isUsers ? 100 : 200, message: '名称过长' }]"><a-input v-model:value="edit.name" :maxlength="isUsers ? 100 : 200" :disabled="saving" /></a-form-item><a-alert v-if="editError" :message="editError" type="error" class="dialog-error" /><a-space><a-button :disabled="saving" @click="editing = null">取消</a-button><a-button type="primary" html-type="submit" :loading="saving">保存</a-button></a-space></a-form>
     </a-modal>

@@ -708,19 +708,21 @@ public class UserConversationSummaryRepository : Repository<UserConversationSumm
             summary.ConversationType == Domain.Enums.ConversationType.Group &&
             summary.LastMessageType == Domain.Enums.MessageType.System &&
             summary.LastMessageId.HasValue && summary.LastMessageTime.HasValue && summary.LastMessageContent != null &&
-            summary.LastMessageSenderId.HasValue && summary.LastMessageSenderId == summary.Conversation.CreatorId &&
+            summary.LastMessageSenderId.HasValue && (summary.LastMessageSenderId == summary.Conversation.CreatorId ||
+                summary.LastMessageSenderId == summary.Conversation.DissolvedByAdministratorId) &&
             summary.Conversation.IsDeleted && summary.LastMessageId == summary.Conversation.LastMessageId &&
             summary.Conversation.Members.Any(member => member.UserId == userId && !member.IsDeleted));
     }
 
     public async Task<IReadOnlyList<UserConversationSummary>> GetDissolutionNoticesAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        return await DissolutionNotices(await GetDbContextAsync(), userId).ToListAsync(cancellationToken);
+        return await DissolutionNotices(await GetDbContextAsync(), userId).Include(summary => summary.Conversation).ToListAsync(cancellationToken);
     }
 
     public async Task<UserConversationSummary?> GetDissolutionNoticeAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
     {
         return await DissolutionNotices(await GetDbContextAsync(), userId)
+            .Include(summary => summary.Conversation)
             .SingleOrDefaultAsync(summary => summary.ConversationId == conversationId, cancellationToken);
     }
 
