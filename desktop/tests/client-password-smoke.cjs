@@ -6,7 +6,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { _electron: electron } = require('playwright');
 
-module.exports = async ({ base, createActor, api, work, externalActors = [], admin }) => {
+module.exports = async ({ base, createActor, api, work, externalActors = [], admin, setExpiry }) => {
     const root = path.resolve('frontend/chat/dist/build/h5'), sockets = new Set();
     const web = http.createServer(async (request, response) => {
         const pathname = new URL(request.url, base).pathname;
@@ -79,11 +79,77 @@ module.exports = async ({ base, createActor, api, work, externalActors = [], adm
             const operator = await api(null, '/api/auth/login', { username: owner.username, password: owner.password, clientType: 'mobile' });
             const peer = await createActor('客户端群管提示验收');
             const group = await api(operator, '/api/conversations/group', { title: '管理员群管界面验收', initialMembers: [peer.userId] });
-            await page.locator('.conversation-row').filter({ hasText: group.title }).click();
+            const groupRow = page.locator('.conversation-row').filter({ hasText: group.title });
+            await groupRow.waitFor();
+            if (setExpiry) {
+                await api(admin, '/api/admin/groups/' + group.id + '/restriction', { mode: 'temporary', hours: 1 }, 'PUT');
+                setExpiry(group.id, new Date(Date.now() + 5000));
+            }
+            await groupRow.click();
+            if (setExpiry) {
+                await page.locator('.group-restriction-end').waitFor();
+                await page.locator('.group-restriction-end').waitFor({ state: 'hidden' });
+                await page.getByRole('textbox', { name: '发送消息' }).waitFor();
+                console.log('PASS: open chat restores the composer automatically when a timed restriction expires');
+            }
             await api(admin, '/api/admin/groups/' + group.id + '/restriction', { isRestricted: true }, 'PUT');
             await page.getByText('该群已被系统管理员封控，暂时无法发送消息', { exact: true }).waitFor();
             await api(admin, '/api/admin/groups/' + group.id + '/restriction', { isRestricted: false }, 'PUT');
             await page.getByText('该群已被系统管理员封控，暂时无法发送消息', { exact: true }).waitFor({ state: 'hidden' });
+
+            const draft = page.getByRole('textbox', { name: '发送消息' });
+            await draft.fill('对话气泡颜色验收'); await draft.press('Enter');
+            const ownBubble = page.locator('.message-row.mine .bubble').filter({ hasText: '对话气泡颜色验收' });
+            await ownBubble.waitFor();
+            await openSettings();
+            await page.getByRole('tab', { name: '通用', exact: true }).click();
+            await page.getByLabel('外观', { exact: true }).selectOption('dark');
+            await page.locator('.rail-dialog-close').click();
+            assert.equal(await ownBubble.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(53, 210, 141)');
+
+            const largeFile = path.join(work, 'chunked-ui-101mb.bin');
+            const handle = await fs.open(largeFile, 'w');
+            try { await handle.truncate(101 * 1024 * 1024); await handle.write(randomBytes(32), 0, 32, 0); }
+            finally { await handle.close(); }
+            let partRetries = 0;
+            await page.route('**/api/messages/upload/chunks/*/1', async route => {
+                partRetries += 1;
+                if (partRetries === 1) await route.abort('failed');
+                else await route.continue();
+            });
+            const [chooser] = await Promise.all([
+                page.waitForEvent('filechooser'), page.getByRole('button', { name: '发送文件', exact: true }).click()
+            ]);
+            await chooser.setFiles(largeFile);
+            await page.getByRole('button', { name: '下载文件 chunked-ui-101mb.bin', exact: true }).waitFor({ timeout: 90_000 });
+            assert.equal(partRetries, 2);
+            console.log('PASS: desktop ordinary file picker sends a 101 MiB file and retries an interrupted part; dark outgoing bubble RGB is exact');
+
+            const notice = await api(admin, '/api/admin/announcements', { title: '会话公告验收', content: '测试公告正文。<b>仅显示文本</b>' });
+            const announcementPath = '/api/admin/announcements/' + notice.id + '/publication';
+            const published = await api(admin, announcementPath, { revision: notice.revision, isPublished: true }, 'PUT');
+            const preview = page.getByRole('button', { name: '查看公告 会话公告验收', exact: true });
+            await preview.waitFor({ timeout: 10_000 }).catch(async failure => {
+                console.error('Announcement area:', await page.locator('.announcement-area').evaluate(node => node.outerHTML.slice(-3500)));
+                throw failure;
+            });
+            await page.screenshot({ path: path.join(work, 'chat-announcement-dark.png') });
+            await page.getByRole('button', { name: '收起公告', exact: true }).click();
+            const icon = page.getByRole('button', { name: '系统公告（1条未读）', exact: true });
+            await icon.waitFor();
+            await page.reload(); await icon.waitFor();
+            await icon.click();
+            const panel = page.getByRole('dialog', { name: '系统公告', exact: true });
+            await panel.getByRole('button', { name: /会话公告验收/ }).click();
+            await panel.getByText('测试公告正文。<b>仅显示文本</b>', { exact: true }).waitFor();
+            assert.equal(await panel.locator('.announcement-body b').count(), 0);
+            await panel.getByRole('button', { name: '关闭', exact: true }).click();
+            await page.getByRole('button', { name: '系统公告', exact: true }).waitFor();
+            await api(admin, announcementPath, { revision: published.revision, isPublished: false }, 'PUT');
+            await page.getByRole('button', { name: '系统公告', exact: true }).waitFor({ state: 'hidden' });
+            console.log('PASS: announcements appear live, hide into a persistent unread badge, mark read on open and disappear when withdrawn');
+
+            await groupRow.click();
             await api(admin, '/api/admin/groups/' + group.id + '/dissolve', undefined, 'POST');
             await page.locator('.system-message').filter({ hasText: '该群已被系统管理员解散' }).waitFor();
             await page.reload(); await page.locator('.conversation-row').filter({ hasText: group.title }).click();
@@ -119,7 +185,21 @@ module.exports = async ({ base, createActor, api, work, externalActors = [], adm
             window.setContentSize(390, 844); window.webContents.setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'); window.loadURL(url);
         }, origin);
         mobile = await nextWindow; mobile.setDefaultTimeout(20000); mobile.on('pageerror', error => errors.push(error.message));
-        await login(mobile, firstPassword); await mobile.locator('.uni-tabbar__item').nth(3).click();
+        await login(mobile, firstPassword);
+        if (admin) {
+            await mobile.locator('.conversation-pane').waitFor();
+            const notice = await api(admin, '/api/admin/announcements', { title: '手机端公告验收', content: '这是手机端的公告正文。' });
+            const route = '/api/admin/announcements/' + notice.id + '/publication';
+            const published = await api(admin, route, { revision: notice.revision, isPublished: true }, 'PUT');
+            await mobile.getByRole('button', { name: '查看公告 手机端公告验收', exact: true }).click();
+            await mobile.getByText('这是手机端的公告正文。', { exact: true }).waitFor();
+            assert(await mobile.locator('.announcement-panel').evaluate(node => node.getBoundingClientRect().right <= innerWidth));
+            await mobile.screenshot({ path: path.join(work, 'chat-announcement-mobile.png') });
+            await mobile.getByRole('dialog', { name: '系统公告', exact: true }).getByRole('button', { name: '关闭', exact: true }).click();
+            await api(admin, route, { revision: published.revision, isPublished: false }, 'PUT');
+            console.log('PASS: 390px mobile H5 shows the announcement detail and fits the viewport');
+        }
+        await mobile.locator('.uni-tabbar__item').nth(3).click();
         await mobile.locator('.menu-row').filter({ hasText: '设置' }).click(); await mobile.getByRole('button', { name: '修改密码', exact: true }).click();
         await checkLayout(mobile);
         await mobile.getByRole('button', { name: '深色模式', exact: true }).click(); await checkLayout(mobile);

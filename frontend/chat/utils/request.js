@@ -420,7 +420,9 @@ async function baseRequest({
     }
 
     if (statusCode < 200 || statusCode >= 300) {
-        throw new Error(extractErrorMessage(payload, getStatusMessage(statusCode), statusCode));
+        const failure = new Error(extractErrorMessage(payload, getStatusMessage(statusCode), statusCode));
+        failure.statusCode = statusCode;
+        throw failure;
     }
 
     if (payload && typeof payload === 'object' && 'success' in payload) {

@@ -20,15 +20,17 @@ public class MessagesController : ControllerBase
 {
     private readonly IMessageService _messageService;
     private readonly IMessageMediaStore _media;
+    private readonly IChunkedMessageUploadStore _chunked;
     private readonly IProtectedMessageMedia _protectedMedia;
     private readonly IChatWireProtection _wire;
     private static readonly FileExtensionContentTypeProvider MediaTypes = new();
 
     public MessagesController(IMessageService messageService, IMessageMediaStore media, IProtectedMessageMedia protectedMedia,
-        IChatWireProtection wire)
+        IChatWireProtection wire, IChunkedMessageUploadStore chunked)
     {
         _messageService = messageService;
         _media = media;
+        _chunked = chunked;
         _protectedMedia = protectedMedia;
         _wire = wire;
     }
@@ -98,6 +100,38 @@ public class MessagesController : ControllerBase
         {
             return BadRequest(ApiResponse<FileUploadResponse>.ErrorResult(exception.Message));
         }
+    }
+
+    [HttpPost("upload/chunks")]
+    [RequestSizeLimit(4096)]
+    public async Task<IActionResult> StartChunkedUpload(StartChunkedUploadRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var name = MediaUploadPolicy.NormalizeFileName(request.FileName);
+            var policy = MediaUploadPolicy.Resolve(name, request.ContentType, request.AsFile, chunked: true);
+            var progress = await _chunked.StartAsync(GetCurrentUserId(), request.UploadId, name, request.Size, policy, cancellationToken);
+            return Ok(ApiResponse<ChunkedUploadProgress>.SuccessResult(progress));
+        }
+        catch (InvalidDataException exception)
+        {
+            return BadRequest(ApiResponse<ChunkedUploadProgress>.ErrorResult(exception.Message));
+        }
+    }
+
+    [HttpPut("upload/chunks/{id:guid}/{part:long}")]
+    [Consumes("application/octet-stream")]
+    [RequestSizeLimit(IChunkedMessageUploadStore.PartSize)]
+    public async Task<ApiResponse<ChunkedUploadProgress>> AppendUploadPart(Guid id, long part, CancellationToken cancellationToken) =>
+        ApiResponse<ChunkedUploadProgress>.SuccessResult(await _chunked.AppendAsync(GetCurrentUserId(), id, part,
+            Request.Body, Request.ContentLength, cancellationToken));
+
+    [HttpPost("upload/chunks/{id:guid}/complete")]
+    [RequestSizeLimit(4096)]
+    public async Task<ApiResponse<ChatEnvelope>> CompleteChunkedUpload(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _chunked.CompleteAsync(GetCurrentUserId(), id, cancellationToken);
+        return Protect("upload", UploadResponse(result.Policy, result.Upload, result.FileName));
     }
 
     private async Task<IActionResult> SaveUploadAsync(FileMultipartSection file, bool asFile, CancellationToken cancellationToken)

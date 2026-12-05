@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { randomBytes, randomUUID, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 const base = process.env.IM_TEST_API_URL;
 assert(base, 'Set IM_TEST_API_URL to the acceptance API');
@@ -8,9 +10,9 @@ let checks = 0;
 async function api(actor, route, body, method = body ? 'POST' : 'GET', required = true) {
     const response = await fetch(base + route, { method, headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${actor.token}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body) });
-    const value = await response.json();
-    if (required) assert(response.ok && value.success, `${route}: ${value.message}`);
-    return { response, value, data: value.data };
+    const value = await response.json().catch(() => null);
+    if (required) assert(response.ok && value?.success, `${route}: HTTP ${response.status} ${value?.message || ''}`);
+    return { response, value, data: value?.data };
 }
 function open(actor, purpose, envelope) {
     const bytes = Buffer.from(envelope.payload, 'base64');
@@ -92,4 +94,70 @@ const imageMessage = await send(owner, group.id, image, 2);
 const imageDownload = await fetch(base + imageMessage.content);
 assert.equal(imageDownload.headers.get('content-type'), 'image/png');
 assert.deepEqual(Buffer.from(await imageDownload.arrayBuffer()), pngBytes); checks++;
+
+const chunkRoute = '/api/messages/upload/chunks';
+const bigUpload = { uploadId: randomUUID(), fileName: '分片验收.bin', size: 100 * 1024 * 1024 + 65_537, asFile: true };
+assert.equal((await api(null, chunkRoute, bigUpload, 'POST', false)).response.status, 401);
+assert.equal((await api(owner, chunkRoute, { ...bigUpload, size: 0 }, 'POST', false)).response.status, 400);
+assert.equal((await api(owner, chunkRoute, { ...bigUpload, fileName: 'image.png', asFile: false }, 'POST', false)).response.status, 400);
+const started = (await api(owner, chunkRoute, bigUpload)).data;
+const partSize = started.partSize;
+assert.equal(partSize, 4 * 1024 * 1024);
+const activeRoute = `${chunkRoute}/${bigUpload.uploadId}`;
+const complete = actor => api(actor, `${activeRoute}/complete`, {}, 'POST', false);
+assert.equal((await complete(owner)).response.status, 409);
+assert.equal((await complete(outsider)).response.status, 404);
+assert.equal((await api(owner, chunkRoute, { ...bigUpload, size: bigUpload.size + 1 }, 'POST', false)).response.status, 409);
+checks++;
+
+async function putPart(actor, number, buffer, expected = 200) {
+    const response = await fetch(`${base}${activeRoute}/${number}`, { method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${actor.token}` }, body: buffer });
+    const value = await response.json();
+    assert.equal(response.status, expected, `Part ${number}: ${value.message}`);
+    return value.data;
+}
+const marker = randomBytes(32);
+const sample = randomBytes(partSize);
+marker.copy(sample, 8);
+await putPart(owner, 1, sample, 409);
+await putPart(owner, 0, sample.subarray(0, partSize - 1), 400);
+await putPart(outsider, 0, sample, 404);
+const checkpoint = await putPart(owner, 0, sample);
+assert.equal(checkpoint.receivedBytes, partSize);
+assert.deepEqual(await putPart(owner, 0, sample), checkpoint);
+assert.deepEqual((await api(owner, chunkRoute, bigUpload)).data, checkpoint);
+if (process.env.IM_TEST_MEDIA_ROOT) {
+    const staging = path.join(process.env.IM_TEST_MEDIA_ROOT, 'chunk-uploads', owner.userId.replaceAll('-', ''), bigUpload.uploadId.replaceAll('-', ''));
+    assert(!(await readFile(path.join(staging, 'data.enc'))).includes(marker), 'Incomplete parts must already be encrypted at rest');
+    assert(!(await readFile(path.join(staging, 'state.enc'), 'utf8')).includes(bigUpload.fileName), 'The stored upload name is encrypted');
+}
+checks++;
+
+const expectedDigest = createHash('sha256').update(sample);
+for (let part = 1, sent = partSize; sent < bigUpload.size; part++) {
+    sample.writeUInt32LE(part, 0);
+    const block = sample.subarray(0, Math.min(partSize, bigUpload.size - sent));
+    expectedDigest.update(block);
+    sent += block.length;
+    assert.equal((await putPart(owner, part, block)).receivedBytes, sent);
+}
+const finished = await complete(owner);
+assert.equal(finished.response.status, 200);
+const bigFile = open(owner, 'upload', finished.data);
+assert.equal(bigFile.fileSize, bigUpload.size);
+assert.equal(bigFile.sha256, expectedDigest.digest('hex'));
+assert.equal(open(owner, 'upload', (await complete(owner)).data).fileId, bigFile.fileId);
+const bigMessage = await send(owner, group.id, bigFile);
+const bigDownload = await fetch(base + bigMessage.content);
+assert.equal(bigDownload.status, 200);
+assert.equal(Number(bigDownload.headers.get('content-length')), bigUpload.size);
+const receivedDigest = createHash('sha256');
+for await (const buffer of bigDownload.body) receivedDigest.update(buffer);
+assert.equal(receivedDigest.digest('hex'), bigFile.sha256);
+const bigRange = await fetch(base + bigMessage.content, { headers: { Range: `bytes=${partSize - 7}-${partSize + 10}` } });
+assert.equal(bigRange.status, 206);
+assert.equal((await bigRange.arrayBuffer()).byteLength, 18);
+checks++;
+console.log(`PASS: chunked upload/download of ${bigUpload.size} bytes, retry/resume checkpoint, owner isolation, range and full SHA-256 match.`);
 console.log(`PASS: ${checks} attachment checks: encrypted bytes/range, filename/attachment headers, receiver history, ownership/membership boundaries, recall/leave invalidation, empty files, HTML download and existing image flow`);

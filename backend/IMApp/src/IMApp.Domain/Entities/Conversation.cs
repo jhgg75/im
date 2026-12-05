@@ -24,7 +24,9 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
     public DateTime? LastMessageAt { get; private set; }
     public bool IsArchived { get; private set; }
     public bool IsGroupMuted { get; private set; }
-    public bool IsAdministrativelyRestricted { get; private set; }
+    public bool IsPermanentlyRestricted { get; private set; }
+    public DateTime? AdministrativeRestrictionUntil { get; private set; }
+    public string? AdministrativeRestrictionReason { get; private set; }
     public Guid? DissolvedByAdministratorId { get; private set; }
     public string? Announcement { get; private set; }
     public DateTime CreatedAt { get; set; }
@@ -118,9 +120,12 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         UpdatedAt = DateTime.UtcNow;
     }
 
-    public string? GetSpeechRestriction(ConversationMember member)
+    public bool IsAdministrativelyRestrictedAt(DateTime utcNow) =>
+        IsPermanentlyRestricted || AdministrativeRestrictionUntil > utcNow;
+
+    public string? GetSpeechRestriction(ConversationMember member, DateTime utcNow)
     {
-        if (Type == ConversationType.Group && IsAdministrativelyRestricted)
+        if (Type == ConversationType.Group && IsAdministrativelyRestrictedAt(utcNow))
             return "该群已被系统管理员封控，暂时无法发送消息";
         if (Type != ConversationType.Group || CreatorId == member.UserId)
         {
@@ -270,12 +275,23 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         return CreateDissolutionNotice(administratorId, AdministratorDissolutionNotice);
     }
 
-    public void SetAdministrativeRestriction(bool restricted)
+    public bool SetAdministrativeRestriction(bool permanent, DateTime? until, string? reason, DateTime utcNow)
     {
         if (Type != ConversationType.Group || IsDeleted)
             throw new InvalidOperationException("群聊不存在或已解散");
-        IsAdministrativelyRestricted = restricted;
-        UpdatedAt = DateTime.UtcNow;
+        if (until.HasValue && (permanent || until <= utcNow))
+            throw new ArgumentException("封控到期时间无效", nameof(until));
+
+        reason = permanent || until.HasValue ? reason?.Trim() : null;
+        if (string.IsNullOrEmpty(reason)) reason = null;
+        if (IsPermanentlyRestricted == permanent && AdministrativeRestrictionUntil == until && AdministrativeRestrictionReason == reason)
+            return false;
+
+        IsPermanentlyRestricted = permanent;
+        AdministrativeRestrictionUntil = until;
+        AdministrativeRestrictionReason = reason;
+        UpdatedAt = utcNow;
+        return true;
     }
 
     private Message CreateDissolutionNotice(Guid operatorId, string content)

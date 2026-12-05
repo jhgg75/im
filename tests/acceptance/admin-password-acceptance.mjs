@@ -13,8 +13,9 @@ const work = await fs.mkdtemp(path.resolve('.dbg/admin-password-'));
 const reservation = net.createServer(); await new Promise(done => reservation.listen(0, '127.0.0.1', done));
 const base = `http://127.0.0.1:${reservation.address().port}`; await new Promise(done => reservation.close(done));
 const dbFile = path.join(work, 'test.db');
+const mediaRoot = path.join(work, 'media');
 const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production', ASPNETCORE_URLS: base, DatabaseProvider: 'SQLite', Networking__InsecureHttpOrigin: base,
-  ConnectionStrings__DefaultConnection: `Data Source=${dbFile}`, ChatEncryption__MediaPath: path.join(work, 'media'),
+  ConnectionStrings__DefaultConnection: `Data Source=${dbFile}`, ChatEncryption__MediaPath: mediaRoot,
   ChatEncryption__Key: randomBytes(32).toString('base64'), Jwt__Key: randomBytes(48).toString('base64') };
 const dll = path.resolve(process.env.IM_TEST_API_DLL || 'backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll');
 let host, checks = 0;
@@ -56,6 +57,15 @@ async function connect(actor) {
 }
 async function until(condition) { for (let i = 0; i < 160; i++) { if (condition()) return; await new Promise(done => setTimeout(done, 30)); } throw Error('Realtime logout did not arrive'); }
 async function check(name, run) { await run(); checks++; console.log(`PASS: ${name}`); }
+function setExpiry(groupId, value) {
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec('PRAGMA busy_timeout=4000');
+    const result = db.prepare('UPDATE Conversations SET AdministrativeRestrictionUntil = ? WHERE upper(Id) = ?')
+      .run(value.toISOString().replace('T', ' ').replace('Z', ''), groupId.toUpperCase());
+    assert.equal(result.changes, 1);
+  } finally { db.close(); }
+}
 try {
   await start(process.env.IM_TEST_LEGACY_API_DLL || dll);
   const manager = await actor('验收管理员'), second = await actor('备用管理员'), user = await actor('密码重置验收用户'), removed = await actor('已删除的验收用户');
@@ -183,7 +193,14 @@ try {
     await adminLogin(manager, manager.password); await api(admin, '/api/admin/overview', undefined, 'GET', 401);
     await api(adminOther, '/api/admin/overview');
   });
-  await require('./administrative-groups.cjs')({ api, base, createActor: actor, admin: adminOther, check, start, stop });
+  await require('./administrative-groups.cjs')({ api, base, createActor: actor, admin: adminOther, check, start, stop, setExpiry });
+  await require('./system-announcements.cjs')({ api, base, createActor: actor, admin: adminOther, check });
+  if (process.argv.includes('--files')) {
+    const files = spawn(process.execPath, ['tests/acceptance/file-attachment-acceptance.mjs'], {
+      env: { ...process.env, IM_TEST_API_URL: base, IM_TEST_MEDIA_ROOT: mediaRoot }, windowsHide: true, stdio: 'inherit'
+    });
+    assert.equal(await new Promise(resolve => files.once('exit', resolve)), 0, 'Attachment acceptance');
+  }
   await check('stored rows and diagnostic logs never contain plaintext passwords', async () => {
     const db = new DatabaseSync(dbFile); let content;
     try { content = JSON.stringify(db.prepare('SELECT * FROM Users').all()); } finally { db.close(); }
@@ -191,9 +208,9 @@ try {
     for (const secret of secrets) { assert(!content.includes(secret)); assert(!logs.includes(secret)); }
   });
   if (process.argv.includes('--ui')) await require('../../desktop/tests/admin-vben-smoke.cjs')({ base, manager, user: { ...user, password: newUserPassword }, second, api, admin: adminOther, work, externalActors });
-  if (process.argv.includes('--client-ui')) await require('../../desktop/tests/client-password-smoke.cjs')({ base, createActor: actor, api, work, externalActors, admin: adminOther });
+  if (process.argv.includes('--client-ui')) await require('../../desktop/tests/client-password-smoke.cjs')({ base, createActor: actor, api, work, externalActors, admin: adminOther, setExpiry });
   await check('every administrator list defaults to ten rows, with correct next-page boundaries', async () => {
-    for (const kind of ['users', 'groups', 'feedback', 'desktop-releases']) {
+    for (const kind of ['users', 'groups', 'announcements', 'feedback', 'desktop-releases']) {
       const result = await api(adminOther, '/api/admin/' + kind);
       assert.equal(result.pageSize, 10); assert.equal(result.pageNumber, 1); assert(result.items.length <= 10);
     }

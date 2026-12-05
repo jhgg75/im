@@ -1,4 +1,5 @@
 using IMApp.Application.Administration;
+using IMApp.Application.Announcements;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IMApp.Application.Services;
@@ -18,6 +19,7 @@ public static class DependencyInjection
         services.AddTransient<IMomentService, MomentAppService>();
         services.AddSingleton<IFaultAnalysisService, FaultAnalysisAppService>();
         services.AddTransient<IAdministrationAppService, AdministrationAppService>();
+        services.AddTransient<ISystemAnnouncementService, SystemAnnouncementService>();
         services.AddTransient<IMApp.Application.DesktopUpdates.IDesktopReleaseService, IMApp.Application.DesktopUpdates.DesktopReleaseService>();
         services.AddTransient<IAdministrationAuthenticationAppService, AdministrationAuthenticationAppService>();
         return services;

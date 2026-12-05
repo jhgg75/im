@@ -92,6 +92,8 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddSingleton<IMApp.Domain.Repositories.IStickerSelectionStore>(provider => provider.GetRequiredService<StickerLibraryStore>());
         services.AddSingleton<IMApp.Application.DesktopUpdates.IDesktopReleaseStore, DesktopReleaseStore>();
         services.AddSingleton<IMessageMediaStore>(provider => provider.GetRequiredService<MessageMediaStore>());
+        services.AddSingleton<IChunkedMessageUploadStore>(provider => provider.GetRequiredService<MessageMediaStore>());
+        services.AddHostedService<MessageChunkUploadCleanup>();
         services.AddSingleton<IChatWireProtection, ChatWireProtection>();
         services.AddScoped<IProtectedMessageMedia, ProtectedMessageMedia>();
         services.AddScoped<ProtectedMomentMedia>();

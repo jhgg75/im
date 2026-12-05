@@ -74,6 +74,8 @@ public class ConversationDetailResponse : ConversationResponse
 {
     public bool DissolvedByAdministrator { get; set; }
     public bool IsAdministrativelyRestricted { get; set; }
+    public DateTime? AdministrativeRestrictionUntil { get; set; }
+    public long? AdministrativeRestrictionRemainingMs { get; set; }
     public bool IsDissolved { get; set; }
     public bool IsGroupMuted { get; set; }
     public string? SpeechRestriction { get; set; }

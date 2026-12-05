@@ -85,14 +85,24 @@ public class AdministrationAppService(
         if (!access.IsGranted(administratorId)) throw new ForbiddenException("当前账号没有管理员权限");
         var group = await conversations.GetWithMembersAsync(groupId, cancellationToken);
         if (group is not { Type: ConversationType.Group }) throw new NotFoundException("群聊不存在或已解散");
-        var restricted = request.IsRestricted ?? throw new ValidationException("请选择封控状态");
-        if (group.IsAdministrativelyRestricted == restricted) return OperationResult.SuccessResult(restricted ? "群聊已封控" : "群聊已解封");
-        group.SetAdministrativeRestriction(restricted);
-        await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
-        await realtime.SendToUsersAsync(group.Members.Where(member => !member.IsDeleted).Select(member => member.UserId.ToString()),
-            "ConversationChanged", new { conversationId = group.Id, type = "AdministrativeRestrictionChanged", isAdministrativelyRestricted = group.IsAdministrativelyRestricted }, cancellationToken);
-        logger.LogInformation("Administrator {AdministratorId} set restriction of group {GroupId} to {Restricted}", administratorId, groupId, restricted);
-        return OperationResult.SuccessResult(restricted ? "群聊已封控" : "群聊已解封");
+        if (request.Mode != null && request.IsRestricted.HasValue)
+            throw new ValidationException("请选择一种群聊封控方式");
+
+        var mode = request.Mode ?? (request.IsRestricted switch { true => "permanent", false => "none", _ => null });
+        var now = DateTime.UtcNow;
+        var until = mode switch
+        {
+            "temporary" when request.Hours is >= 1 and <= 8760 => (DateTime?)now.AddHours(request.Hours.Value),
+            "none" or "permanent" when request.Hours == null => null,
+            _ => throw new ValidationException("请选择有效的封控等级和时长")
+        };
+        if (group.SetAdministrativeRestriction(mode == "permanent", until, request.Reason, now))
+        {
+            await realtime.SendToUsersAsync(group.Members.Where(member => !member.IsDeleted).Select(member => member.UserId.ToString()),
+                "ConversationChanged", new { conversationId = group.Id, type = "AdministrativeRestrictionChanged", isAdministrativelyRestricted = mode != "none" }, cancellationToken);
+            logger.LogInformation("Administrator {AdministratorId} set restriction of group {GroupId} to {Mode}", administratorId, groupId, mode);
+        }
+        return OperationResult.SuccessResult(mode == "none" ? "群聊已解封" : "群聊封控已生效");
     }
 
     public virtual async Task<OperationResult> UpdateUserNicknameAsync(
