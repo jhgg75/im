@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
 const signalR = require('../../frontend/chat/node_modules/@microsoft/signalr');
 
-module.exports = async ({ api, base, createActor, admin, check, start, stop }) => {
+module.exports = async ({ api, base, createActor, admin, check, start, stop, setExpiry }) => {
     const owner = await createActor('群主验收'), member = await createActor('在线群员验收'), offline = await createActor('离线群员验收'), removed = await createActor('已移出群员验收'), outsider = await createActor('非群成员验收');
     const actors = [owner, member, offline, removed, outsider], connections = [];
     const noticeText = '该群已被系统管理员解散';
@@ -74,6 +74,31 @@ module.exports = async ({ api, base, createActor, admin, check, start, stop }) =
             await wire(member, '/api/messages', 'send', text(group.id, '原有禁言规则仍生效'), 403);
             await api(owner, '/api/conversations/' + group.id + '/speech', { restricted: false }, 'PUT');
             await wire(owner, '/api/messages', 'send', text(group.id, '解封后恢复发送'));
+        });
+        await check('temporary group moderation expires automatically without changing the owner moderation settings', async () => {
+            const restriction = route(group.id) + '/restriction';
+            await api(admin, restriction, { mode: 'temporary' }, 'PUT', 400);
+            await api(admin, restriction, { mode: 'temporary', hours: 0 }, 'PUT', 400);
+            await api(admin, restriction, { mode: 'permanent', hours: 12 }, 'PUT', 400);
+            await api(admin, restriction, { mode: 'permanent', isRestricted: false }, 'PUT', 400);
+            await api(owner, '/api/conversations/' + group.id + '/speech', { restricted: true }, 'PUT');
+            await api(admin, restriction, { mode: 'temporary', hours: 2, reason: '临时封控验收' }, 'PUT');
+            const before = await api(owner, '/api/conversations/' + group.id);
+            assert(before.isAdministrativelyRestricted && before.administrativeRestrictionRemainingMs > 7_100_000);
+            assert(Date.parse(before.administrativeRestrictionUntil) > Date.now());
+            const listed = (await api(admin, '/api/admin/groups?pageSize=100')).items.find(row => row.id === group.id);
+            assert.equal(listed.isPermanentlyRestricted, false);
+            assert.equal(listed.administrativeRestrictionReason, '临时封控验收');
+            await wire(owner, '/api/messages', 'send', text(group.id, '临时封控禁止发送'), 403);
+            setExpiry(group.id, new Date(Date.now() - 5000));
+            const expired = await api(owner, '/api/conversations/' + group.id);
+            assert.equal(expired.isAdministrativelyRestricted, false);
+            assert.equal(expired.administrativeRestrictionUntil, null);
+            assert.equal(expired.speechRestriction, null);
+            assert.match((await api(member, '/api/conversations/' + group.id)).speechRestriction, /群主已开启全群禁言/);
+            await wire(owner, '/api/messages', 'send', text(group.id, '到期恢复发送'));
+            assert.equal((await api(admin, '/api/admin/groups?pageSize=100')).items.find(row => row.id === group.id).isAdministrativelyRestricted, false);
+            await api(owner, '/api/conversations/' + group.id + '/speech', { restricted: false }, 'PUT');
         });
         await api(owner, '/api/conversations/' + group.id + '/members/' + removed.userId, undefined, 'DELETE');
         await api(offline, '/api/conversations/' + group.id, undefined, 'DELETE');

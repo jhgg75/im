@@ -407,6 +407,7 @@
 
         <view v-if="speechRestriction" class="composer composer-restricted" :style="composerStyle">
             <text role="status">{{ speechRestriction }}</text>
+            <text v-if="groupRestrictionEnd" class="group-restriction-end">{{ $ui('解封时间：{n0}', { n0: groupRestrictionEnd }) }}</text>
         </view>
         <view v-else class="composer" :style="composerStyle">
             <!-- #ifdef H5 -->
@@ -763,6 +764,9 @@ export default {
             showMoreSheet: false,
             groupActionPending: false,
             detailRefreshTimer: null,
+            restrictionRefreshTimer: null,
+            restrictionDeadline: 0,
+            detailRequestVersion: 0,
             chatUnavailable: false,
             contactsCache: [],
             inviteContactsLoading: false,
@@ -891,7 +895,11 @@ export default {
         },
 
         speechRestriction() {
-            return this.isDissolved ? translateUi('群聊已解散，无法发送消息') : this.conversation.speechRestriction || '';
+            return this.isDissolved ? translateUi('群聊已解散，无法发送消息') : translateUi(this.conversation.speechRestriction || '');
+        },
+        groupRestrictionEnd() {
+            if (this.isDissolved || !this.conversation.isAdministrativelyRestricted) return '';
+            return parseAppDate(this.conversation.administrativeRestrictionUntil)?.toLocaleString() || '';
         },
 
         privateChatUser() {
@@ -1040,6 +1048,7 @@ export default {
             this.scheduleLayoutMeasure(this.isNearBottom);
         },
         active(visible) {
+            if (this.restrictionDeadline) this.scheduleRestrictionRefresh();
             if (visible && this.isNearBottom) {
                 this.queueMarkAllRead();
             }
@@ -1160,6 +1169,7 @@ export default {
 
         clearTimeout(this.replyHighlightTimer);
         clearTimeout(this.detailRefreshTimer);
+        clearTimeout(this.restrictionRefreshTimer);
 
         if (this.recordTimer) {
             clearInterval(this.recordTimer);
@@ -1235,7 +1245,7 @@ export default {
                 const files = Array.from(event.dataTransfer.files || []);
                 if (!files.length) return;
                 if (files.length > 10) return showToast('一次最多发送 10 个文件');
-                if (files.some(file => !file.size || file.size > 100 * 1024 * 1024)) return showToast('文件不能为空，且每个文件不能超过 100 MB');
+                if (files.some(file => !file.size)) return showToast('不能发送空文件');
                 this.showEmojiPanel = false; this.dropError = '';
                 this.droppedFiles = files.map(file => ({ file, status: 'pending' }));
                 this.$nextTick(() => root.querySelector('.file-drop-dialog')?.focus({ preventScroll: true }));
@@ -1734,24 +1744,40 @@ export default {
         async loadConversationDetail() {
             clearTimeout(this.detailRefreshTimer);
             this.detailRefreshTimer = null;
+            clearTimeout(this.restrictionRefreshTimer);
             const epoch = this.historyEpoch;
+            const requestVersion = ++this.detailRequestVersion;
             try {
                 const detail = await conversationApi.getDetail(this.conversationId);
-                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.detailRequestVersion) return;
                 const becameDissolved = detail.isDissolved && !this.conversation.isDissolved;
                 this.conversation = detail;
+                const remaining = detail.administrativeRestrictionRemainingMs;
+                this.restrictionDeadline = detail.isAdministrativelyRestricted && remaining > 0 ? Date.now() + remaining : 0;
+                this.scheduleRestrictionRefresh();
                 if (becameDissolved) this.applyGroupDissolution();
                 if (!this.isGroupConversation) {
                     await this.preparePrivateContext();
                 }
             } catch (error) {
-                if (this.disposed || this.isDissolved || epoch !== this.historyEpoch) return;
+                if (this.disposed || this.isDissolved || epoch !== this.historyEpoch || requestVersion !== this.detailRequestVersion) return;
                 if (['会话不存在', '你已不在当前会话中'].includes(error.message)) {
                     this.closeUnavailableChat(error.message);
                 } else {
                     console.error('加载会话详情失败', error);
+                    this.scheduleRestrictionRefresh(15_000);
                 }
             }
+        },
+
+        scheduleRestrictionRefresh(minimumDelay = 150) {
+            clearTimeout(this.restrictionRefreshTimer);
+            if (!this.active || !this.restrictionDeadline || this.disposed || this.chatUnavailable || this.isDissolved) return;
+            const wait = Math.max(minimumDelay, this.restrictionDeadline - Date.now());
+            this.restrictionRefreshTimer = setTimeout(() => {
+                if (Date.now() < this.restrictionDeadline) this.scheduleRestrictionRefresh(minimumDelay);
+                else this.loadConversationDetail();
+            }, Math.min(wait, 86_400_000));
         },
 
         async loadHistory(options = {}) {
@@ -2226,6 +2252,7 @@ export default {
             this.stopVoicePlayback();
             invalidateLiveConversation(this.conversationId);
             clearTimeout(this.detailRefreshTimer); this.detailRefreshTimer = null;
+            clearTimeout(this.restrictionRefreshTimer); this.restrictionDeadline = 0;
             const epoch = ++this.historyEpoch;
             this.conversation = { ...this.conversation, isDissolved: true, members: [], memberCount: 0 };
             this.messages = []; this.historyMessageIds.clear(); this.hasMore = false;
@@ -2407,8 +2434,12 @@ export default {
             }
             // #endif
 
+            const actions = ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'];
+            // #ifdef H5
+            actions.push('发送文件');
+            // #endif
             showActionSheet({
-                itemList: ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'],
+                itemList: actions,
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) {
                         this.chooseImageMessage();
@@ -2419,6 +2450,13 @@ export default {
                         this.chooseVideoMessage();
                         return;
                     }
+
+                    // #ifdef H5
+                    if (tapIndex === 3) {
+                        this.chooseDesktopFile();
+                        return;
+                    }
+                    // #endif
 
                     this.toggleVoiceRecording();
                 }
@@ -2444,7 +2482,7 @@ export default {
         },
 
         async sendFileMessage(file) {
-            if (!file || this.sending || this.speechRestriction || this.disposed) return false;
+            if (!file || this.sending || this.speechRestriction || this.disposed || !this.active) return false;
             const extension = file.name.split('.').pop().toLowerCase();
             const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
             const videoTypes = { mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' };
@@ -2452,12 +2490,12 @@ export default {
             const videoType = Object.prototype.hasOwnProperty.call(videoTypes, extension) ? videoTypes[extension] : '';
             const contentType = imageType || videoType;
             const messageType = imageType ? 2 : videoType ? 5 : 3;
-            const maximumSize = (messageType === 2 ? 20 : 100) * 1024 * 1024;
-            if (!file.size || file.size > maximumSize) {
-                showToast(file.size ? (messageType === 2 ? '图片不能超过 20 MB' : '文件不能超过 100 MB') : '不能发送空文件');
+            if (!file.size || messageType === 2 && file.size > 20 * 1024 * 1024) {
+                showToast(file.size ? '图片不能超过 20 MB' : '不能发送空文件');
                 return false;
             }
             const conversationId = this.conversationId;
+            const isActive = () => !this.disposed && this.active && conversationId === this.conversationId && !this.speechRestriction;
             this.sending = true;
             showLoading({ title: '文件发送中...' });
             let mediaUrl;
@@ -2468,17 +2506,21 @@ export default {
                     mediaUrl = URL.createObjectURL(file);
                     dimensions = await this.readImageDimensions(mediaUrl);
                 }
-                if (this.disposed || !this.active || conversationId !== this.conversationId) return false;
-                const upload = contentType && file.type !== contentType ? new File([file], file.name, { type: contentType }) : file;
-                const result = messageType === 3 ? await messageApi.uploadFile(upload) : await messageApi.uploadMediaFile(upload);
-                if (!this.disposed && this.active && conversationId === this.conversationId) {
+                if (!isActive()) return false;
+                const options = { contentType, isActive, onProgress: (received, total) => {
+                    if (isActive()) showLoading(received === total ? { title: '正在校验文件...' } : {
+                        title: translateUi('上传中 {n0}%', { n0: Math.floor(received / total * 100) })
+                    });
+                } };
+                const result = messageType === 3 ? await messageApi.uploadFile(file, options) : await messageApi.uploadMediaFile(file, options);
+                if (isActive()) {
                     await this.sendUploadedMediaMessage(result, messageType, dimensions);
                     return true;
                 }
                 return false;
             } catch (error) {
                 console.error('文件发送失败', error);
-                showToast(error.message || '文件发送失败，请重试');
+                if (isActive()) showToast(error.message || '文件发送失败，请重试');
                 return false;
             } finally {
                 if (mediaUrl) URL.revokeObjectURL(mediaUrl);
@@ -2495,7 +2537,8 @@ export default {
             const size = Number(value);
             if (!Number.isFinite(size) || size < 0) return translateUi('文件');
             if (size < 1024) return `${size} B`;
-            return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+            if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+            return size < 1024 ** 3 ? `${(size / 1024 ** 2).toFixed(1)} MB` : `${(size / 1024 ** 3).toFixed(1)} GB`;
         },
 
         async downloadFileMessage(item) {
@@ -2503,17 +2546,19 @@ export default {
             this.downloadingFileId = item.id;
             try {
                 // #ifdef H5
-                if (window.imDesktop?.chatCache?.saveFile) {
-                    const link = await messageApi.renewMedia(item.mediaReference);
+                const link = await messageApi.renewMedia(item.mediaReference);
+                if (this.disposed) return;
+                const size = Number(this.getMessageExtra(item).fileSize);
+                if (size > 0 && size <= 100 * 1024 * 1024 && window.imDesktop?.chatCache?.saveFile) {
                     if (await saveDesktopCachedFile(item, link.url)) return;
                 }
-                const bytes = await messageApi.downloadFile(item.mediaReference);
-                if (this.disposed) return;
-                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-                const link = document.createElement('a');
-                link.href = url; link.download = this.getFileName(item); link.hidden = true;
-                document.body.appendChild(link); link.click(); link.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                const download = document.createElement('a');
+                download.href = link.url;
+                download.download = this.getFileName(item);
+                download.hidden = true;
+                document.body.appendChild(download);
+                download.click();
+                download.remove();
                 // #endif
                 // #ifndef H5
                 const filePath = await messageApi.downloadFileToTemp(item.mediaReference);
@@ -2552,6 +2597,12 @@ export default {
                 maxDuration: 60,
                 success: async result => {
                     try {
+                        // #ifdef H5
+                        if (result.tempFiles?.[0] && !this.disposed && conversationId === this.conversationId) {
+                            await this.sendFileMessage(result.tempFiles[0]);
+                            return;
+                        }
+                        // #endif
                         if (result.tempFilePath && !this.disposed && conversationId === this.conversationId) await this.sendMediaMessage(result.tempFilePath, 5);
                     } finally { result.release?.(); }
                 },

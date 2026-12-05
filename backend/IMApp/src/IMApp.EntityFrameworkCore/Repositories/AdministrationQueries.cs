@@ -36,6 +36,7 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
 
     public async Task<AdministrationResult<ManagedGroup>> GetGroupsAsync(AdministrationQuery request, CancellationToken cancellationToken)
     {
+        var now = DateTime.UtcNow;
         var db = await provider.GetDbContextAsync();
         var query = db.Conversations.Where(x => !x.IsDeleted && x.Type == ConversationType.Group);
         var keyword = request.Keyword?.Trim();
@@ -46,7 +47,9 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
 
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Select(x => new ManagedGroup(x.Id, x.Title, x.Creator == null ? null : x.Creator.Username,
-                x.Members.Count(member => !member.IsDeleted), x.CreatedAt, x.IsAdministrativelyRestricted)), request, cancellationToken);
+                x.Members.Count(member => !member.IsDeleted), x.CreatedAt,
+                x.IsPermanentlyRestricted || (x.AdministrativeRestrictionUntil.HasValue && x.AdministrativeRestrictionUntil.Value > now),
+                x.IsPermanentlyRestricted, x.AdministrativeRestrictionUntil, x.AdministrativeRestrictionReason)), request, cancellationToken);
     }
 
     private static async Task<AdministrationResult<T>> ReadPageAsync<T>(

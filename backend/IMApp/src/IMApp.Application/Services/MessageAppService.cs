@@ -46,7 +46,7 @@ public class MessageAppService : ApplicationService, IMessageService
 
         var senderMember = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)
             ?? throw new IMApp.Domain.Exceptions.ForbiddenException("当前用户不在会话中");
-        if (conversation.GetSpeechRestriction(senderMember) is { } restriction)
+        if (conversation.GetSpeechRestriction(senderMember, DateTime.UtcNow) is { } restriction)
         {
             throw new IMApp.Domain.Exceptions.ForbiddenException(restriction);
         }

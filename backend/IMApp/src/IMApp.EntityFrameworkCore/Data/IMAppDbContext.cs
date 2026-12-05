@@ -40,10 +40,20 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
     public DbSet<MomentComment> MomentComments => Set<MomentComment>();
     public DbSet<MomentNotification> MomentNotifications => Set<MomentNotification>();
     public DbSet<UserFeedback> UserFeedback => Set<UserFeedback>();
+    public DbSet<SystemAnnouncement> SystemAnnouncements => Set<SystemAnnouncement>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<SystemAnnouncement>(entity =>
+        {
+            entity.ToTable("SystemAnnouncements");
+            entity.HasKey(notice => notice.Id);
+            entity.Property(notice => notice.Title).HasMaxLength(80).IsRequired();
+            entity.Property(notice => notice.Content).HasMaxLength(2000).IsRequired();
+            entity.Property(notice => notice.Revision).IsConcurrencyToken();
+            entity.HasIndex(notice => new { notice.IsPublished, notice.UpdatedAt });
+        });
         modelBuilder.Entity<UserFeedback>(entity =>
         {
             entity.ToTable("UserFeedback"); entity.HasKey(item => item.Id);
@@ -146,6 +156,8 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         modelBuilder.Entity<Conversation>(entity =>
         {
             entity.ToTable("Conversations");
+            entity.Property(x => x.IsPermanentlyRestricted).HasColumnName("IsAdministrativelyRestricted");
+            entity.Property(x => x.AdministrativeRestrictionReason).HasMaxLength(200);
             entity.Property(x => x.Announcement).HasMaxLength(500);
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Title).HasMaxLength(200);

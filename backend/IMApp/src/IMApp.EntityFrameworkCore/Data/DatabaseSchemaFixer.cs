@@ -15,6 +15,10 @@ public static class DatabaseSchemaFixer
                     UpdatedAt TEXT NULL, HandledBy TEXT NULL, Revision TEXT NOT NULL);
                 CREATE UNIQUE INDEX IF NOT EXISTS IX_UserFeedback_UserId_RequestId ON UserFeedback (UserId, RequestId);
                 CREATE INDEX IF NOT EXISTS IX_UserFeedback_Status_CreatedAt ON UserFeedback (Status, CreatedAt);
+                CREATE TABLE IF NOT EXISTS SystemAnnouncements (
+                    Id TEXT NOT NULL PRIMARY KEY, Title TEXT NOT NULL, Content TEXT NOT NULL, IsPublished INTEGER NOT NULL,
+                    CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, PublishedAt TEXT NULL, Revision TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS IX_SystemAnnouncements_IsPublished_UpdatedAt ON SystemAnnouncements (IsPublished, UpdatedAt);
                 """, cancellationToken);
         }
         if (dbContext.Database.IsSqlServer())
@@ -29,6 +33,14 @@ public static class DatabaseSchemaFixer
                         HandledBy uniqueidentifier NULL, Revision uniqueidentifier NOT NULL);
                     CREATE UNIQUE INDEX IX_UserFeedback_UserId_RequestId ON UserFeedback (UserId, RequestId);
                     CREATE INDEX IX_UserFeedback_Status_CreatedAt ON UserFeedback (Status, CreatedAt);
+                END
+                IF OBJECT_ID(N'SystemAnnouncements', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE SystemAnnouncements (
+                        Id uniqueidentifier NOT NULL PRIMARY KEY, Title nvarchar(80) NOT NULL, Content nvarchar(2000) NOT NULL,
+                        IsPublished bit NOT NULL, CreatedAt datetime2 NOT NULL, UpdatedAt datetime2 NOT NULL,
+                        PublishedAt datetime2 NULL, Revision uniqueidentifier NOT NULL);
+                    CREATE INDEX IX_SystemAnnouncements_IsPublished_UpdatedAt ON SystemAnnouncements (IsPublished, UpdatedAt);
                 END
                 IF COL_LENGTH(N'Users', N'SessionStamp') IS NULL ALTER TABLE [Users] ADD [SessionStamp] uniqueidentifier NULL;
                 IF COL_LENGTH(N'Users', N'GitHubUserId') IS NULL ALTER TABLE [Users] ADD [GitHubUserId] bigint NULL;
@@ -47,6 +59,8 @@ public static class DatabaseSchemaFixer
                 IF COL_LENGTH(N'Users', N'SuspensionReason') IS NULL ALTER TABLE [Users] ADD [SuspensionReason] nvarchar(200) NULL;
                 IF COL_LENGTH(N'Conversations', N'IsGroupMuted') IS NULL ALTER TABLE [Conversations] ADD [IsGroupMuted] bit NOT NULL DEFAULT 0;
                 IF COL_LENGTH(N'Conversations', N'IsAdministrativelyRestricted') IS NULL ALTER TABLE [Conversations] ADD [IsAdministrativelyRestricted] bit NOT NULL DEFAULT 0;
+                IF COL_LENGTH(N'Conversations', N'AdministrativeRestrictionUntil') IS NULL ALTER TABLE [Conversations] ADD [AdministrativeRestrictionUntil] datetime2 NULL;
+                IF COL_LENGTH(N'Conversations', N'AdministrativeRestrictionReason') IS NULL ALTER TABLE [Conversations] ADD [AdministrativeRestrictionReason] nvarchar(200) NULL;
                 IF COL_LENGTH(N'Conversations', N'DissolvedByAdministratorId') IS NULL ALTER TABLE [Conversations] ADD [DissolvedByAdministratorId] uniqueidentifier NULL;
                 IF COL_LENGTH(N'Conversations', N'Announcement') IS NULL ALTER TABLE [Conversations] ADD [Announcement] nvarchar(500) NULL;
                 IF COL_LENGTH(N'ConversationMembers', N'IsSpeechRestricted') IS NULL ALTER TABLE [ConversationMembers] ADD [IsSpeechRestricted] bit NOT NULL DEFAULT 0;
@@ -78,6 +92,8 @@ public static class DatabaseSchemaFixer
         await AddColumnIfMissingAsync(dbContext, "Users", "SuspensionReason", "TEXT NULL", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Conversations", "IsGroupMuted", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Conversations", "IsAdministrativelyRestricted", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Conversations", "AdministrativeRestrictionUntil", "TEXT NULL", cancellationToken);
+        await AddColumnIfMissingAsync(dbContext, "Conversations", "AdministrativeRestrictionReason", "TEXT NULL", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Conversations", "DissolvedByAdministratorId", "TEXT NULL", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "Conversations", "Announcement", "TEXT NULL", cancellationToken);
         await AddColumnIfMissingAsync(dbContext, "ConversationMembers", "IsSpeechRestricted", "INTEGER NOT NULL DEFAULT 0", cancellationToken);

@@ -939,5 +939,14 @@
   "{provider} 授权账号": "{provider} account",
   "系统管理员": "System administrator",
   "该群已被系统管理员解散": "This group was dissolved by a system administrator",
-  "该群已被系统管理员封控，暂时无法发送消息": "This group has been restricted by a system administrator. Sending messages is unavailable"
+  "该群已被系统管理员封控，暂时无法发送消息": "This group has been restricted by a system administrator. Sending messages is unavailable",
+  "系统公告": "System announcements",
+  "系统公告（{n0}条未读）": "System announcements ({n0} unread)",
+  "公告": "Notice",
+  "查看公告": "Read announcement",
+  "收起公告": "Hide announcement banner",
+  "解封时间：{n0}": "Restriction ends: {n0}",
+  "上传中 {n0}%": "Uploading {n0}%",
+  "正在校验文件...": "Verifying file...",
+  "文件发送已取消": "File upload canceled"
 }

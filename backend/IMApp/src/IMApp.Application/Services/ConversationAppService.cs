@@ -113,6 +113,10 @@ public class ConversationAppService : ApplicationService, IConversationService
         var member = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)
             ?? throw new ForbiddenException("你已不在当前会话中");
 
+        var now = DateTime.UtcNow;
+        var restrictedUntil = conversation.AdministrativeRestrictionUntil > now
+            ? DateTime.SpecifyKind(conversation.AdministrativeRestrictionUntil.Value, DateTimeKind.Utc)
+            : (DateTime?)null;
         var response = new ConversationDetailResponse
         {
             Id = conversation.Id,
@@ -131,8 +135,10 @@ public class ConversationAppService : ApplicationService, IConversationService
             IsCurrentUserMember = true,
             CurrentUserRole = member.Role.ToString(),
             IsGroupMuted = conversation.IsGroupMuted,
-            IsAdministrativelyRestricted = conversation.IsAdministrativelyRestricted,
-            SpeechRestriction = conversation.GetSpeechRestriction(member),
+            IsAdministrativelyRestricted = conversation.IsAdministrativelyRestrictedAt(now),
+            AdministrativeRestrictionUntil = restrictedUntil,
+            AdministrativeRestrictionRemainingMs = restrictedUntil is { } until ? (long)Math.Ceiling((until - now).TotalMilliseconds) : null,
+            SpeechRestriction = conversation.GetSpeechRestriction(member, now),
             Announcement = conversation.Announcement
         };
 

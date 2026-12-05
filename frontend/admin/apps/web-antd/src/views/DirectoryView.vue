@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
 import { App } from 'ant-design-vue';
 import { Search, RotateCw, UserRoundPen, LockKeyhole, MessageSquareCode } from '@vben/icons';
 import type { Group, User } from '../api';
@@ -22,6 +22,21 @@ const displayName = (row: Row) => 'username' in row ? row.nickname || row.userna
 const userOf = (row: Row): User | undefined => 'username' in row ? row : undefined;
 const registrationSourceLabel = (row: Row) => { const source = userOf(row)?.registrationSource; return source ? { github: 'GitHub', gitee: 'Gitee', password: '账号密码' }[source] : '未知'; };
 const suspension = (row: Row) => { const u = userOf(row); return u?.permanentlySuspended ? 'permanent' : u?.suspendedUntil && parseDate(u.suspendedUntil).getTime() > Date.now() ? 'temporary' : 'none'; };
+const restrictionNow = ref(Date.now());
+const groupRestriction = (row: Row) => {
+  if ('username' in row || !row.isAdministrativelyRestricted) return 'none';
+  if (row.isPermanentlyRestricted) return 'permanent';
+  return row.administrativeRestrictionUntil && parseDate(row.administrativeRestrictionUntil).getTime() > restrictionNow.value ? 'temporary' : 'none';
+};
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleExpiry() {
+  clearTimeout(expiryTimer);
+  restrictionNow.value = Date.now();
+  const nextExpiry = Math.min(...rows.value.flatMap(row => groupRestriction(row) === 'temporary' && 'administrativeRestrictionUntil' in row ? [parseDate(row.administrativeRestrictionUntil!).getTime()] : []));
+  if (Number.isFinite(nextExpiry)) expiryTimer = setTimeout(scheduleExpiry, Math.min(86_400_000, Math.max(50, nextExpiry - restrictionNow.value)));
+}
+watch(rows, scheduleExpiry);
+onScopeDispose(() => clearTimeout(expiryTimer));
 const columns = computed(() => [
   { title: isUsers.value ? '用户' : '群聊', key: 'identity', width: 200 },
   ...(isUsers.value ? [
@@ -30,25 +45,39 @@ const columns = computed(() => [
     { title: '注册时间', dataIndex: 'createdAt', key: 'date', width: 145 },
     { title: '最近登录', dataIndex: 'lastSeenAt', key: 'date', width: 145 },
   ] : [
-    { title: '群状态', key: 'groupStatus', width: 100 },
-    { title: '群主', dataIndex: 'creator', width: 150 }, { title: '成员数', dataIndex: 'memberCount', width: 95 },
-    { title: '创建时间', dataIndex: 'createdAt', key: 'date', width: 170 },
+    { title: '群状态', key: 'groupStatus', width: 145 },
+    { title: '群主', dataIndex: 'creator', width: 125 }, { title: '成员数', dataIndex: 'memberCount', width: 75 },
+    { title: '创建时间', dataIndex: 'createdAt', key: 'date', width: 145 },
   ]),
   { title: isUsers.value ? '用户 ID' : '群 ID', dataIndex: 'id', key: 'id', width: 150, ellipsis: true },
-  { title: '操作', key: 'actions', width: isUsers.value ? 235 : 250, fixed: 'right' as const },
+  { title: '操作', key: 'actions', width: isUsers.value ? 235 : 275, fixed: 'right' as const },
 ]);
 const editing = ref<Row | null>(null), edit = reactive({ name: '' }), editError = ref(''), saving = ref(false);
 const resetTarget = ref<User | null>(null), password = reactive({ password: '', confirmation: '' }), passwordError = ref(''), resetting = ref(false);
 const suspendedTarget = ref<User | null>(null), state = reactive({ mode: 'temporary', hours: 24, reason: '' }), suspensionError = ref(''), moderating = ref(false);
 const groupAction = ref<{ target: Group; operation: 'dissolve' | 'restrict' | 'release' } | null>(null), groupBusy = ref(false), groupError = ref('');
+const groupForm = reactive<{ mode: 'temporary' | 'permanent'; hours: number | null; reason: string }>({ mode: 'temporary', hours: 24, reason: '' });
 const groupActionTitle = computed(() => groupAction.value?.operation === 'dissolve' ? '解散群聊' : groupAction.value?.operation === 'restrict' ? '封控群聊' : '解封群聊');
 const groupConfirmText = computed(() => groupAction.value?.operation === 'dissolve' ? '确认解散' : groupAction.value?.operation === 'restrict' ? '确认封控' : '确认解封');
-function openGroupAction(row: Row, operation: 'dissolve' | 'restrict' | 'release') { if ('username' in row || groupBusy.value) return; groupAction.value = { target: row, operation }; groupError.value = ''; }
+function openGroupAction(row: Row, operation: 'dissolve' | 'restrict' | 'release') {
+  if ('username' in row || groupBusy.value) return;
+  const current = groupRestriction(row);
+  groupForm.mode = current === 'permanent' ? 'permanent' : 'temporary';
+  groupForm.hours = current === 'temporary' && row.administrativeRestrictionUntil
+    ? Math.max(1, Math.ceil((parseDate(row.administrativeRestrictionUntil).getTime() - Date.now()) / 3_600_000)) : 24;
+  groupForm.reason = current === 'none' ? '' : row.administrativeRestrictionReason || '';
+  groupAction.value = { target: row, operation };
+  groupError.value = '';
+}
 async function confirmGroupAction() {
   if (!groupAction.value || groupBusy.value) return;
   const { target, operation } = groupAction.value; groupBusy.value = true; groupError.value = '';
   try {
-    const result = operation === 'dissolve' ? await administration.dissolveGroup(target.id) : await administration.restrictGroup(target.id, operation === 'restrict');
+    const result = operation === 'dissolve' ? await administration.dissolveGroup(target.id) : await administration.restrictGroup(target.id, {
+      mode: operation === 'release' ? 'none' : groupForm.mode,
+      hours: operation === 'restrict' && groupForm.mode === 'temporary' ? groupForm.hours : null,
+      reason: operation === 'restrict' ? groupForm.reason.trim() : null,
+    });
     if (!result.success) throw new Error(result.message);
     groupAction.value = null; message.success(result.message); await load();
   } catch (failure) { groupError.value = errorMessage(failure); } finally { groupBusy.value = false; }
@@ -99,10 +128,19 @@ watch(() => props.kind, () => { editing.value = null; closePassword(); suspended
           <template v-if="column.key === 'identity'"><div class="record"><span class="record-avatar"><template v-if="isUsers">{{ initial(displayName(record)) }}</template><MessageSquareCode v-else :size="18" /></span><span class="record-meta"><strong>{{ displayName(record) }}</strong><small v-if="isUsers">{{ userOf(record)?.username }}</small></span></div></template>
           <template v-else-if="column.key === 'status'"><a-tag :color="suspension(record) === 'none' ? 'success' : 'error'">{{ { none: '正常', temporary: '临时封禁', permanent: '永久封禁' }[suspension(record)] }}</a-tag><a-tag v-if="userOf(record)?.isAdministrator" color="blue">管理员</a-tag><p v-if="suspension(record) === 'temporary'" class="secondary">至 {{ formatDate(userOf(record)?.suspendedUntil) }}</p></template>
           <template v-else-if="column.key === 'date'">{{ formatDate(text) }}</template>
-          <template v-else-if="column.key === 'groupStatus'"><a-tag :color="record.isAdministrativelyRestricted ? 'error' : 'success'">{{ record.isAdministrativelyRestricted ? '已封控' : '正常' }}</a-tag></template>
+          <template v-else-if="column.key === 'groupStatus'">
+            <a-tag :color="groupRestriction(record) === 'none' ? 'success' : 'error'" :title="groupRestriction(record) === 'none' ? '' : record.administrativeRestrictionReason">{{ { none: '正常', temporary: '临时封控', permanent: '永久封控' }[groupRestriction(record)] }}</a-tag>
+            <p v-if="groupRestriction(record) === 'temporary'" class="secondary">至 {{ formatDate(record.administrativeRestrictionUntil) }}</p>
+          </template>
           <template v-else-if="column.key === 'registrationSource'"><a-tag>{{ registrationSourceLabel(record) }}</a-tag></template>
           <template v-else-if="column.key === 'id'"><a-typography-text :copyable="{ text: record.id, tooltips: ['复制 ID', '已复制'] }" :ellipsis="true" :content="record.id" /></template>
-          <template v-else-if="column.key === 'actions'"><div class="row-actions"><a-button type="link" @click="openEdit(record)"><template #icon><UserRoundPen :size="14" /></template>修改{{ isUsers ? '昵称' : '群名' }}</a-button><template v-if="isUsers && !userOf(record)?.isAdministrator"><a-button v-if="!userOf(record)?.isExternalAccount" type="link" @click="openPassword(record)"><template #icon><LockKeyhole :size="14" /></template>重置密码</a-button><a-button type="link" :danger="suspension(record) === 'none'" @click="openSuspension(record)">{{ suspension(record) === 'none' ? '封禁' : '管理封禁' }}</a-button></template><template v-if="!isUsers"><a-button type="link" :danger="!record.isAdministrativelyRestricted" :disabled="groupBusy" @click="openGroupAction(record, record.isAdministrativelyRestricted ? 'release' : 'restrict')">{{ record.isAdministrativelyRestricted ? '解封' : '封控' }}</a-button><a-button type="link" danger :disabled="groupBusy" @click="openGroupAction(record, 'dissolve')">解散群聊</a-button></template></div></template>
+          <template v-else-if="column.key === 'actions'"><div class="row-actions"><a-button type="link" @click="openEdit(record)"><template #icon><UserRoundPen :size="14" /></template>修改{{ isUsers ? '昵称' : '群名' }}</a-button><template v-if="isUsers && !userOf(record)?.isAdministrator"><a-button v-if="!userOf(record)?.isExternalAccount" type="link" @click="openPassword(record)"><template #icon><LockKeyhole :size="14" /></template>重置密码</a-button><a-button type="link" :danger="suspension(record) === 'none'" @click="openSuspension(record)">{{ suspension(record) === 'none' ? '封禁' : '管理封禁' }}</a-button></template>
+            <template v-if="!isUsers">
+              <a-button type="link" :danger="groupRestriction(record) === 'none'" :disabled="groupBusy" @click="openGroupAction(record, 'restrict')">{{ groupRestriction(record) === 'none' ? '封控' : '调整封控' }}</a-button>
+              <a-button v-if="groupRestriction(record) !== 'none'" type="link" :disabled="groupBusy" @click="openGroupAction(record, 'release')">解封</a-button>
+              <a-button type="link" danger :disabled="groupBusy" @click="openGroupAction(record, 'dissolve')">解散群聊</a-button>
+            </template>
+          </div></template>
         </template>
       </a-table></div>
       <ListPagination :page="page" :page-size="pageSize" :total="total" :loading="loading" @change="paginate" />
@@ -110,7 +148,20 @@ watch(() => props.kind, () => { editing.value = null; closePassword(); suspended
     <a-modal :open="!!groupAction" :title="groupActionTitle" :footer="null" :mask-closable="!groupBusy" :closable="!groupBusy" :keyboard="!groupBusy" destroy-on-close @cancel="groupAction = null">
       <template v-if="groupAction"><div class="dialog-target"><span class="record-meta"><strong>{{ groupAction.target.title || '未命名群聊' }}</strong><small>{{ groupAction.target.id }} · {{ groupAction.target.memberCount }} 位成员</small></span></div>
         <a-alert :type="groupAction.operation === 'release' ? 'info' : 'warning'" show-icon class="view-alert" :message="groupAction.operation === 'dissolve' ? '解散后群成员无法继续使用该群，所有成员（包括群主）会收到“该群已被系统管理员解散”的通知。' : groupAction.operation === 'restrict' ? '封控后所有成员（包括群主）暂停发送消息，群聊和历史记录保留。' : '解封后恢复发送消息，群主原先设置的禁言规则继续生效。'" />
-        <a-alert v-if="groupError" :message="groupError" type="error" show-icon class="dialog-error" /><a-space><a-button :disabled="groupBusy" @click="groupAction = null">取消</a-button><a-button type="primary" :danger="groupAction.operation !== 'release'" :loading="groupBusy" @click="confirmGroupAction">{{ groupConfirmText }}</a-button></a-space>
+        <a-form :model="groupForm" layout="vertical" @finish="confirmGroupAction">
+          <template v-if="groupAction.operation === 'restrict'">
+            <a-form-item label="封控等级">
+              <a-select v-model:value="groupForm.mode" aria-label="封控等级" :disabled="groupBusy" :options="[{ label: '临时封控', value: 'temporary' }, { label: '永久封控', value: 'permanent' }]" />
+            </a-form-item>
+            <a-form-item v-if="groupForm.mode === 'temporary'" label="封控时长（小时）" name="hours" :rules="[{ required: true, type: 'integer', min: 1, max: 8760, message: '请输入 1 至 8760 的整数' }]">
+              <a-input-number v-model:value="groupForm.hours" aria-label="封控时长（小时）" :min="1" :max="8760" :precision="0" :disabled="groupBusy" style="width:100%" />
+              <template #extra>从保存时开始计时，到期自动解封。</template>
+            </a-form-item>
+            <a-form-item label="封控原因（选填）"><a-textarea v-model:value="groupForm.reason" :maxlength="200" :rows="3" :disabled="groupBusy" /></a-form-item>
+          </template>
+          <a-alert v-if="groupError" :message="groupError" type="error" show-icon class="dialog-error" />
+          <a-space><a-button :disabled="groupBusy" @click="groupAction = null">取消</a-button><a-button type="primary" :danger="groupAction.operation !== 'release'" :loading="groupBusy" html-type="submit">{{ groupConfirmText }}</a-button></a-space>
+        </a-form>
       </template>
     </a-modal>
     <a-modal :open="!!editing" :title="isUsers ? '修改昵称' : '修改群名'" :footer="null" :mask-closable="!saving" :closable="!saving" :keyboard="!saving" destroy-on-close @cancel="editing = null">
