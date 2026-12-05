@@ -1,6 +1,6 @@
 <script>
 import signalr from './utils/signalr.js';
-import { getToken, getUserInfo, invalidateChatSession } from './utils/request.js';
+import { getToken, getUserInfo, invalidateChatSession, showToast } from './utils/request.js';
 import { resetChatWire } from './utils/chatWire.js';
 import { ensureNotificationPermission, notifyIncomingMessage, notifyIncomingFriendRequest, initializeMessageSound, disposeMessageSound } from './utils/notifications.js';
 import { initializeAppearance, disposeAppearance } from './utils/theme.js';
@@ -148,8 +148,8 @@ export default {
         },
         handleGlobalGroupChange(payload) {
             const user = getUserInfo();
-            if (payload?.type === 'GroupDissolved' && payload.creatorId !== (user?.id || user?.userId)) {
-                uni.showToast({ title: `“${payload.conversationTitle || '群聊'}”已解散`, icon: 'none' });
+            if (payload?.type === 'GroupDissolved' && (payload.dissolvedByAdministrator || payload.creatorId !== (user?.id || user?.userId))) {
+                showToast(payload.dissolvedByAdministrator ? '该群已被系统管理员解散' : `“${payload.conversationTitle || '群聊'}”已解散`);
             }
         }
     }

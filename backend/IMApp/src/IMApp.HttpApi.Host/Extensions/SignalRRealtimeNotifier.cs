@@ -82,7 +82,7 @@ public class SignalRRealtimeNotifier : IRealtimeNotifier
                 if (conversation == null && message.Type == (int)MessageType.System)
                 {
                     conversation = await conversations.GetDissolvedWithMembersAsync(message.ConversationId, message.Id);
-                    if (conversation?.CreatorId != message.SenderId) return;
+                    if (conversation == null || (conversation.CreatorId != message.SenderId && conversation.DissolvedByAdministratorId != message.SenderId)) return;
                 }
                 var members = conversation?.Members.Where(x => !x.IsDeleted).ToDictionary(x => x.UserId);
                 var connected = _connections.ConnectedUsers();

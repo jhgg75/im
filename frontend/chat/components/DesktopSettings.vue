@@ -14,7 +14,7 @@
                         <image v-if="profile.avatar" class="settings-avatar" :src="profile.avatar" mode="aspectFill" />
                         <text v-else class="settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text>
                     </button>
-                    <view class="settings-account-name"><text>{{ profile.nickname || profile.username }}</text><CopyableAccount :account="profile.username || ''" label="" /></view>
+                    <view class="settings-account-name"><text>{{ profile.nickname || profile.username }}</text><CopyableAccount :account="profile.username || ''" label="" /><AccountProviderBadge :providers="profile.externalProviders || []" /></view>
                     <button class="settings-small-button rail-logout" role="button" tabindex="0" :disabled="busy || loggingOut" @tap="$emit('logout')">{{ loggingOut ? $ui('退出中…') : $ui('退出登录') }}</button>
                 </view>
                 <view v-if="profileError" class="settings-error" role="alert">{{ $ui(profileError) }}<button class="settings-text-button" role="button" tabindex="0" @tap="loadCurrentProfile">{{ $ui('重新加载') }}</button></view>
@@ -36,6 +36,7 @@
                 </template>
                 <text v-if="avatarUploading" class="settings-status" role="status">{{ $ui('头像上传中…') }}</text>
                 <text v-else-if="savedMessage" class="settings-status" role="status">{{ $ui(savedMessage) }}</text>
+                <AccountPasswordSettings :account="profile.username || ''" :can-change-password="profile.isExternalAccount === false" :external-account="profile.isExternalAccount === true" compact :disabled="profileLoading || profileSaving || avatarUploading || storageBusy || loggingOut" @busy-change="passwordBusy = $event" />
                 <text class="settings-section-title settings-section-gap">{{ $ui('登录与聊天记录') }}</text>
                 <view class="settings-row"><text>{{ $ui('当前登录设备') }}</text><text class="settings-value">{{ $ui('电脑端') }}</text></view>
                 <view class="settings-row"><text>{{ $ui('聊天记录') }}</text><text class="settings-value">{{ $ui('随账号同步') }}</text></view>
@@ -94,12 +95,14 @@ import { appearancePreference, setAppearanceMode } from '@/utils/theme.js';
 import { desktopFontSize, desktopSendShortcut, setDesktopFontSize, setDesktopSendShortcut } from '@/utils/desktopPreferences.js';
 import { clearLocalChatCache, desktopStorageSupported } from '@/utils/desktopCache.js';
 import DesktopStorageSettings from './DesktopStorageSettings.vue';
+import AccountPasswordSettings from './AccountPasswordSettings.vue';
+import AccountProviderBadge from './AccountProviderBadge.vue';
 import { chooseImage } from '@/utils/mediaPicker.js';
 import LanguageSettings from '@/components/LanguageSettings.vue';
 import { isMessageSoundEnabled, setMessageSoundEnabled, playMessageSound, messageSoundChoices, getMessageSoundTone, setMessageSoundTone } from '@/utils/notifications.js';
 
 export default {
-    components: { UiIcon, CopyableAccount, LanguageSettings, DesktopStorageSettings },
+    components: { UiIcon, CopyableAccount, LanguageSettings, DesktopStorageSettings, AccountPasswordSettings, AccountProviderBadge },
     props: {
         profile: { type: Object, required: true },
         updateState: { type: Object, required: true },
@@ -114,11 +117,11 @@ export default {
             activeTab: 'account', editingProfile: false, form: { nickname: '', email: '', country: '', region: '' }, formError: '', clearingCache: false, cacheMessage: '',
             messageSoundEnabled: isMessageSoundEnabled(),
             messageSoundTone: getMessageSoundTone(), soundChoices: messageSoundChoices,
-            profileLoading: false, profileSaving: false, avatarUploading: false, profileError: '', savedMessage: '', showHelp: false, storageBusy: false
+            profileLoading: false, profileSaving: false, avatarUploading: false, profileError: '', savedMessage: '', showHelp: false, storageBusy: false, passwordBusy: false
         };
     },
     computed: {
-        busy() { return this.profileSaving || this.avatarUploading || this.storageBusy; },
+        busy() { return this.profileSaving || this.avatarUploading || this.storageBusy || this.passwordBusy; },
         storageSupported: desktopStorageSupported,
         themePreference() { return appearancePreference.value; },
         fontSize() { return desktopFontSize.value; },

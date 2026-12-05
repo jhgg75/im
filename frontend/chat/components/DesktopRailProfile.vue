@@ -15,7 +15,7 @@
             <view class="rail-dialog" :class="{ 'rail-settings-dialog': panel === 'settings' }" role="dialog" aria-modal="true" :aria-label="panel === 'settings' ? $ui('设置') : $ui('意见反馈')" @tap.stop>
                 <view class="rail-dialog-heading">
                     <text v-if="panel !== 'settings'">{{ $ui('意见反馈') }}</text>
-                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut || submittingFeedback" :aria-label="$ui('关闭窗口')" @tap="closePanel"><UiIcon name="close" /></button>
+                    <button class="rail-dialog-close" role="button" tabindex="0" :disabled="loggingOut || submittingFeedback || settingsBusy" :aria-label="$ui('关闭窗口')" @tap="closePanel"><UiIcon name="close" /></button>
                 </view>
                 <DesktopSettings v-if="panel === 'settings'" :profile="profile" :update-state="updateState" :update-supported="desktopUpdateSupported" :update-checking="updateChecking" :logging-out="loggingOut" @busy-change="settingsBusy = $event" @logout="logout" @check-updates="checkDesktopUpdates" @feedback="openPanel('feedback')" />
                 <view v-else class="rail-dialog-content">

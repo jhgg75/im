@@ -30,7 +30,8 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
 
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Select(x => new ManagedUser(x.Id, x.Username, x.Nickname, x.CreatedAt, x.LastSeenAt,
-                x.PermanentlySuspended, x.SuspendedUntil, x.SuspensionReason, false)), request, cancellationToken);
+                x.PermanentlySuspended, x.SuspendedUntil, x.SuspensionReason, false, x.GitHubUserId.HasValue || x.GiteeUserId.HasValue,
+                x.GitHubUserId.HasValue ? "github" : x.GiteeUserId.HasValue ? "gitee" : "password")), request, cancellationToken);
     }
 
     public async Task<AdministrationResult<ManagedGroup>> GetGroupsAsync(AdministrationQuery request, CancellationToken cancellationToken)
@@ -45,7 +46,7 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
 
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Select(x => new ManagedGroup(x.Id, x.Title, x.Creator == null ? null : x.Creator.Username,
-                x.Members.Count(member => !member.IsDeleted), x.CreatedAt)), request, cancellationToken);
+                x.Members.Count(member => !member.IsDeleted), x.CreatedAt, x.IsAdministrativelyRestricted)), request, cancellationToken);
     }
 
     private static async Task<AdministrationResult<T>> ReadPageAsync<T>(

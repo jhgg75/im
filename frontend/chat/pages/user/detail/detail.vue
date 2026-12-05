@@ -16,6 +16,7 @@
                 <view class="profile-main">
                     <text class="headline name">{{ displayName }}</text>
                     <CopyableAccount :account="user.username || ''" />
+                    <AccountProviderBadge :providers="user.externalProviders || []" />
                 </view>
             </view>
 
@@ -58,11 +59,12 @@ import { translateUi } from '@/utils/i18n.js';
 
 import { userApi, conversationApi, friendRequestApi } from '@/utils/api.js';
 import CopyableAccount from '@/components/CopyableAccount.vue';
+import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
 import { formatProfileRegion } from '@/utils/userProfile.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 
 export default {
-    components: { CopyableAccount },
+    components: { CopyableAccount, AccountProviderBadge },
     data() {
         return {
             statusBarHeight: 0,

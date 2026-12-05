@@ -37,6 +37,8 @@ public interface IAdministrationAppService : IApplicationService
     Task<OperationResult> UpdateUserNicknameAsync(Guid userId, AdministrationName request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateUserSuspensionAsync(Guid userId, AdministrationSuspension request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateGroupTitleAsync(Guid groupId, AdministrationName request, CancellationToken cancellationToken);
+    Task<OperationResult> DissolveGroupAsync(Guid groupId, CancellationToken cancellationToken);
+    Task<OperationResult> SetGroupRestrictionAsync(Guid groupId, AdministrativeGroupRestrictionRequest request, CancellationToken cancellationToken);
     Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken);
     Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken);
     Task<PagedResponse<ManagedGroup>> GetGroupsAsync(AdministrationPage request, CancellationToken cancellationToken);

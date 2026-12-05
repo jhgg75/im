@@ -18,6 +18,7 @@ public class ConversationAppService : ApplicationService, IConversationService
     private readonly IUserRepository _userRepository;
     private readonly IUserConversationSummaryRepository _summaryRepository;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly GroupDissolutionService _groupDissolution;
 
     public ConversationAppService(
         IConversationRepository conversationRepository,
@@ -25,7 +26,8 @@ public class ConversationAppService : ApplicationService, IConversationService
         IMessageRepository messageRepository,
         IUserRepository userRepository,
         IUserConversationSummaryRepository summaryRepository,
-        IRealtimeNotifier realtimeNotifier)
+        IRealtimeNotifier realtimeNotifier,
+        GroupDissolutionService groupDissolution)
     {
         _conversationRepository = conversationRepository;
         _contactRepository = contactRepository;
@@ -33,6 +35,7 @@ public class ConversationAppService : ApplicationService, IConversationService
         _userRepository = userRepository;
         _summaryRepository = summaryRepository;
         _realtimeNotifier = realtimeNotifier;
+        _groupDissolution = groupDissolution;
     }
 
     public virtual async Task<ConversationResponse> CreatePrivateAsync(Guid currentUserId, CreatePrivateConversationRequest request, CancellationToken cancellationToken = default)
@@ -103,6 +106,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             {
                 Id = conversationId, Title = notice.ConversationTitle, Avatar = notice.ConversationAvatar,
                 Type = (int)ConversationType.Group, IsDissolved = true,
+                DissolvedByAdministrator = notice.Conversation?.DissolvedByAdministratorId.HasValue == true,
                 SpeechRestriction = "群聊已解散，无法发送消息", CreatedAt = notice.CreatedAt
             };
         }
@@ -127,6 +131,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             IsCurrentUserMember = true,
             CurrentUserRole = member.Role.ToString(),
             IsGroupMuted = conversation.IsGroupMuted,
+            IsAdministrativelyRestricted = conversation.IsAdministrativelyRestricted,
             SpeechRestriction = conversation.GetSpeechRestriction(member),
             Announcement = conversation.Announcement
         };
@@ -155,8 +160,8 @@ public class ConversationAppService : ApplicationService, IConversationService
     public virtual async Task<List<ConversationListItemResponse>> GetUserConversationsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var summaries = await _summaryRepository.GetByUserIdOrderedAsync(userId, cancellationToken);
-        var dissolvedIds = (await _summaryRepository.GetDissolutionNoticesAsync(userId, cancellationToken))
-            .Select(summary => summary.ConversationId).ToHashSet();
+        var dissolvedNotices = (await _summaryRepository.GetDissolutionNoticesAsync(userId, cancellationToken)).ToDictionary(summary => summary.ConversationId);
+        var dissolvedIds = dissolvedNotices.Keys.ToHashSet();
         var activeConversationIds = (await _conversationRepository.GetByUserIdAsync(userId, cancellationToken))
             .Select(x => x.Id)
             .ToHashSet();
@@ -221,6 +226,7 @@ public class ConversationAppService : ApplicationService, IConversationService
             {
                 Id = x.ConversationId,
                 IsDissolved = dissolvedIds.Contains(x.ConversationId),
+                DissolvedByAdministrator = dissolvedNotices.TryGetValue(x.ConversationId, out var dissolution) && dissolution.Conversation?.DissolvedByAdministratorId.HasValue == true,
                 AvatarMembers = groupAvatars.TryGetValue(x.ConversationId, out var avatarMembers)
                     ? avatarMembers.Select(m => new GroupAvatarMemberResponse { UserId = m.UserId, DisplayName = m.DisplayName, Avatar = m.Avatar }).ToList()
                     : new(),
@@ -321,39 +327,7 @@ public class ConversationAppService : ApplicationService, IConversationService
                 return OperationResult.ErrorResult("只有群主可以解散群聊");
             }
 
-            var previousMessageId = conversation.LastMessageId;
-            var notice = conversation.Dissolve(currentUserId);
-            await _messageRepository.AddAsync(notice, cancellationToken);
-            var summaries = (await _summaryRepository.GetAllForConversationAsync(conversationId, cancellationToken))
-                .ToDictionary(summary => summary.UserId);
-            foreach (var member in conversation.Members.Where(member => !member.IsDeleted))
-            {
-                if (member.UserId == currentUserId)
-                {
-                    summaries.GetValueOrDefault(member.UserId)?.Hide();
-                    continue;
-                }
-                if (!summaries.TryGetValue(member.UserId, out var summary))
-                {
-                    summary = UserConversationSummary.Create(member.UserId, conversationId, conversation.Title, conversation.Avatar, ConversationType.Group);
-                    await _summaryRepository.AddAsync(summary, cancellationToken);
-                    summaries.Add(member.UserId, summary);
-                }
-                summary.Restore(conversation.Title, conversation.Avatar, ConversationType.Group);
-                summary.UpdateReadProgress(notice.Sequence - 1, previousMessageId);
-                summary.UpdateLastMessage(notice);
-                summary.IncreaseUnreadTo(notice.Sequence);
-            }
-
-            await UnitOfWorkManager.Current!.SaveChangesAsync(cancellationToken);
-            var recipientSummaries = summaries.Values.Where(summary => summary.UserId != currentUserId && !summary.IsDeleted &&
-                summary.LastMessageId == notice.Id).ToList();
-            if (recipientSummaries.Count > 0)
-            {
-                await _realtimeNotifier.SendToUsersAsync(recipientSummaries.Select(summary => summary.UserId.ToString()),
-                    "ReceiveMessage", GroupDissolutionNotice.Map(recipientSummaries[0]), cancellationToken);
-            }
-            await NotifyGroupChangeAsync(conversation, "GroupDissolved", null, cancellationToken);
+            await _groupDissolution.DissolveAsync(conversation, currentUserId, false, cancellationToken);
             return OperationResult.SuccessResult("群聊已解散");
         }
 

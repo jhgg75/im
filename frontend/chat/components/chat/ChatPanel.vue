@@ -2206,7 +2206,8 @@ export default {
                 return;
             }
             if (payload.type === 'GroupDissolved') {
-                this.applyGroupDissolution({ isOwner: payload.creatorId === this.currentUserId });
+                this.conversation = { ...this.conversation, dissolvedByAdministrator: !!payload.dissolvedByAdministrator };
+                this.applyGroupDissolution({ isOwner: !payload.dissolvedByAdministrator && payload.creatorId === this.currentUserId });
                 return;
             }
             if (!this.detailRefreshTimer) {
@@ -2221,7 +2222,7 @@ export default {
             this.goBack();
         },
 
-        async applyGroupDissolution({ isOwner = this.isGroupOwner } = {}) {
+        async applyGroupDissolution({ isOwner = this.isGroupOwner && !(this.conversation.dissolvedByAdministrator || this.initialConversation?.dissolvedByAdministrator) } = {}) {
             this.stopVoicePlayback();
             invalidateLiveConversation(this.conversationId);
             clearTimeout(this.detailRefreshTimer); this.detailRefreshTimer = null;
