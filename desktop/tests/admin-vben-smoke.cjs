@@ -4,7 +4,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { _electron: electron } = require('playwright');
-module.exports = async ({ base, manager, user, second, api, admin, work }) => {
+module.exports = async ({ base, manager, user, second, api, admin, work, externalActors = [] }) => {
   const webRoot = path.resolve('frontend/admin/dist'), sockets = new Set();
   const web = http.createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -23,9 +23,9 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
   await new Promise(done => web.listen(0,'127.0.0.1',done));
   const webBase = `http://127.0.0.1:${web.address().port}`;
   const entry = path.join(work,'vben-shell.cjs');
-  await fs.writeFile(entry, `const {app,BrowserWindow}=require('electron'); app.whenReady().then(()=>{const window=new BrowserWindow({width:1440,height:1000,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});window.loadURL(process.env.IM_ADMIN_TEST_URL);});`);
+  await fs.writeFile(entry, `const {app,BrowserWindow}=require('electron'); app.whenReady().then(()=>{const window=new BrowserWindow({width:1440,height:1000,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,offscreen:process.env.IM_TEST_OFFSCREEN==='true'}});window.loadURL(process.env.IM_ADMIN_TEST_URL);});`);
   const login = actor => api(null,'/api/auth/login',{ username: actor.username,password: actor.password,clientType:'pc' });
-  const currentUser = await login(user);
+  let currentUser = await login(user);
   await api(currentUser,'/api/feedback',{ content: '桌面端发送图片后，预览偶尔加载缓慢，希望继续优化。',clientVersion:'1.0.37',requestId:randomUUID() });
   const group = await api(currentUser,'/api/conversations/group',{ title:'项目讨论组',initialMembers:[second.userId] });
   let application, page;
@@ -46,7 +46,7 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     let loginCalls = 0;
     const listRequests = [];
     page.on('request', request => { if (new URL(request.url()).pathname === '/api/admin/auth/login') loginCalls++; });
-    page.on('request', request => { const url = new URL(request.url()); if (request.method() === 'GET' && /^\/api\/admin\/(users|groups|feedback|desktop-releases)$/.test(url.pathname)) listRequests.push(url); });
+    page.on('request', request => { const url = new URL(request.url()); if (request.method() === 'GET' && /^\/api\/admin\/(users|groups|announcements|feedback|desktop-releases)$/.test(url.pathname)) listRequests.push(url); });
     await page.screenshot({path:path.join(work,'admin-login-light.png')});
     await loginButton.click();
     await page.getByText('请输入管理员账号',{exact:true}).waitFor();
@@ -54,8 +54,10 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     assert.equal(loginCalls,0,'Empty form must not call the API');
     await page.getByRole('button',{name:'dark',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
+    await page.waitForTimeout(700);
     await page.screenshot({path:path.join(work,'admin-login-dark.png')});
     await page.getByRole('button',{name:'light',exact:true}).click();
+    await page.waitForTimeout(700);
     await page.setViewportSize({width:390,height:844});
     const mobileBox=await accountInput.boundingBox();
     assert(mobileBox.x>=0 && mobileBox.x+mobileBox.width<=390,'Login fields fit the mobile viewport');
@@ -69,16 +71,39 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     await passwordInput.fill(manager.password);
     await page.getByRole('checkbox',{name:'记住账号',exact:true}).check();
     await passwordInput.press('Enter');
-    await page.getByRole('heading',{name:'系统概览',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'近期趋势',exact:true}).waitFor();
     assert.equal(loginCalls,2);
     assert.equal(await page.evaluate(()=>localStorage.getItem(`REMEMBER_ME_USERNAME_${location.hostname}`)),manager.username);
     assert.equal(await page.evaluate(secret=>Object.values(localStorage).some(value=>value.includes(secret)),manager.password),false);
-    await page.locator('.metric-card strong').first().waitFor();
-    assert.equal(await page.locator('.metric-card').count(),3);
+    const charts = page.locator('.overview-trend');
+    await charts.last().locator('svg').waitFor();
+    assert.equal(await charts.count(), 3);
+    const overview = await api(admin, '/api/admin/overview');
+    const metricKeys = ['users', 'groups', 'messages'];
+    assert.deepEqual(await page.locator('.metric-card strong').allTextContents(),
+      metricKeys.map(metric => new Intl.NumberFormat('zh-CN').format(overview[metric])));
+    for (const [index, metric] of metricKeys.entries()) {
+      const last = overview.activity.at(-1);
+      assert((await charts.nth(index).getAttribute('aria-label')).includes(last.date + ' ' + last[metric]));
+    }
+    assert.equal(await page.locator('.admin-page h1').count(), 0);
     await page.screenshot({path:path.join(work,'admin-overview.png')});
-    console.log('PASS UI: production Vben shell, administrator login and real overview data render');
+    await page.getByRole('button',{name:'dark',exact:true}).click();
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(() => [...document.querySelectorAll('.overview-trend')].every(chart => {
+      const svg = chart.querySelector('svg');
+      return svg && Math.abs(svg.getBoundingClientRect().width - chart.clientWidth) <= 1;
+    }));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.screenshot({path:path.join(work,'admin-overview-mobile-dark.png')});
+    await page.getByRole('button',{name:'light',exact:true}).click();
+    await page.setViewportSize({width:1440,height:1000});
+    console.log('PASS UI: production Vben shell and real overview charts render and resize in both themes');
     await page.goto(webBase+'/admin/users');
     await page.getByLabel('用户名 / 昵称').fill(user.username); await page.getByRole('button',{name:'查询',exact:true}).click();
+    await page.mouse.move(0,0);
+    await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='查询'&&getComputedStyle(button).backgroundColor==='rgb(21, 172, 112)'));
     assert.equal(await page.getByRole('button',{name:'查询',exact:true}).evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(21, 172, 112)', 'Ant Design uses the same Vben brand token');
     const row = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:user.username}); await row.waitFor();
     await page.screenshot({path:path.join(work,'admin-users.png')});
@@ -102,11 +127,23 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     await row.getByText('临时封禁',{exact:true}).waitFor();
     await row.getByRole('button',{name:'管理封禁',exact:true}).click(); await page.getByRole('button',{name:'确认解封',exact:true}).click();
     await row.getByText('正常',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'重置',exact:true}).click();
+    currentUser = await login(user);
+    await page.getByLabel('用户名 / 昵称').fill(manager.username);
+    await page.getByRole('button',{name:'查询',exact:true}).click();
     const adminRow = page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:manager.username}); await adminRow.waitFor();
     assert.equal(await adminRow.getByRole('button',{name:'重置密码'}).count(),0);
     assert.equal(await adminRow.getByRole('button',{name:'封禁',exact:true}).count(),0);
     const rect=await page.locator('.surface').boundingBox(); assert(rect.width>1050,'Directory content is still artificially narrow');
+    await page.getByRole('columnheader',{name:'注册来源',exact:true}).waitFor();
+    for (const external of externalActors) {
+      await page.getByLabel('用户名 / 昵称').fill(external.username);
+      await page.getByRole('button',{name:'查询',exact:true}).click();
+      const externalRow=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:external.username});
+      await externalRow.getByText(external.provider==='github'?'GitHub':'Gitee',{exact:true}).waitFor();
+      assert.equal(await externalRow.getByRole('button',{name:'重置密码',exact:true}).count(),0);
+    }
+    await page.getByRole('button',{name:'重置',exact:true}).click();
+    await page.locator('.ant-table-tbody > tr.ant-table-row').first().waitFor();
     await page.screenshot({path:path.join(work,'admin-users-wide.png')});
     await page.getByRole('button',{name:'dark',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
@@ -116,6 +153,50 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     const groupRow=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:group.title}); await groupRow.waitFor();
     await groupRow.getByRole('button',{name:'修改群名'}).click(); await page.getByLabel('群名称',{exact:true}).fill('产品协作群'); await page.getByRole('button',{name:'保存',exact:true}).click(); await page.getByText('产品协作群',{exact:true}).waitFor();
     await page.screenshot({path:path.join(work,'admin-groups.png')});
+    const renamedGroup=page.locator('.ant-table-tbody > tr.ant-table-row').filter({hasText:'产品协作群'});
+    await renamedGroup.getByRole('button',{name:'封控',exact:true}).click();
+    const restrictionDialog=page.getByRole('dialog',{name:'封控群聊',exact:true});
+    await restrictionDialog.getByRole('button',{name:'取消',exact:true}).click();
+    assert.equal((await api(currentUser,'/api/conversations/'+group.id)).isAdministrativelyRestricted,false);
+    await renamedGroup.getByRole('button',{name:'封控',exact:true}).click();
+    await restrictionDialog.getByLabel('封控时长（小时）',{exact:true}).fill('2');
+    await page.getByRole('button',{name:'确认封控',exact:true}).click(); await renamedGroup.getByText('临时封控',{exact:true}).waitFor();
+    const timedGroup = await api(currentUser,'/api/conversations/'+group.id);
+    assert(timedGroup.isAdministrativelyRestricted && timedGroup.administrativeRestrictionRemainingMs > 7_100_000);
+    await renamedGroup.getByRole('button',{name:'调整封控',exact:true}).click();
+    await restrictionDialog.locator('.ant-select').click();
+    await page.locator('.ant-select-item-option').filter({hasText:'永久封控'}).click();
+    await page.getByRole('button',{name:'确认封控',exact:true}).click(); await renamedGroup.getByText('永久封控',{exact:true}).waitFor();
+    assert.equal((await api(currentUser,'/api/conversations/'+group.id)).administrativeRestrictionUntil, null);
+    await renamedGroup.getByRole('button',{name:'解封',exact:true}).click(); await page.getByRole('button',{name:'确认解封',exact:true}).click();
+    await renamedGroup.getByText('正常',{exact:true}).waitFor();
+    await renamedGroup.getByRole('button',{name:'解散群聊',exact:true}).click();
+    await page.getByRole('dialog',{name:'解散群聊',exact:true}).getByRole('button',{name:'取消',exact:true}).click();
+    assert((await api(admin,'/api/admin/groups?pageSize=100')).items.some(row=>row.id===group.id));
+    await renamedGroup.getByRole('button',{name:'解散群聊',exact:true}).click(); await page.getByRole('button',{name:'确认解散',exact:true}).click();
+    await renamedGroup.waitFor({state:'detached'}); assert(!(await api(admin,'/api/admin/groups?pageSize=100')).items.some(row=>row.id===group.id));
+    console.log('PASS UI: registration-source column and OAuth password protection; actual group restriction, release and dissolution with cancellable confirmations');
+    await page.goto(webBase+'/admin/announcements');
+    await page.getByRole('button',{name:'新建公告',exact:true}).click();
+    const announcementEditor = page.getByRole('dialog', { name: '新建公告', exact: true });
+    await announcementEditor.getByLabel('公告标题',{exact:true}).fill('公告表单验收');
+    await announcementEditor.getByLabel('公告正文',{exact:true}).fill('发布后才会展示给聊天端。');
+    await announcementEditor.getByRole('button',{name:'保存草稿',exact:true}).click();
+    const announcement = page.locator('tr.ant-table-row').filter({hasText:'公告表单验收'});
+    await announcement.getByText('草稿',{exact:true}).waitFor();
+    assert(!(await api(currentUser,'/api/announcements')).some(item=>item.title==='公告表单验收'));
+    await announcement.getByRole('button',{name:'发布',exact:true}).click();
+    await page.getByRole('button',{name:'确认发布',exact:true}).click();
+    await announcement.getByText('已发布',{exact:true}).waitFor();
+    assert((await api(currentUser,'/api/announcements')).some(item=>item.title==='公告表单验收'));
+    await page.screenshot({path:path.join(work,'admin-announcements.png')});
+    await announcement.getByRole('button',{name:'下线',exact:true}).click();
+    await page.getByRole('button',{name:'确认下线',exact:true}).click();
+    await announcement.getByText('已下线',{exact:true}).waitFor();
+    await announcement.getByRole('button',{name:'删除',exact:true}).click();
+    await page.getByRole('button',{name:'确认删除',exact:true}).click();
+    await announcement.waitFor({state:'detached'});
+    console.log('PASS UI: announcement draft, publication, withdrawal and deletion use the real administration API');
     await page.goto(webBase+'/admin/feedback');
     await page.getByRole('button',{name:'查看处理'}).first().click();
     await page.getByLabel('处理说明（管理员内部备注）').fill('已复现，正在跟进图片预加载。'); await page.getByRole('button',{name:'保存处理结果'}).click();
@@ -129,18 +210,20 @@ module.exports = async ({ base, manager, user, second, api, admin, work }) => {
     await page.locator('input[type=file][accept=".exe"]').setInputFiles({name:'wrong.exe',mimeType:'application/octet-stream',buffer:Buffer.from('not an installer')});
     await page.getByText(/请选择 IM-Setup-9\.9\.9-x64\.exe/).waitFor(); await page.getByRole('button',{name:'稍后发布'}).click();
     await page.screenshot({path:path.join(work,'admin-releases.png')});
-    for (const kind of ['users','groups','feedback','desktop-releases']) {
+    for (const kind of ['users','groups','announcements','feedback','desktop-releases']) {
       const requests = listRequests.filter(url => url.pathname === '/api/admin/' + kind && url.searchParams.get('pageSize') !== '5');
       assert(requests.length > 0, kind + ' listing was not requested');
       assert(requests.every(url => url.searchParams.get('pageSize') === '10'), kind + ' must default to ten rows');
     }
     console.log('PASS UI: user/group editing, administrator protection, feedback handling, release draft and upload validation');
-    await page.setViewportSize({width:390,height:844}); await page.goto(webBase+'/admin/users');
-    await page.getByRole('heading',{name:'用户管理',exact:true}).waitFor();
+    await page.waitForTimeout(700); await page.setViewportSize({width:390,height:844}); await page.goto(webBase+'/admin/users');
+    await page.getByLabel('用户名 / 昵称').waitFor();
+    assert.equal(await page.locator('.admin-page h1').count(), 0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.screenshot({path:path.join(work,'admin-mobile.png')});
     await page.setViewportSize({width:1440,height:1000}); await page.goto(webBase+'/admin/account');
-    await page.getByRole('heading',{name:'账号安全',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'修改密码',exact:true}).waitFor();
+    assert.equal(await page.locator('.admin-page h1').count(), 0);
     const ownPassword='QA_'+randomBytes(20).toString('base64url')+'!9';
     await page.getByLabel('当前密码',{exact:true}).fill(manager.password); await page.getByLabel('新密码',{exact:true}).fill(ownPassword); await page.getByLabel('确认新密码',{exact:true}).fill(ownPassword);
     await page.getByRole('button',{name:'修改密码',exact:true}).click();

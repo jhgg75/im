@@ -27,7 +27,6 @@ async function save() {
 </script>
 <template>
   <section class="admin-page">
-    <header class="page-heading"><div><h1>账号安全</h1><p>管理当前管理员的登录密码</p></div></header>
     <div class="surface account-card">
       <h2>修改密码</h2>
       <div class="dialog-target"><span class="record-avatar"><LockKeyhole :size="18" /></span><span class="record-meta"><strong>{{ session?.nickname || session?.username }}</strong><small>{{ session?.username }}</small></span></div>

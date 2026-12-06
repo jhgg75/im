@@ -7,7 +7,7 @@
             <template v-else>
                 <view class="profile-card-heading">
                     <view class="profile-card-avatar"><image v-if="profile.avatar" :src="profile.avatar" mode="aspectFill" /><text v-else>{{ initial }}</text></view>
-                    <view class="profile-card-identity"><text class="profile-card-name">{{ displayName }}</text><CopyableAccount :account="profile.username || ''" /><text v-if="profile.alias && profile.nickname" class="profile-card-account">{{ $ui('昵称：{n0}', { n0: (profile.nickname) }) }}</text><text v-if="profileRegion" class="profile-card-account profile-card-region">{{ $ui('地区：{n0}', { n0: (profileRegion) }) }}</text></view>
+                    <view class="profile-card-identity"><text class="profile-card-name">{{ displayName }}</text><CopyableAccount :account="profile.username || ''" /><AccountProviderBadge :providers="profile.externalProviders || []" /><text v-if="profile.alias && profile.nickname" class="profile-card-account">{{ $ui('昵称：{n0}', { n0: (profile.nickname) }) }}</text><text v-if="profileRegion" class="profile-card-account profile-card-region">{{ $ui('地区：{n0}', { n0: (profileRegion) }) }}</text></view>
                 </view>
                 <view v-if="profile.isFriend" class="profile-card-section">
                     <text class="profile-card-label">{{ $ui('朋友资料') }}</text>
@@ -43,6 +43,7 @@ import { translateUi } from '@/utils/i18n.js';
 
 import UiIcon from '@/components/UiIcon.vue';
 import CopyableAccount from '@/components/CopyableAccount.vue';
+import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
 import { formatProfileRegion } from '@/utils/userProfile.js';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import { contactApi, conversationApi, momentApi, userApi } from '@/utils/api.js';
@@ -50,7 +51,7 @@ import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 import { parseAppDate } from '@/utils/time.js';
 
 export default {
-    components: { UiIcon, AddFriendDialog, CopyableAccount },
+    components: { UiIcon, AddFriendDialog, CopyableAccount, AccountProviderBadge },
     props: {
         userId: { type: String, required: true },
         user: { type: Object, default: () => ({}) },

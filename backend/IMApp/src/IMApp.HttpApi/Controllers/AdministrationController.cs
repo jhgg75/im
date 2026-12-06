@@ -45,4 +45,12 @@ public class AdministrationController(IAdministrationAppService service) : Contr
     [HttpPut("groups/{groupId:guid}/title")]
     public async Task<ApiResponse<OperationResult>> UpdateGroupTitle(Guid groupId, AdministrationName request, CancellationToken cancellationToken) =>
         ApiResponse<OperationResult>.SuccessResult(await service.UpdateGroupTitleAsync(groupId, request, cancellationToken));
+
+    [HttpPost("groups/{groupId:guid}/dissolve")]
+    public async Task<ApiResponse<OperationResult>> DissolveGroup(Guid groupId, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await service.DissolveGroupAsync(groupId, cancellationToken));
+
+    [HttpPut("groups/{groupId:guid}/restriction")]
+    public async Task<ApiResponse<OperationResult>> SetGroupRestriction(Guid groupId, AdministrativeGroupRestrictionRequest request, CancellationToken cancellationToken) =>
+        ApiResponse<OperationResult>.SuccessResult(await service.SetGroupRestrictionAsync(groupId, request, cancellationToken));
 }

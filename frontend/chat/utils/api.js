@@ -2,10 +2,17 @@ import { getBaseUrl, getToken, getUserInfo, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
 import { hashUploadFile, localUploadFile } from './fileUploadHash.js';
+import { CHUNKED_UPLOAD_THRESHOLD, uploadInParts } from './chunkedUpload.js';
 import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory, cacheReceivedFiles } from './desktopCache.js';
 // #ifdef H5
 import { optimizeMomentImage } from './momentImageOptimizer.js';
 // #endif
+
+export const systemAnnouncementApi = {
+    list() {
+        return request.get('/api/announcements');
+    }
+};
 
 export const authApi = {
     oauthStatus(provider) {
@@ -36,6 +43,10 @@ export const authApi = {
         return request.post('/api/auth/register', { ...payload, clientType: getClientType() }, { withAuth: false });
     },
 
+    changePassword(payload) {
+        return request.post('/api/auth/change-password', payload);
+    },
+
     logout() {
         return request.post('/api/auth/logout');
     }
@@ -55,7 +66,12 @@ export const stickerApi = {
     save(payload) { return request.put('/api/stickers/mine', payload); }
 };
 
-async function uploadChatFile(file, asFile) {
+async function uploadChatFile(file, asFile, options = {}) {
+    const contentType = options.contentType || file.type || '';
+    if (file.size > CHUNKED_UPLOAD_THRESHOLD && (asFile || contentType.startsWith('video/'))) {
+        return uploadInParts(file, asFile, options);
+    }
+    if (contentType && file.type !== contentType) file = new File([file], file.name, { type: contentType });
     const account = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}`;
     const identity = account();
     const fingerprint = await hashUploadFile(file);
@@ -260,12 +276,12 @@ export const messageApi = {
         return openChatEnvelope('upload', await request.upload('/api/messages/upload', filePath, 'file'));
     },
 
-    async uploadMediaFile(file) {
-        return uploadChatFile(file, false);
+    async uploadMediaFile(file, options) {
+        return uploadChatFile(file, false, options);
     },
 
-    async uploadFile(file) {
-        return uploadChatFile(file, true);
+    async uploadFile(file, options) {
+        return uploadChatFile(file, true, options);
     },
 
     async downloadFile(reference) {

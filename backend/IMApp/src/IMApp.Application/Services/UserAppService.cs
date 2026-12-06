@@ -59,6 +59,7 @@ public class UserAppService : ApplicationService, IUserService
             ?? throw new InvalidOperationException("用户不存在");
         return new UserProfileCardResponse
         {
+            ExternalProviders = user.GetExternalProviders(),
             Id = user.Id,
             Username = user.Username,
             Nickname = user.Nickname,
@@ -94,6 +95,8 @@ public class UserAppService : ApplicationService, IUserService
 
         return new CurrentUserResponse
         {
+            IsExternalAccount = user.IsExternalAccount(),
+            ExternalProviders = user.GetExternalProviders(),
             Id = user.Id,
             Username = user.Username,
             Nickname = user.Nickname,
@@ -165,6 +168,8 @@ public class UserAppService : ApplicationService, IUserService
     {
         return new UserResponse
         {
+            IsExternalAccount = user.IsExternalAccount(),
+            ExternalProviders = user.GetExternalProviders(),
             Id = user.Id,
             Username = user.Username,
             Nickname = user.Nickname,

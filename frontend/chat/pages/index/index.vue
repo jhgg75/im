@@ -15,7 +15,8 @@
                 </button>
             </view>
 
-            <view class="conversation-search-row">
+            <ConversationAnnouncements :owner="cacheOwner" :active="pageVisible" :desktop="desktop" v-slot="{ showIcon, unread, open }">
+            <view class="conversation-search-row" :class="{ 'has-announcement-icon': showIcon }">
               <view class="search-entry">
                 <UiIcon name="search" />
                 <input v-model="keyword" class="search-input" :placeholder="$ui('搜索聊天')" placeholder-class="search-placeholder" :aria-label="$ui('搜索聊天')" />
@@ -23,10 +24,15 @@
                     <UiIcon name="close" />
                 </button>
               </view>
+              <button v-if="showIcon" class="announcement-toolbar-button" role="button" tabindex="0" :aria-label="unread ? $ui('系统公告（{n0}条未读）', { n0: unread }) : $ui('系统公告')" @click="open">
+                  <UiIcon name="bell" />
+                  <text v-if="unread" class="announcement-count" aria-hidden="true">{{ unread > 99 ? '99+' : unread }}</text>
+              </button>
               <button v-if="desktop" class="add-btn desktop-add-btn" :aria-label="$ui('聊天操作')" :aria-expanded="showQuickMenu" @click="toggleQuickMenu">
                   <UiIcon name="plus" />
               </button>
             </view>
+            </ConversationAnnouncements>
 
             <scroll-view
                 class="conversation-scroll"
@@ -169,6 +175,7 @@ import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
 import GroupAvatar from '@/components/GroupAvatar.vue';
+import ConversationAnnouncements from '@/components/ConversationAnnouncements.vue';
 // #ifdef H5
 import ChatPanel from '@/components/chat/ChatPanel.vue';
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
@@ -196,6 +203,7 @@ export default {
         ContextMenu,
         UiIcon,
         GroupAvatar,
+        ConversationAnnouncements,
         // #ifdef H5
         ChatPanel,
         AddFriendDialog,
@@ -949,6 +957,45 @@ export default {
     min-width: 0;
     color: var(--wx-text);
     font-size: 28rpx;
+}
+
+.announcement-toolbar-button {
+    --ui-icon-size: 17px;
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 30px;
+    height: 30px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--wx-text);
+    &::after { border: 0; }
+    &:hover, &:active { background: var(--wx-pressed); }
+    &:focus-visible { outline: 2px solid var(--wx-brand); outline-offset: -2px; }
+}
+.announcement-count {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 15px;
+    padding: 0 3px;
+    border-radius: 9px;
+    background: var(--wx-unread, #f35a50);
+    color: #fff;
+    font-size: 10px;
+    line-height: 15px;
+    text-align: center;
+}
+.mobile-conversations .has-announcement-icon {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px 8px;
+    .search-entry { flex: 1; min-width: 0; margin: 4px 0 0; }
+    .announcement-toolbar-button { flex-basis: 38px; height: 38px; }
 }
 
 .search-entry :deep(.search-placeholder) {

@@ -2,11 +2,11 @@ namespace IMApp.HttpApi.Media;
 
 public sealed record MediaUploadPolicy(string Category, string Extension, string ContentType, long MaxSize)
 {
-    public static MediaUploadPolicy Resolve(string fileName, string? contentType, bool asFile)
+    public static MediaUploadPolicy Resolve(string fileName, string? contentType, bool asFile, bool chunked = false)
     {
         if (asFile)
         {
-            return new("files", ".bin", "application/octet-stream", 100 * 1024 * 1024L);
+            return new("files", ".bin", "application/octet-stream", chunked ? long.MaxValue : 100 * 1024 * 1024L);
         }
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
         var mime = (contentType ?? "application/octet-stream").Split(';')[0].Trim().ToLowerInvariant();
@@ -33,7 +33,8 @@ public sealed record MediaUploadPolicy(string Category, string Extension, string
             ".webm" => audio ? "audio/webm" : "video/webm", ".mp4" or ".m4v" => "video/mp4", ".mov" => "video/quicktime",
             ".mp3" => "audio/mpeg", ".wav" => "audio/wav", ".m4a" => "audio/mp4", ".aac" => "audio/aac", ".ogg" => "audio/ogg", _ => "audio/amr"
         };
-        return new(image ? "images" : audio ? "audios" : "videos", extension, safeType, video ? 100 * 1024 * 1024L : 20 * 1024 * 1024L);
+        var maxSize = video ? (chunked ? long.MaxValue : 100 * 1024 * 1024L) : 20 * 1024 * 1024L;
+        return new(image ? "images" : audio ? "audios" : "videos", extension, safeType, maxSize);
     }
 
     public static string NormalizeFileName(string name)

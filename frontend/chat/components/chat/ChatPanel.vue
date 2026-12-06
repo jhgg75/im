@@ -153,6 +153,7 @@
                                             role="button" tabindex="0"
                                             :aria-label="$ui(voiceMessageId === item.id ? '停止播放语音' : '播放语音')"
                                             :aria-pressed="voiceMessageId === item.id"
+                                            :aria-busy="voiceMessageId === item.id && playingVoiceMessageId !== item.id"
                                             @click.stop="playVoiceMessage(item)"
                                             @keydown.enter.stop.prevent="!$event.repeat && playVoiceMessage(item)"
                                             @keydown.space.stop.prevent="!$event.repeat && playVoiceMessage(item)">
@@ -406,6 +407,7 @@
 
         <view v-if="speechRestriction" class="composer composer-restricted" :style="composerStyle">
             <text role="status">{{ speechRestriction }}</text>
+            <text v-if="groupRestrictionEnd" class="group-restriction-end">{{ $ui('解封时间：{n0}', { n0: groupRestrictionEnd }) }}</text>
         </view>
         <view v-else class="composer" :style="composerStyle">
             <!-- #ifdef H5 -->
@@ -550,7 +552,7 @@
                         <button v-if="isGroupConversation" class="tool-btn mention-btn" :aria-label="$ui('提及群成员')" :aria-expanded="showMentionPanel" :disabled="sending" @tap="openMentionPicker">
                             <UiIcon name="at-sign" />
                         </button>
-                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? $ui('结束录音') : $ui('录制语音')" :disabled="sending" @tap="toggleVoiceRecording">
+                        <button class="tool-btn voice-btn" :class="{ recording: isRecording }" :aria-label="isRecording ? $ui('结束录音') : $ui('录制语音')" :aria-busy="isStartingRecording" :disabled="sending || isStartingRecording" @tap="toggleVoiceRecording">
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
@@ -762,6 +764,9 @@ export default {
             showMoreSheet: false,
             groupActionPending: false,
             detailRefreshTimer: null,
+            restrictionRefreshTimer: null,
+            restrictionDeadline: 0,
+            detailRequestVersion: 0,
             chatUnavailable: false,
             contactsCache: [],
             inviteContactsLoading: false,
@@ -820,11 +825,14 @@ export default {
             recorderManager: null,
             recordingCanceled: false,
             h5MediaRecorder: null,
-            h5RecordChunks: [],
+            h5RecordStream: null,
+            recordingRequestRevision: 0,
+            isStartingRecording: false,
             voiceAudio: null,
             voiceMessageId: '',
             playingVoiceMessageId: '',
             voicePlaybackRevision: 0,
+            voicePlaybackTimer: null,
             pasteHandler: null,
             emojiList
         };
@@ -887,7 +895,11 @@ export default {
         },
 
         speechRestriction() {
-            return this.isDissolved ? translateUi('群聊已解散，无法发送消息') : this.conversation.speechRestriction || '';
+            return this.isDissolved ? translateUi('群聊已解散，无法发送消息') : translateUi(this.conversation.speechRestriction || '');
+        },
+        groupRestrictionEnd() {
+            if (this.isDissolved || !this.conversation.isAdministrativelyRestricted) return '';
+            return parseAppDate(this.conversation.administrativeRestrictionUntil)?.toLocaleString() || '';
         },
 
         privateChatUser() {
@@ -1036,6 +1048,7 @@ export default {
             this.scheduleLayoutMeasure(this.isNearBottom);
         },
         active(visible) {
+            if (this.restrictionDeadline) this.scheduleRestrictionRefresh();
             if (visible && this.isNearBottom) {
                 this.queueMarkAllRead();
             }
@@ -1156,6 +1169,7 @@ export default {
 
         clearTimeout(this.replyHighlightTimer);
         clearTimeout(this.detailRefreshTimer);
+        clearTimeout(this.restrictionRefreshTimer);
 
         if (this.recordTimer) {
             clearInterval(this.recordTimer);
@@ -1231,7 +1245,7 @@ export default {
                 const files = Array.from(event.dataTransfer.files || []);
                 if (!files.length) return;
                 if (files.length > 10) return showToast('一次最多发送 10 个文件');
-                if (files.some(file => !file.size || file.size > 100 * 1024 * 1024)) return showToast('文件不能为空，且每个文件不能超过 100 MB');
+                if (files.some(file => !file.size)) return showToast('不能发送空文件');
                 this.showEmojiPanel = false; this.dropError = '';
                 this.droppedFiles = files.map(file => ({ file, status: 'pending' }));
                 this.$nextTick(() => root.querySelector('.file-drop-dialog')?.focus({ preventScroll: true }));
@@ -1730,24 +1744,40 @@ export default {
         async loadConversationDetail() {
             clearTimeout(this.detailRefreshTimer);
             this.detailRefreshTimer = null;
+            clearTimeout(this.restrictionRefreshTimer);
             const epoch = this.historyEpoch;
+            const requestVersion = ++this.detailRequestVersion;
             try {
                 const detail = await conversationApi.getDetail(this.conversationId);
-                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.detailRequestVersion) return;
                 const becameDissolved = detail.isDissolved && !this.conversation.isDissolved;
                 this.conversation = detail;
+                const remaining = detail.administrativeRestrictionRemainingMs;
+                this.restrictionDeadline = detail.isAdministrativelyRestricted && remaining > 0 ? Date.now() + remaining : 0;
+                this.scheduleRestrictionRefresh();
                 if (becameDissolved) this.applyGroupDissolution();
                 if (!this.isGroupConversation) {
                     await this.preparePrivateContext();
                 }
             } catch (error) {
-                if (this.disposed || this.isDissolved || epoch !== this.historyEpoch) return;
+                if (this.disposed || this.isDissolved || epoch !== this.historyEpoch || requestVersion !== this.detailRequestVersion) return;
                 if (['会话不存在', '你已不在当前会话中'].includes(error.message)) {
                     this.closeUnavailableChat(error.message);
                 } else {
                     console.error('加载会话详情失败', error);
+                    this.scheduleRestrictionRefresh(15_000);
                 }
             }
+        },
+
+        scheduleRestrictionRefresh(minimumDelay = 150) {
+            clearTimeout(this.restrictionRefreshTimer);
+            if (!this.active || !this.restrictionDeadline || this.disposed || this.chatUnavailable || this.isDissolved) return;
+            const wait = Math.max(minimumDelay, this.restrictionDeadline - Date.now());
+            this.restrictionRefreshTimer = setTimeout(() => {
+                if (Date.now() < this.restrictionDeadline) this.scheduleRestrictionRefresh(minimumDelay);
+                else this.loadConversationDetail();
+            }, Math.min(wait, 86_400_000));
         },
 
         async loadHistory(options = {}) {
@@ -2202,7 +2232,8 @@ export default {
                 return;
             }
             if (payload.type === 'GroupDissolved') {
-                this.applyGroupDissolution({ isOwner: payload.creatorId === this.currentUserId });
+                this.conversation = { ...this.conversation, dissolvedByAdministrator: !!payload.dissolvedByAdministrator };
+                this.applyGroupDissolution({ isOwner: !payload.dissolvedByAdministrator && payload.creatorId === this.currentUserId });
                 return;
             }
             if (!this.detailRefreshTimer) {
@@ -2217,10 +2248,11 @@ export default {
             this.goBack();
         },
 
-        async applyGroupDissolution({ isOwner = this.isGroupOwner } = {}) {
+        async applyGroupDissolution({ isOwner = this.isGroupOwner && !(this.conversation.dissolvedByAdministrator || this.initialConversation?.dissolvedByAdministrator) } = {}) {
             this.stopVoicePlayback();
             invalidateLiveConversation(this.conversationId);
             clearTimeout(this.detailRefreshTimer); this.detailRefreshTimer = null;
+            clearTimeout(this.restrictionRefreshTimer); this.restrictionDeadline = 0;
             const epoch = ++this.historyEpoch;
             this.conversation = { ...this.conversation, isDissolved: true, members: [], memberCount: 0 };
             this.messages = []; this.historyMessageIds.clear(); this.hasMore = false;
@@ -2402,8 +2434,12 @@ export default {
             }
             // #endif
 
+            const actions = ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'];
+            // #ifdef H5
+            actions.push('发送文件');
+            // #endif
             showActionSheet({
-                itemList: ['发送图片', '发送视频', this.isRecording ? '停止录音并发送' : '录制语音'],
+                itemList: actions,
                 success: ({ tapIndex }) => {
                     if (tapIndex === 0) {
                         this.chooseImageMessage();
@@ -2414,6 +2450,13 @@ export default {
                         this.chooseVideoMessage();
                         return;
                     }
+
+                    // #ifdef H5
+                    if (tapIndex === 3) {
+                        this.chooseDesktopFile();
+                        return;
+                    }
+                    // #endif
 
                     this.toggleVoiceRecording();
                 }
@@ -2439,7 +2482,7 @@ export default {
         },
 
         async sendFileMessage(file) {
-            if (!file || this.sending || this.speechRestriction || this.disposed) return false;
+            if (!file || this.sending || this.speechRestriction || this.disposed || !this.active) return false;
             const extension = file.name.split('.').pop().toLowerCase();
             const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
             const videoTypes = { mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' };
@@ -2447,12 +2490,12 @@ export default {
             const videoType = Object.prototype.hasOwnProperty.call(videoTypes, extension) ? videoTypes[extension] : '';
             const contentType = imageType || videoType;
             const messageType = imageType ? 2 : videoType ? 5 : 3;
-            const maximumSize = (messageType === 2 ? 20 : 100) * 1024 * 1024;
-            if (!file.size || file.size > maximumSize) {
-                showToast(file.size ? (messageType === 2 ? '图片不能超过 20 MB' : '文件不能超过 100 MB') : '不能发送空文件');
+            if (!file.size || messageType === 2 && file.size > 20 * 1024 * 1024) {
+                showToast(file.size ? '图片不能超过 20 MB' : '不能发送空文件');
                 return false;
             }
             const conversationId = this.conversationId;
+            const isActive = () => !this.disposed && this.active && conversationId === this.conversationId && !this.speechRestriction;
             this.sending = true;
             showLoading({ title: '文件发送中...' });
             let mediaUrl;
@@ -2463,17 +2506,21 @@ export default {
                     mediaUrl = URL.createObjectURL(file);
                     dimensions = await this.readImageDimensions(mediaUrl);
                 }
-                if (this.disposed || !this.active || conversationId !== this.conversationId) return false;
-                const upload = contentType && file.type !== contentType ? new File([file], file.name, { type: contentType }) : file;
-                const result = messageType === 3 ? await messageApi.uploadFile(upload) : await messageApi.uploadMediaFile(upload);
-                if (!this.disposed && this.active && conversationId === this.conversationId) {
+                if (!isActive()) return false;
+                const options = { contentType, isActive, onProgress: (received, total) => {
+                    if (isActive()) showLoading(received === total ? { title: '正在校验文件...' } : {
+                        title: translateUi('上传中 {n0}%', { n0: Math.floor(received / total * 100) })
+                    });
+                } };
+                const result = messageType === 3 ? await messageApi.uploadFile(file, options) : await messageApi.uploadMediaFile(file, options);
+                if (isActive()) {
                     await this.sendUploadedMediaMessage(result, messageType, dimensions);
                     return true;
                 }
                 return false;
             } catch (error) {
                 console.error('文件发送失败', error);
-                showToast(error.message || '文件发送失败，请重试');
+                if (isActive()) showToast(error.message || '文件发送失败，请重试');
                 return false;
             } finally {
                 if (mediaUrl) URL.revokeObjectURL(mediaUrl);
@@ -2490,7 +2537,8 @@ export default {
             const size = Number(value);
             if (!Number.isFinite(size) || size < 0) return translateUi('文件');
             if (size < 1024) return `${size} B`;
-            return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+            if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+            return size < 1024 ** 3 ? `${(size / 1024 ** 2).toFixed(1)} MB` : `${(size / 1024 ** 3).toFixed(1)} GB`;
         },
 
         async downloadFileMessage(item) {
@@ -2498,17 +2546,19 @@ export default {
             this.downloadingFileId = item.id;
             try {
                 // #ifdef H5
-                if (window.imDesktop?.chatCache?.saveFile) {
-                    const link = await messageApi.renewMedia(item.mediaReference);
+                const link = await messageApi.renewMedia(item.mediaReference);
+                if (this.disposed) return;
+                const size = Number(this.getMessageExtra(item).fileSize);
+                if (size > 0 && size <= 100 * 1024 * 1024 && window.imDesktop?.chatCache?.saveFile) {
                     if (await saveDesktopCachedFile(item, link.url)) return;
                 }
-                const bytes = await messageApi.downloadFile(item.mediaReference);
-                if (this.disposed) return;
-                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-                const link = document.createElement('a');
-                link.href = url; link.download = this.getFileName(item); link.hidden = true;
-                document.body.appendChild(link); link.click(); link.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                const download = document.createElement('a');
+                download.href = link.url;
+                download.download = this.getFileName(item);
+                download.hidden = true;
+                document.body.appendChild(download);
+                download.click();
+                download.remove();
                 // #endif
                 // #ifndef H5
                 const filePath = await messageApi.downloadFileToTemp(item.mediaReference);
@@ -2547,6 +2597,12 @@ export default {
                 maxDuration: 60,
                 success: async result => {
                     try {
+                        // #ifdef H5
+                        if (result.tempFiles?.[0] && !this.disposed && conversationId === this.conversationId) {
+                            await this.sendFileMessage(result.tempFiles[0]);
+                            return;
+                        }
+                        // #endif
                         if (result.tempFilePath && !this.disposed && conversationId === this.conversationId) await this.sendMediaMessage(result.tempFilePath, 5);
                     } finally { result.release?.(); }
                 },
@@ -2685,7 +2741,7 @@ export default {
         },
 
         async startVoiceRecording() {
-            if (this.sending || this.isRecording) {
+            if (this.sending || this.isRecording || this.isStartingRecording) {
                 return;
             }
             this.stopVoicePlayback();
@@ -2710,37 +2766,54 @@ export default {
             this.showMentionPanel = false;
 
             // #ifdef H5
+            const recordingRevision = ++this.recordingRequestRevision;
+            this.isStartingRecording = true;
+            let stream;
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                if (this.disposed || !this.active) {
+                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                if (this.disposed || !this.active || recordingRevision !== this.recordingRequestRevision) {
                     stream.getTracks().forEach((track) => track.stop());
                     return;
                 }
+                const recorder = markRaw(new MediaRecorder(stream));
+                const chunks = [];
+                this.h5MediaRecorder = recorder;
+                this.h5RecordStream = markRaw(stream);
                 this.startRecordingTimer();
                 this.isRecording = true;
-                this.h5RecordChunks = [];
-                this.h5MediaRecorder = new MediaRecorder(stream);
-                this.h5MediaRecorder.ondataavailable = (event) => {
-                    if (event.data?.size) {
-                        this.h5RecordChunks.push(event.data);
-                    }
+                recorder.ondataavailable = (event) => {
+                    if (this.h5MediaRecorder === recorder && event.data?.size) chunks.push(event.data);
                 };
-                this.h5MediaRecorder.onstop = () => {
+                recorder.onstop = () => {
                     stream.getTracks().forEach((track) => track.stop());
-                    if (this.recordingCanceled) {
+                    if (this.h5MediaRecorder !== recorder || this.recordingCanceled || this.disposed || !this.active) return;
+                    const type = recorder.mimeType || chunks[0]?.type || 'audio/webm';
+                    const blob = new Blob(chunks, { type });
+                    if (!blob.size) {
+                        this.resetRecordingState();
+                        showToast('录音失败');
                         return;
                     }
-                    const blob = new Blob(this.h5RecordChunks, { type: this.h5MediaRecorder.mimeType || 'audio/webm' });
-                    const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type });
+                    const extension = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+                    const file = new File([blob], `voice-${Date.now()}.${extension}`, { type: blob.type });
                     this.finishVoiceFile(file, this.recordingSeconds);
                 };
-                this.h5MediaRecorder.start();
+                recorder.onerror = () => {
+                    if (this.h5MediaRecorder !== recorder) return;
+                    this.resetRecordingState();
+                    showToast('录音失败');
+                };
+                recorder.start();
                 return;
             } catch (error) {
-                console.error('浏览器录音失败', error);
-                this.resetRecordingState();
-                showToast(error?.name === 'NotAllowedError' ? '请允许浏览器访问麦克风' : '无法使用麦克风');
+                stream?.getTracks().forEach((track) => track.stop());
+                if (recordingRevision === this.recordingRequestRevision) {
+                    this.resetRecordingState();
+                    showToast(error?.name === 'NotAllowedError' ? '请允许浏览器访问麦克风' : '无法使用麦克风');
+                }
                 return;
+            } finally {
+                if (recordingRevision === this.recordingRequestRevision) this.isStartingRecording = false;
             }
             // #endif
 
@@ -2831,9 +2904,14 @@ export default {
         },
 
         resetRecordingState() {
+            this.recordingRequestRevision += 1;
+            this.isStartingRecording = false;
             this.isRecording = false;
+            const recorder = this.h5MediaRecorder;
             this.h5MediaRecorder = null;
-            this.h5RecordChunks = [];
+            this.h5RecordStream?.getTracks().forEach((track) => track.stop());
+            this.h5RecordStream = null;
+            if (recorder?.state === 'recording') recorder.stop();
             if (this.recordTimer) {
                 clearInterval(this.recordTimer);
                 this.recordTimer = null;
@@ -3937,10 +4015,10 @@ export default {
             return `${duration}"`;
         },
 
-        async ensureMediaLink(item) {
+        async ensureMediaLink(item, { force = false, minimumValidityMs = 5000 } = {}) {
             const reference = item.mediaReference || item.reference;
             if (!reference || item.recalledAt) return false;
-            if (item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 5000) return true;
+            if (!force && item.content && Date.parse(item.mediaExpiresAt) > Date.now() + minimumValidityMs) return true;
             if (!item.pendingMediaLink) {
                 item.pendingMediaLink = messageApi.renewMedia(reference).then(({ url, expiresAt }) => {
                     item.content = url;
@@ -3957,6 +4035,12 @@ export default {
             this.voicePlaybackRevision += 1;
             this.voiceMessageId = '';
             this.playingVoiceMessageId = '';
+            this.releaseVoiceAudio();
+        },
+
+        releaseVoiceAudio() {
+            clearTimeout(this.voicePlaybackTimer);
+            this.voicePlaybackTimer = null;
             const audio = this.voiceAudio;
             this.voiceAudio = null;
             if (!audio) return;
@@ -3979,57 +4063,76 @@ export default {
             this.voiceMessageId = item.id;
             const valid = () => revision === this.voicePlaybackRevision && !this.disposed && this.active &&
                 conversationId === this.conversationId && !item.recalledAt;
-            const ready = await this.ensureMediaLink(item);
-            if (!valid()) return;
-            if (!ready) {
-                this.stopVoicePlayback();
-                showToast('语音暂不可用');
-                return;
-            }
-            try {
-                // H5 uses actual "playing" events and the play promise, so buffering or rejected autoplay never fakes animation.
-                // #ifdef H5
-                const audio = markRaw(new Audio());
-                // #endif
-                // #ifndef H5
-                const audio = markRaw(uni.createInnerAudioContext());
-                // #endif
-                this.voiceAudio = audio;
-                const current = () => valid() && this.voiceAudio === audio;
-                const playing = () => { if (current()) this.playingVoiceMessageId = item.id; };
-                const waiting = () => { if (current()) this.playingVoiceMessageId = ''; };
-                const finished = () => { if (current()) this.stopVoicePlayback(); };
-                const failed = () => {
-                    if (!current()) return;
-                    this.stopVoicePlayback();
-                    showToast('语音播放失败');
-                };
-                // #ifdef H5
-                audio.addEventListener('playing', playing);
-                audio.addEventListener('waiting', waiting);
-                audio.addEventListener('pause', finished);
-                audio.addEventListener('ended', finished);
-                audio.addEventListener('error', failed);
-                audio.src = item.content;
-                await audio.play().catch(failed);
-                // #endif
-                // #ifndef H5
-                audio.onPlay(playing);
-                audio.onWaiting(waiting);
-                audio.onCanplay(() => { if (!audio.paused) playing(); });
-                audio.onPause(finished);
-                audio.onStop(finished);
-                audio.onEnded(finished);
-                audio.onError(failed);
-                audio.src = item.content;
-                audio.play();
-                // #endif
-            } catch (error) {
-                if (valid()) {
-                    this.stopVoicePlayback();
-                    showToast('语音播放失败');
+            let recovered = false;
+            const attempt = async (force = false) => {
+                try {
+                    // Keep a cached source on the original click stack. Renew before a 60s clip can outlive its ticket.
+                    const cached = !force && item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 65000;
+                    const ready = cached || await this.ensureMediaLink(item, { force, minimumValidityMs: 65000 });
+                    if (!valid()) return;
+                    if (!ready) { this.stopVoicePlayback(); showToast('语音暂不可用'); return; }
+                    // H5 uses actual "playing" events and the play promise, so buffering or rejected autoplay never fakes animation.
+                    // #ifdef H5
+                    const audio = markRaw(new Audio());
+                    // #endif
+                    // #ifndef H5
+                    const audio = markRaw(uni.createInnerAudioContext());
+                    // #endif
+                    this.voiceAudio = audio;
+                    const current = () => valid() && this.voiceAudio === audio;
+                    const playing = () => {
+                        if (!current()) return;
+                        clearTimeout(this.voicePlaybackTimer);
+                        this.voicePlaybackTimer = null;
+                        this.playingVoiceMessageId = item.id;
+                    };
+                    const watchLoading = () => {
+                        clearTimeout(this.voicePlaybackTimer);
+                        this.voicePlaybackTimer = setTimeout(() => { void failed({ name: 'TimeoutError' }); }, 10000);
+                    };
+                    const waiting = () => { if (current()) { this.playingVoiceMessageId = ''; watchLoading(); } };
+                    const finished = () => { if (current()) this.stopVoicePlayback(); };
+                    const failed = async (error) => {
+                        if (!current()) return;
+                        // Invalidate this audio before resetting it: both the error event and play rejection may arrive.
+                        this.releaseVoiceAudio();
+                        this.playingVoiceMessageId = '';
+                        if (!recovered && error?.name !== 'NotAllowedError') {
+                            recovered = true;
+                            return attempt(true);
+                        }
+                        this.stopVoicePlayback();
+                        showToast(error?.name === 'NotAllowedError' ? '请再次点击播放语音' : error?.name === 'TimeoutError' ? '语音加载超时，请重试' : '语音播放失败');
+                    };
+                    watchLoading();
+                    // #ifdef H5
+                    audio.addEventListener('playing', playing);
+                    audio.addEventListener('waiting', waiting);
+                    audio.addEventListener('pause', finished);
+                    audio.addEventListener('ended', finished);
+                    audio.addEventListener('error', failed);
+                    audio.src = item.content;
+                    await audio.play().catch(failed);
+                    // #endif
+                    // #ifndef H5
+                    audio.onPlay(playing);
+                    audio.onWaiting(waiting);
+                    audio.onCanplay(() => { if (!audio.paused) playing(); });
+                    audio.onPause(finished);
+                    audio.onStop(finished);
+                    audio.onEnded(finished);
+                    audio.onError(failed);
+                    audio.src = item.content;
+                    audio.play();
+                    // #endif
+                } catch (error) {
+                    if (valid()) {
+                        this.stopVoicePlayback();
+                        showToast('语音播放失败');
+                    }
                 }
-            }
+            };
+            await attempt();
         },
 
         async previewImageMessage(item) {

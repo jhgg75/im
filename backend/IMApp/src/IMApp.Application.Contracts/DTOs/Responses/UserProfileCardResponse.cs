@@ -2,6 +2,7 @@ namespace IMApp.Application.DTOs.Responses;
 
 public class UserProfileCardResponse
 {
+    public List<string> ExternalProviders { get; set; } = new();
     public Guid Id { get; set; }
     public string Username { get; set; } = string.Empty;
     public string? Nickname { get; set; }

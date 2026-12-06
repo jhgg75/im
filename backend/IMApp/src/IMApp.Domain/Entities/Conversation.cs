@@ -9,6 +9,7 @@ namespace IMApp.Domain.Entities;
 /// </summary>
 public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHasDomainEvents
 {
+    public const string AdministratorDissolutionNotice = "该群已被系统管理员解散";
     private readonly List<IDomainEvent> _domainEvents = new();
     
     public string? Title { get; private set; }
@@ -23,6 +24,10 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
     public DateTime? LastMessageAt { get; private set; }
     public bool IsArchived { get; private set; }
     public bool IsGroupMuted { get; private set; }
+    public bool IsPermanentlyRestricted { get; private set; }
+    public DateTime? AdministrativeRestrictionUntil { get; private set; }
+    public string? AdministrativeRestrictionReason { get; private set; }
+    public Guid? DissolvedByAdministratorId { get; private set; }
     public string? Announcement { get; private set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
@@ -115,8 +120,13 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         UpdatedAt = DateTime.UtcNow;
     }
 
-    public string? GetSpeechRestriction(ConversationMember member)
+    public bool IsAdministrativelyRestrictedAt(DateTime utcNow) =>
+        IsPermanentlyRestricted || AdministrativeRestrictionUntil > utcNow;
+
+    public string? GetSpeechRestriction(ConversationMember member, DateTime utcNow)
     {
+        if (Type == ConversationType.Group && IsAdministrativelyRestrictedAt(utcNow))
+            return "该群已被系统管理员封控，暂时无法发送消息";
         if (Type != ConversationType.Group || CreatorId == member.UserId)
         {
             return null;
@@ -254,12 +264,44 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
         {
             throw new InvalidOperationException("只有群主可以解散群聊");
         }
+        return CreateDissolutionNotice(operatorId, "群主已解散该群聊");
+    }
+
+    public Message DissolveByAdministrator(Guid administratorId)
+    {
+        if (Type != ConversationType.Group || administratorId == Guid.Empty || IsDeleted)
+            throw new InvalidOperationException("群聊不存在或已解散");
+        DissolvedByAdministratorId = administratorId;
+        return CreateDissolutionNotice(administratorId, AdministratorDissolutionNotice);
+    }
+
+    public bool SetAdministrativeRestriction(bool permanent, DateTime? until, string? reason, DateTime utcNow)
+    {
+        if (Type != ConversationType.Group || IsDeleted)
+            throw new InvalidOperationException("群聊不存在或已解散");
+        if (until.HasValue && (permanent || until <= utcNow))
+            throw new ArgumentException("封控到期时间无效", nameof(until));
+
+        reason = permanent || until.HasValue ? reason?.Trim() : null;
+        if (string.IsNullOrEmpty(reason)) reason = null;
+        if (IsPermanentlyRestricted == permanent && AdministrativeRestrictionUntil == until && AdministrativeRestrictionReason == reason)
+            return false;
+
+        IsPermanentlyRestricted = permanent;
+        AdministrativeRestrictionUntil = until;
+        AdministrativeRestrictionReason = reason;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    private Message CreateDissolutionNotice(Guid operatorId, string content)
+    {
         if (IsDeleted)
         {
             throw new InvalidOperationException("群聊已解散");
         }
         var notice = Message.Create(Id, operatorId, AllocateNextMessageSequence(), MessageType.System,
-            "群主已解散该群聊", null, null);
+            content, null, null);
         notice.MarkAsSent();
         ApplyLastMessage(notice);
         SoftDelete();

@@ -5,6 +5,8 @@ namespace IMApp.Application.DTOs.Responses;
 /// </summary>
 public class UserResponse
 {
+    public bool IsExternalAccount { get; set; }
+    public List<string> ExternalProviders { get; set; } = new();
     public Guid Id { get; set; }
     public string Username { get; set; } = string.Empty;
     public string? Nickname { get; set; }

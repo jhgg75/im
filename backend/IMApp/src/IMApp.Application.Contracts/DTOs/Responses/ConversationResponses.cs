@@ -39,6 +39,7 @@ public class ConversationMemberResponse
 /// </summary>
 public class ConversationListItemResponse
 {
+    public bool DissolvedByAdministrator { get; set; }
     public bool IsDissolved { get; set; }
     public List<GroupAvatarMemberResponse> AvatarMembers { get; set; } = new();
     public Guid Id { get; set; }
@@ -71,6 +72,10 @@ public class ConversationListItemResponse
 /// </summary>
 public class ConversationDetailResponse : ConversationResponse
 {
+    public bool DissolvedByAdministrator { get; set; }
+    public bool IsAdministrativelyRestricted { get; set; }
+    public DateTime? AdministrativeRestrictionUntil { get; set; }
+    public long? AdministrativeRestrictionRemainingMs { get; set; }
     public bool IsDissolved { get; set; }
     public bool IsGroupMuted { get; set; }
     public string? SpeechRestriction { get; set; }

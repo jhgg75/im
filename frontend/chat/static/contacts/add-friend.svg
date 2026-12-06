@@ -4,10 +4,4 @@
   <path d="M16 49.5C16 42.0442 22.0442 36 29.5 36H30.5C37.9558 36 44 42.0442 44 49.5V51H16V49.5Z" fill="white"/>
   <path d="M53 22V30" stroke="white" stroke-width="4" stroke-linecap="round"/>
   <path d="M49 26H57" stroke="white" stroke-width="4" stroke-linecap="round"/>
-  <defs>
-    <linearGradient id="paint0_linear" x1="36" y1="0" x2="36" y2="72" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#77D991"/>
-      <stop offset="1" stop-color="#43C46E"/>
-    </linearGradient>
-  </defs>
 </svg>

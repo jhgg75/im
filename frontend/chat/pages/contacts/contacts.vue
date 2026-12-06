@@ -66,7 +66,7 @@
                 <view v-else class="desktop-detail-content">
                     <view class="detail-profile">
                         <view class="directory-avatar detail-avatar"><GroupAvatar v-if="selectedDirectoryType === 'group'" :members="selectedDirectoryItem.avatarMembers || []" :label="directoryPerson.name" /><image v-else-if="directoryPerson.avatar" :src="directoryPerson.avatar" mode="aspectFill" /><text v-else>{{ getAvatarText(directoryPerson.name) }}</text></view>
-                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text v-if="selectedDirectoryType === 'group'" class="detail-account">{{ $ui('群聊') }}</text><CopyableAccount v-else :account="directoryPerson.username || ''" /></view>
+                        <view class="detail-profile-main"><text class="detail-name">{{ directoryPerson.name }}</text><text v-if="selectedDirectoryType === 'group'" class="detail-account">{{ $ui('群聊') }}</text><template v-else><CopyableAccount :account="directoryPerson.username || ''" /><AccountProviderBadge :providers="directoryPerson.externalProviders || []" /></template></view>
                     </view>
                     <template v-if="selectedDirectoryType === 'request'">
                         <view class="detail-info-row"><text class="detail-label">{{ $ui('申请类型') }}</text><text>{{ selectedDirectoryItem.received ? $ui('收到的申请') : $ui('我发出的申请') }}</text></view>
@@ -218,6 +218,7 @@ import GroupAvatar from '@/components/GroupAvatar.vue';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 import CopyableAccount from '@/components/CopyableAccount.vue';
+import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
 // #endif
 import { contactApi, conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
 import { formatProfileRegion } from '@/utils/userProfile.js';
@@ -229,7 +230,7 @@ import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
 
 export default {
     // #ifdef H5
-    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar, CopyableAccount },
+    components: { DesktopRailProfile, AddFriendDialog, CreateGroupDialog, GroupAvatar, CopyableAccount, AccountProviderBadge },
     // #endif
     data() {
         return {
@@ -405,7 +406,7 @@ export default {
             this.contactProfileError = '';
             try {
                 const profile = await userApi.getProfileCard(item.contactUserId || item.userId || item.id);
-                if (version === this.groupDetailRequest) this.selectedDirectoryItem = { ...this.selectedDirectoryItem, country: profile.country, region: profile.region };
+                if (version === this.groupDetailRequest) this.selectedDirectoryItem = { ...this.selectedDirectoryItem, country: profile.country, region: profile.region, externalProviders: profile.externalProviders };
             } catch (error) {
                 if (version === this.groupDetailRequest) this.contactProfileError = error.message || '地区资料加载失败';
             } finally {

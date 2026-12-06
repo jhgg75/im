@@ -194,9 +194,17 @@ public class AuthAppService : ApplicationService, IAuthService
             return OperationResult.ErrorResult("用户不存在");
         }
 
+        if (user.IsExternalAccount())
+            throw new IMApp.Domain.Exceptions.ForbiddenException("第三方授权账号不支持修改密码");
+
         if (!_identityService.VerifyPassword(request.CurrentPassword, user.PasswordHash, user.Salt))
         {
             return OperationResult.ErrorResult("当前密码错误");
+        }
+
+        if (_identityService.VerifyPassword(request.NewPassword, user.PasswordHash, user.Salt))
+        {
+            return OperationResult.ErrorResult("新密码不能与原密码相同");
         }
 
         var sessions = new[] { user.PcSessionId, user.MobileSessionId }

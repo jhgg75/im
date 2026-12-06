@@ -7,12 +7,14 @@ using IMApp.EntityFrameworkCore.Services;
 
 namespace IMApp.HttpApi.Host.Media;
 
-public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfiguration configuration, MessageContentProtector protector) : IMessageMediaStore
+public sealed partial class MessageMediaStore(IWebHostEnvironment environment, IConfiguration configuration, MessageContentProtector protector)
+    : IMessageMediaStore, IChunkedMessageUploadStore
 {
     private const int BlockSize = 64 * 1024;
     private const int HeaderSize = sizeof(long) + MessageContentProtector.BlockOverhead;
     private static readonly string[] Categories = ["images", "videos", "audios", "files"];
     private readonly SemaphoreSlim[] _indexLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private readonly MessageContentProtector _mediaProtector = protector;
     private readonly string _root = configuration["ChatEncryption:MediaPath"]
         ?? Path.Combine(environment.ContentRootPath, "data", "message-media");
 
@@ -49,7 +51,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
                         throw new InvalidDataException("聊天附件超出大小限制");
                     }
                     hash.AppendData(buffer, 0, size);
-                    await target.WriteAsync(protector.ProtectBytes(buffer.AsSpan(0, size), AssociatedData(identity, index)), cancellationToken);
+                    await target.WriteAsync(_mediaProtector.ProtectBytes(buffer.AsSpan(0, size), AssociatedData(identity, index)), cancellationToken);
                 }
 
                 if (length == 0)
@@ -67,7 +69,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
                 var header = new byte[sizeof(long)];
                 BinaryPrimitives.WriteInt64LittleEndian(header, length);
                 target.Position = 0;
-                await target.WriteAsync(protector.ProtectBytes(header, AssociatedData(identity, -1)), cancellationToken);
+                await target.WriteAsync(_mediaProtector.ProtectBytes(header, AssociatedData(identity, -1)), cancellationToken);
             }
             System.IO.File.Move(temporaryPath, path, overwrite: true);
             return new StoredMediaUpload(name, length, digest, false);
@@ -100,7 +102,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
             var temporary = index + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                await File.WriteAllTextAsync(temporary, protector.Protect(JsonSerializer.Serialize(saved), IndexPurpose(owner, category, extension, saved.Sha256)), cancellationToken);
+                await File.WriteAllTextAsync(temporary, _mediaProtector.Protect(JsonSerializer.Serialize(saved), IndexPurpose(owner, category, extension, saved.Sha256)), cancellationToken);
                 File.Move(temporary, index, true);
                 committed = true;
             }
@@ -139,7 +141,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
         }
         await using var indexStream = new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, true);
         using var indexReader = new StreamReader(indexStream);
-        var saved = JsonSerializer.Deserialize<StoredMediaUpload>(protector.Unprotect(await indexReader.ReadToEndAsync(cancellationToken), IndexPurpose(owner, category, extension, hash)));
+        var saved = JsonSerializer.Deserialize<StoredMediaUpload>(_mediaProtector.Unprotect(await indexReader.ReadToEndAsync(cancellationToken), IndexPurpose(owner, category, extension, hash)));
         if (saved == null || saved.Sha256 != hash || saved.Size != size || !saved.Name.StartsWith($"{owner:N}_", StringComparison.Ordinal) ||
             !MessageMediaName.IsValid(category, saved.Name) || !File.Exists(GetPath(category, saved.Name)))
         {
@@ -167,7 +169,7 @@ public sealed class MessageMediaStore(IWebHostEnvironment environment, IConfigur
         var file = System.IO.File.OpenRead(path);
         try
         {
-            return new EncryptedMediaStream(file, protector, $"{category}/{name}");
+            return new EncryptedMediaStream(file, _mediaProtector, $"{category}/{name}");
         }
         catch
         {

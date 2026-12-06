@@ -3,9 +3,12 @@ import type { AxiosResponse } from '@vben/request';
 import { endSession, session } from './session';
 import type { AdministratorSession } from './session';
 export interface Page<T> { items: T[]; totalCount: number; totalPages: number; pageNumber: number; pageSize: number }
-export interface User { id: string; username: string; nickname: null | string; createdAt: string; lastSeenAt: null | string; permanentlySuspended: boolean; suspendedUntil: null | string; suspensionReason: null | string; isAdministrator: boolean }
-export interface Group { id: string; title: null | string; creator: null | string; memberCount: number; createdAt: string }
-export interface Overview { users: number; groups: number; messages: number }
+export interface User { id: string; username: string; nickname: null | string; createdAt: string; lastSeenAt: null | string; permanentlySuspended: boolean; suspendedUntil: null | string; suspensionReason: null | string; isAdministrator: boolean; isExternalAccount: boolean; registrationSource: 'github' | 'gitee' | 'password' }
+export interface Group { id: string; title: null | string; creator: null | string; memberCount: number; createdAt: string; isAdministrativelyRestricted: boolean; isPermanentlyRestricted: boolean; administrativeRestrictionUntil: null | string; administrativeRestrictionReason: null | string }
+export interface Announcement { id: string; revision: string; title: string; content: string; isPublished: boolean; createdAt: string; updatedAt: string; publishedAt: null | string }
+export interface AnnouncementContent { title: string; content: string }
+export interface OverviewActivityDay { date: string; users: number; groups: number; messages: number }
+export interface Overview { users: number; groups: number; messages: number; activity?: OverviewActivityDay[] }
 export interface Feedback { id: string; username: string; nickname: null | string; content: string; clientVersion: string; status: number; adminNote: string; revision: string; createdAt: string }
 export interface Release { id: string; version: string; notes: string; isPublished: boolean; wasPublished: boolean; publishedAt: null | string; installerName: string; installerSize: number; blockmapSize: number }
 export interface Result { success: boolean; message: string }
@@ -40,17 +43,25 @@ async function request<T>(path: string, options: { method?: string; body?: objec
 }
 const query = (values: Query) => new URLSearchParams(Object.entries(values).map(([k,v]) => [k, String(v)]));
 const userPath = (id: string) => `/users/${encodeURIComponent(id)}`;
+const announcementPath = (id: string) => `/announcements/${encodeURIComponent(id)}`;
 export const administration = {
   login: (body: { username: string; password: string }) => request<AdministratorSession>('/auth/login', { method: 'POST', body, anonymous: true }),
   overview: (signal?: AbortSignal) => request<Overview>('/overview', { signal }),
   users: (filters: Query, signal: AbortSignal) => request<Page<User>>(`/users?${query(filters)}`, { signal }),
   groups: (filters: Query, signal: AbortSignal) => request<Page<Group>>(`/groups?${query(filters)}`, { signal }),
+  dissolveGroup: (id: string) => request<Result>(`/groups/${encodeURIComponent(id)}/dissolve`, { method: 'POST' }),
+  restrictGroup: (id: string, body: { mode: 'none' | 'temporary' | 'permanent'; hours: null | number; reason: null | string }) => request<Result>(`/groups/${encodeURIComponent(id)}/restriction`, { method: 'PUT', body }),
   rename: (kind: 'groups' | 'users', id: string, name: string) => request<Result>(`/${kind}/${encodeURIComponent(id)}/${kind === 'users' ? 'nickname' : 'title'}`, { method: 'PUT', body: { name } }),
   suspend: (id: string, body: { mode: string; hours: null | number; reason: null | string }) => request<Result>(`${userPath(id)}/suspension`, { method: 'PUT', body }),
   resetPassword: (id: string, newPassword: string, confirmPassword: string) => request<Result>(`${userPath(id)}/password`, { method: 'PUT', body: { newPassword, confirmPassword } }),
   changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) => request<Result>('/account/password', { method: 'PUT', body: { currentPassword, newPassword, confirmPassword } }),
   feedback: (filters: Query, signal: AbortSignal) => request<Page<Feedback>>(`/feedback?${query(filters)}`, { signal }),
   handleFeedback: (id: string, body: { status: number; adminNote: string; revision: string }) => request<{ success: boolean }>(`/feedback/${encodeURIComponent(id)}`, { method: 'PUT', body }),
+  announcements: (filters: Query, signal: AbortSignal) => request<Page<Announcement>>(`/announcements?${query(filters)}`, { signal }),
+  createAnnouncement: (body: AnnouncementContent) => request<Announcement>('/announcements', { method: 'POST', body }),
+  editAnnouncement: (id: string, body: AnnouncementContent & { revision: string }) => request<Announcement>(announcementPath(id), { method: 'PUT', body }),
+  publishAnnouncement: (id: string, body: { isPublished: boolean; revision: string }) => request<Announcement>(`${announcementPath(id)}/publication`, { method: 'PUT', body }),
+  deleteAnnouncement: (id: string, revision: string) => request<Result>(`${announcementPath(id)}?${query({ revision })}`, { method: 'DELETE' }),
   releases: (filters: Query, signal: AbortSignal) => request<Page<Release>>(`/desktop-releases?${query(filters)}`, { signal }),
   createRelease: (body: { version: string; notes: string }) => request<Release>('/desktop-releases', { method: 'POST', body }),
   uploadRelease: (id: string, kind: 'blockmap' | 'installer', file: File, signal: AbortSignal) => {

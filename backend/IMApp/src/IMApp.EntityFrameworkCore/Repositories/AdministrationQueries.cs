@@ -9,14 +9,44 @@ namespace IMApp.EntityFrameworkCore.Repositories;
 
 public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> provider) : IAdministrationQueries
 {
+    private const int ActivityDays = 14;
+    private const int BeijingOffsetHours = 8;
+
     public async Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken)
     {
         var db = await provider.GetDbContextAsync();
+        var users = db.Users.Where(x => !x.IsDeleted);
+        var groups = db.Conversations.Where(x => !x.IsDeleted && x.Type == ConversationType.Group);
+        var messages = db.Messages.Where(x => !x.IsDeleted && !x.Conversation.IsDeleted);
+
+        var firstDay = DateTime.UtcNow.AddHours(BeijingOffsetHours).Date.AddDays(1 - ActivityDays);
+        var startUtc = firstDay.AddHours(-BeijingOffsetHours);
+        var endUtc = startUtc.AddDays(ActivityDays);
+        var dailyUsers = await CountActivityAsync(users.Select(x => x.CreatedAt), startUtc, endUtc, cancellationToken);
+        var dailyGroups = await CountActivityAsync(groups.Select(x => x.CreatedAt), startUtc, endUtc, cancellationToken);
+        var dailyMessages = await CountActivityAsync(messages.Select(x => x.CreatedAt), startUtc, endUtc, cancellationToken);
+
+        var activity = new List<AdministrationActivityDay>(ActivityDays);
+        for (var offset = 0; offset < ActivityDays; offset++)
+        {
+            var day = firstDay.AddDays(offset);
+            activity.Add(new AdministrationActivityDay(DateOnly.FromDateTime(day),
+                dailyUsers.GetValueOrDefault(day), dailyGroups.GetValueOrDefault(day), dailyMessages.GetValueOrDefault(day)));
+        }
+
         return new AdministrationOverview(
-            await db.Users.CountAsync(x => !x.IsDeleted, cancellationToken),
-            await db.Conversations.CountAsync(x => !x.IsDeleted && x.Type == ConversationType.Group, cancellationToken),
-            await db.Messages.LongCountAsync(x => !x.IsDeleted && !x.Conversation.IsDeleted, cancellationToken));
+            await users.CountAsync(cancellationToken),
+            await groups.CountAsync(cancellationToken),
+            await messages.LongCountAsync(cancellationToken),
+            activity);
     }
+
+    private static Task<Dictionary<DateTime, long>> CountActivityAsync(
+        IQueryable<DateTime> timestamps, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken) =>
+        timestamps.Where(createdAt => createdAt >= startUtc && createdAt < endUtc)
+            .GroupBy(createdAt => createdAt.AddHours(BeijingOffsetHours).Date)
+            .Select(day => new { Date = day.Key, Count = day.LongCount() })
+            .ToDictionaryAsync(day => day.Date, day => day.Count, cancellationToken);
 
     public async Task<AdministrationResult<ManagedUser>> GetUsersAsync(AdministrationQuery request, CancellationToken cancellationToken)
     {
@@ -30,11 +60,13 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
 
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Select(x => new ManagedUser(x.Id, x.Username, x.Nickname, x.CreatedAt, x.LastSeenAt,
-                x.PermanentlySuspended, x.SuspendedUntil, x.SuspensionReason, false)), request, cancellationToken);
+                x.PermanentlySuspended, x.SuspendedUntil, x.SuspensionReason, false, x.GitHubUserId.HasValue || x.GiteeUserId.HasValue,
+                x.GitHubUserId.HasValue ? "github" : x.GiteeUserId.HasValue ? "gitee" : "password")), request, cancellationToken);
     }
 
     public async Task<AdministrationResult<ManagedGroup>> GetGroupsAsync(AdministrationQuery request, CancellationToken cancellationToken)
     {
+        var now = DateTime.UtcNow;
         var db = await provider.GetDbContextAsync();
         var query = db.Conversations.Where(x => !x.IsDeleted && x.Type == ConversationType.Group);
         var keyword = request.Keyword?.Trim();
@@ -45,7 +77,9 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
 
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Select(x => new ManagedGroup(x.Id, x.Title, x.Creator == null ? null : x.Creator.Username,
-                x.Members.Count(member => !member.IsDeleted), x.CreatedAt)), request, cancellationToken);
+                x.Members.Count(member => !member.IsDeleted), x.CreatedAt,
+                x.IsPermanentlyRestricted || (x.AdministrativeRestrictionUntil.HasValue && x.AdministrativeRestrictionUntil.Value > now),
+                x.IsPermanentlyRestricted, x.AdministrativeRestrictionUntil, x.AdministrativeRestrictionReason)), request, cancellationToken);
     }
 
     private static async Task<AdministrationResult<T>> ReadPageAsync<T>(

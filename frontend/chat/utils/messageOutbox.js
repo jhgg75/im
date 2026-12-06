@@ -2,18 +2,11 @@ import { reactive } from 'vue';
 import { messageApi } from './api.js';
 import { getBaseUrl, getToken, getUserInfo } from './request.js';
 import { rememberLiveMessage } from './desktopCache.js';
+import { createClientId } from './clientId.js';
 
 const outboxes = new Map();
 
-export function createClientMessageId() {
-    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-    const bytes = new Uint8Array(16);
-    if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
-    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
-    const value = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-    return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
-}
+export function createClientMessageId() { return createClientId(); }
 
 // Accepted messages keep their own snapshot, independently of the editor or mounted panel.
 export function createMessageOutbox({ send, canSend, onSent }) {

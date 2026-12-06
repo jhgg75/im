@@ -32,15 +32,6 @@ public class RegisterRequest
 }
 
 /// <summary>
-/// 修改密码请求
-/// </summary>
-public class ChangePasswordRequest
-{
-    public string CurrentPassword { get; set; } = string.Empty;
-    public string NewPassword { get; set; } = string.Empty;
-}
-
-/// <summary>
 /// 刷新Token请求
 /// </summary>
 public class RefreshTokenRequest

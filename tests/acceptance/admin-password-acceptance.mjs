@@ -13,16 +13,17 @@ const work = await fs.mkdtemp(path.resolve('.dbg/admin-password-'));
 const reservation = net.createServer(); await new Promise(done => reservation.listen(0, '127.0.0.1', done));
 const base = `http://127.0.0.1:${reservation.address().port}`; await new Promise(done => reservation.close(done));
 const dbFile = path.join(work, 'test.db');
+const mediaRoot = path.join(work, 'media');
 const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production', ASPNETCORE_URLS: base, DatabaseProvider: 'SQLite', Networking__InsecureHttpOrigin: base,
-  ConnectionStrings__DefaultConnection: `Data Source=${dbFile}`, ChatEncryption__MediaPath: path.join(work, 'media'),
+  ConnectionStrings__DefaultConnection: `Data Source=${dbFile}`, ChatEncryption__MediaPath: mediaRoot,
   ChatEncryption__Key: randomBytes(32).toString('base64'), Jwt__Key: randomBytes(48).toString('base64') };
 const dll = path.resolve(process.env.IM_TEST_API_DLL || 'backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll');
 let host, checks = 0;
 const connections = [], secrets = [];
 const password = () => { const value = `QA_${randomBytes(20).toString('base64url')}!9`; secrets.push(value); return value; };
-async function start() {
+async function start(apiDll = dll) {
   const log = createWriteStream(path.join(work, 'host.log'), { flags: 'a' });
-  host = spawn('dotnet', [dll], { cwd: work, env, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
+  host = spawn('dotnet', [apiDll], { cwd: work, env, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
   host.stdout.pipe(log, { end: false }); host.stderr.pipe(log, { end: false }); host.once('exit', () => log.end());
   for (let i = 0; i < 240; i++) {
     try { if ((await fetch(`${base}/api/auth/github/status`)).ok) return; } catch {}
@@ -56,14 +57,46 @@ async function connect(actor) {
 }
 async function until(condition) { for (let i = 0; i < 160; i++) { if (condition()) return; await new Promise(done => setTimeout(done, 30)); } throw Error('Realtime logout did not arrive'); }
 async function check(name, run) { await run(); checks++; console.log(`PASS: ${name}`); }
+function setExpiry(groupId, value) {
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec('PRAGMA busy_timeout=4000');
+    const result = db.prepare('UPDATE Conversations SET AdministrativeRestrictionUntil = ? WHERE upper(Id) = ?')
+      .run(value.toISOString().replace('T', ' ').replace('Z', ''), groupId.toUpperCase());
+    assert.equal(result.changes, 1);
+  } finally { db.close(); }
+}
 try {
-  await start();
+  await start(process.env.IM_TEST_LEGACY_API_DLL || dll);
   const manager = await actor('验收管理员'), second = await actor('备用管理员'), user = await actor('密码重置验收用户'), removed = await actor('已删除的验收用户');
-  await stop(); env.Administration__UserIds = `${manager.userId},${second.userId}`; await start();
+  const externalActors = [{ ...await actor('GitHub 来源验收'), provider: 'github' }, { ...await actor('Gitee 来源验收'), provider: 'gitee' }];
+  const legacyGroup = await api(user, '/api/conversations/group', { title: '升级前群聊', initialMembers: [manager.userId] });
+  await stop();
+  const seed = new DatabaseSync(dbFile);
+  try { for (const [index, external] of externalActors.entries()) seed.prepare(`UPDATE Users SET ${external.provider === 'github' ? 'GitHubUserId' : 'GiteeUserId'} = ? WHERE Id = ?`).run(910000001 + index, external.userId.toUpperCase()); }
+  finally { seed.close(); }
+  env.Administration__UserIds = `${manager.userId},${second.userId}`; await start();
   const admin = await adminLogin(manager), adminOther = await adminLogin(second), adminDuplicate = await adminLogin(manager);
+  await check('upgrading an existing group preserves members and defaults to unrestricted operation', async () => {
+    const detail = await api(user, '/api/conversations/' + legacyGroup.id);
+    assert.equal(detail.isAdministrativelyRestricted, false); assert.equal(detail.members.length, 2);
+  });
   const resetRoute = `/api/admin/users/${user.userId}/password`;
   const newUserPassword = password(), newAdminPassword = password();
   const replacement = { newPassword: newUserPassword, confirmPassword: newUserPassword };
+  await check('GitHub and Gitee accounts expose their source but cannot change passwords through client or admin APIs', async () => {
+    for (const external of externalActors) {
+      const profile = await api(external, '/api/users/me'); assert.equal(profile.isExternalAccount, true); assert.deepEqual(profile.externalProviders, [external.provider]);
+      const detail = await api(external, '/api/users/' + external.userId + '/profile-card'); assert.deepEqual(detail.externalProviders, [external.provider]);
+      await api(external, '/api/auth/change-password', { currentPassword: external.password, newPassword: password() }, 'POST', 403);
+      await api(admin, '/api/admin/users/' + external.userId + '/password', replacement, 'PUT', 400);
+      await api(external, '/api/users/me');
+      const listed = (await api(admin, '/api/admin/users?pageSize=100')).items.find(row => row.id === external.userId);
+      assert.equal(listed.registrationSource, external.provider); assert(listed.isExternalAccount);
+    }
+    assert.equal((await api(manager, '/api/users/me')).isExternalAccount, false);
+    assert.equal((await api(admin, '/api/admin/users?pageSize=100')).items.find(row => row.id === manager.userId).registrationSource, 'password');
+  });
   await check('anonymous and ordinary chat tokens cannot reset passwords or change administrator credentials', async () => {
     for (const actor of [null, user, manager]) {
       await api(actor, resetRoute, replacement, 'PUT', 401);
@@ -128,10 +161,30 @@ try {
   });
   await check('chat-side password change also invalidates admin tokens and every device', async () => {
     const currentAdmin = await adminLogin(manager, newAdminPassword), pc = await login(manager, newAdminPassword), mobile = await login(manager, newAdminPassword, 'mobile');
-    const state = await connect(mobile), next = password();
+    const state = await connect(mobile), pcState = await connect(pc), next = password();
+    await api(null, '/api/auth/change-password', { currentPassword: newAdminPassword, newPassword: next }, 'POST', 401);
+    for (const body of [
+      { currentPassword: '', newPassword: next }, { currentPassword: newAdminPassword, newPassword: '' },
+      { currentPassword: newAdminPassword, newPassword: 'short' }, { currentPassword: newAdminPassword, newPassword: 'x'.repeat(65) },
+      { currentPassword: 'x'.repeat(1025), newPassword: next }, { currentPassword: newAdminPassword, newPassword: null },
+    ]) await api(pc, '/api/auth/change-password', body, 'POST', 400);
+    for (const body of [
+      { currentPassword: password(), newPassword: next }, { currentPassword: newAdminPassword, newPassword: newAdminPassword },
+    ]) {
+      const response = await fetch(base + '/api/auth/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pc.token }, body: JSON.stringify(body) });
+      assert.equal(response.status, 200); assert.equal((await response.json()).data.success, false);
+    }
+    await api(pc, '/api/users/me'); await api(mobile, '/api/users/me'); await api(currentAdmin, '/api/admin/overview');
+    assert(!state.closed && !pcState.closed, 'Invalid changes preserve both device sessions');
     await api(pc, '/api/auth/change-password', { currentPassword: newAdminPassword, newPassword: next, confirmPassword: next });
-    await until(() => state.closed);
+    await until(() => state.closed && pcState.closed && state.events.length && pcState.events.length);
     await api(currentAdmin, '/api/admin/overview', undefined, 'GET', 401);
+    for (const old of [pc, mobile]) {
+      await api(old, '/api/users/me', undefined, 'GET', 403);
+      await api(null, '/api/auth/refresh-token', { refreshToken: old.refreshToken }, 'POST', 403);
+    }
+    await login(manager, newAdminPassword, 'pc', 400); await login(manager, next); await login(manager, next, 'mobile');
+    await api(adminOther, '/api/admin/overview');
     manager.password = next;
   });
   await Promise.all(connections.map(c => c.stop())); await stop(); await start();
@@ -140,15 +193,24 @@ try {
     await adminLogin(manager, manager.password); await api(admin, '/api/admin/overview', undefined, 'GET', 401);
     await api(adminOther, '/api/admin/overview');
   });
+  await require('./administrative-groups.cjs')({ api, base, createActor: actor, admin: adminOther, check, start, stop, setExpiry });
+  await require('./system-announcements.cjs')({ api, base, createActor: actor, admin: adminOther, check });
+  if (process.argv.includes('--files')) {
+    const files = spawn(process.execPath, ['tests/acceptance/file-attachment-acceptance.mjs'], {
+      env: { ...process.env, IM_TEST_API_URL: base, IM_TEST_MEDIA_ROOT: mediaRoot }, windowsHide: true, stdio: 'inherit'
+    });
+    assert.equal(await new Promise(resolve => files.once('exit', resolve)), 0, 'Attachment acceptance');
+  }
   await check('stored rows and diagnostic logs never contain plaintext passwords', async () => {
     const db = new DatabaseSync(dbFile); let content;
     try { content = JSON.stringify(db.prepare('SELECT * FROM Users').all()); } finally { db.close(); }
     const logs = await fs.readFile(path.join(work, 'host.log'), 'utf8');
     for (const secret of secrets) { assert(!content.includes(secret)); assert(!logs.includes(secret)); }
   });
-  if (process.argv.includes('--ui')) await require('../../desktop/tests/admin-vben-smoke.cjs')({ base, manager, user: { ...user, password: newUserPassword }, second, api, admin: adminOther, work });
+  if (process.argv.includes('--ui')) await require('../../desktop/tests/admin-vben-smoke.cjs')({ base, manager, user: { ...user, password: newUserPassword }, second, api, admin: adminOther, work, externalActors });
+  if (process.argv.includes('--client-ui')) await require('../../desktop/tests/client-password-smoke.cjs')({ base, createActor: actor, api, work, externalActors, admin: adminOther, setExpiry });
   await check('every administrator list defaults to ten rows, with correct next-page boundaries', async () => {
-    for (const kind of ['users', 'groups', 'feedback', 'desktop-releases']) {
+    for (const kind of ['users', 'groups', 'announcements', 'feedback', 'desktop-releases']) {
       const result = await api(adminOther, '/api/admin/' + kind);
       assert.equal(result.pageSize, 10); assert.equal(result.pageNumber, 1); assert(result.items.length <= 10);
     }
@@ -156,7 +218,7 @@ try {
     for (let i = before.totalCount; i < 11; i++) await actor('分页验收用户 ' + (i + 1));
     const first = await api(adminOther, '/api/admin/users');
     const second = await api(adminOther, '/api/admin/users?pageNumber=2');
-    assert.equal(first.items.length, 10); assert.equal(second.items.length, 1);
+    assert.equal(first.items.length, 10); assert.equal(second.items.length, Math.min(10, first.totalCount - 10));
     assert(!first.items.some(user => second.items.some(other => other.id === user.id)));
   });
   console.log(`PASS: ${checks} isolated administrator/password scenarios; diagnostics ${work}`);
