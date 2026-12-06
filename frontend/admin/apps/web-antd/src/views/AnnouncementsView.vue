@@ -6,7 +6,6 @@ import { administration, type Announcement } from '../api';
 import { usePage } from '../composables/use-page';
 import { errorMessage, formatDate } from '../format';
 import ListPagination from '../components/ListPagination.vue';
-import PageHeading from '../components/PageHeading.vue';
 
 const keyword = ref('');
 const filter = ref('');
@@ -85,9 +84,6 @@ async function confirmAction() {
 
 <template>
   <section class="admin-page">
-    <PageHeading title="系统公告" description="维护显示在客户端会话列表顶部的公告" :loading="loading" @refresh="load">
-      <a-button type="primary" @click="openEditor()"><template #icon><Plus :size="15" /></template>新建公告</a-button>
-    </PageHeading>
     <a-alert v-if="error" :message="error" type="error" show-icon class="view-alert" />
     <div class="surface">
       <form class="search-toolbar" @submit.prevent="query">
@@ -97,6 +93,10 @@ async function confirmAction() {
         </div>
         <a-button type="primary" html-type="submit"><template #icon><Search :size="15" /></template>查询</a-button>
         <a-button @click="keyword = ''; query()"><template #icon><RotateCw :size="15" /></template>重置</a-button>
+        <div class="toolbar-actions">
+          <a-button :loading="loading" @click="load()"><template #icon><RotateCw :size="15" /></template>刷新</a-button>
+          <a-button type="primary" @click="openEditor()"><template #icon><Plus :size="15" /></template>新建公告</a-button>
+        </div>
       </form>
       <div class="table-wrap">
         <a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: 955 }"

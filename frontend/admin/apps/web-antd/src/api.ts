@@ -7,7 +7,8 @@ export interface User { id: string; username: string; nickname: null | string; c
 export interface Group { id: string; title: null | string; creator: null | string; memberCount: number; createdAt: string; isAdministrativelyRestricted: boolean; isPermanentlyRestricted: boolean; administrativeRestrictionUntil: null | string; administrativeRestrictionReason: null | string }
 export interface Announcement { id: string; revision: string; title: string; content: string; isPublished: boolean; createdAt: string; updatedAt: string; publishedAt: null | string }
 export interface AnnouncementContent { title: string; content: string }
-export interface Overview { users: number; groups: number; messages: number }
+export interface OverviewActivityDay { date: string; users: number; groups: number; messages: number }
+export interface Overview { users: number; groups: number; messages: number; activity?: OverviewActivityDay[] }
 export interface Feedback { id: string; username: string; nickname: null | string; content: string; clientVersion: string; status: number; adminNote: string; revision: string; createdAt: string }
 export interface Release { id: string; version: string; notes: string; isPublished: boolean; wasPublished: boolean; publishedAt: null | string; installerName: string; installerSize: number; blockmapSize: number }
 export interface Result { success: boolean; message: string }
