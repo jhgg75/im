@@ -71,14 +71,35 @@ module.exports = async ({ base, manager, user, second, api, admin, work, externa
     await passwordInput.fill(manager.password);
     await page.getByRole('checkbox',{name:'记住账号',exact:true}).check();
     await passwordInput.press('Enter');
-    await page.getByRole('heading',{name:'系统概览',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'近期趋势',exact:true}).waitFor();
     assert.equal(loginCalls,2);
     assert.equal(await page.evaluate(()=>localStorage.getItem(`REMEMBER_ME_USERNAME_${location.hostname}`)),manager.username);
     assert.equal(await page.evaluate(secret=>Object.values(localStorage).some(value=>value.includes(secret)),manager.password),false);
-    await page.locator('.metric-card strong').first().waitFor();
-    assert.equal(await page.locator('.metric-card').count(),3);
+    const charts = page.locator('.overview-trend');
+    await charts.last().locator('svg').waitFor();
+    assert.equal(await charts.count(), 3);
+    const overview = await api(admin, '/api/admin/overview');
+    const metricKeys = ['users', 'groups', 'messages'];
+    assert.deepEqual(await page.locator('.metric-card strong').allTextContents(),
+      metricKeys.map(metric => new Intl.NumberFormat('zh-CN').format(overview[metric])));
+    for (const [index, metric] of metricKeys.entries()) {
+      const last = overview.activity.at(-1);
+      assert((await charts.nth(index).getAttribute('aria-label')).includes(last.date + ' ' + last[metric]));
+    }
+    assert.equal(await page.locator('.admin-page h1').count(), 0);
     await page.screenshot({path:path.join(work,'admin-overview.png')});
-    console.log('PASS UI: production Vben shell, administrator login and real overview data render');
+    await page.getByRole('button',{name:'dark',exact:true}).click();
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(() => [...document.querySelectorAll('.overview-trend')].every(chart => {
+      const svg = chart.querySelector('svg');
+      return svg && Math.abs(svg.getBoundingClientRect().width - chart.clientWidth) <= 1;
+    }));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.screenshot({path:path.join(work,'admin-overview-mobile-dark.png')});
+    await page.getByRole('button',{name:'light',exact:true}).click();
+    await page.setViewportSize({width:1440,height:1000});
+    console.log('PASS UI: production Vben shell and real overview charts render and resize in both themes');
     await page.goto(webBase+'/admin/users');
     await page.getByLabel('用户名 / 昵称').fill(user.username); await page.getByRole('button',{name:'查询',exact:true}).click();
     await page.mouse.move(0,0);
@@ -196,11 +217,13 @@ module.exports = async ({ base, manager, user, second, api, admin, work, externa
     }
     console.log('PASS UI: user/group editing, administrator protection, feedback handling, release draft and upload validation');
     await page.waitForTimeout(700); await page.setViewportSize({width:390,height:844}); await page.goto(webBase+'/admin/users');
-    await page.getByRole('heading',{name:'用户管理',exact:true}).waitFor();
+    await page.getByLabel('用户名 / 昵称').waitFor();
+    assert.equal(await page.locator('.admin-page h1').count(), 0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.screenshot({path:path.join(work,'admin-mobile.png')});
     await page.setViewportSize({width:1440,height:1000}); await page.goto(webBase+'/admin/account');
-    await page.getByRole('heading',{name:'账号安全',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'修改密码',exact:true}).waitFor();
+    assert.equal(await page.locator('.admin-page h1').count(), 0);
     const ownPassword='QA_'+randomBytes(20).toString('base64url')+'!9';
     await page.getByLabel('当前密码',{exact:true}).fill(manager.password); await page.getByLabel('新密码',{exact:true}).fill(ownPassword); await page.getByLabel('确认新密码',{exact:true}).fill(ownPassword);
     await page.getByRole('button',{name:'修改密码',exact:true}).click();

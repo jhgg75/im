@@ -6,13 +6,11 @@ import type { Group, User } from '../api';
 import { administration } from '../api';
 import { errorMessage, formatDate, initial, parseDate } from '../format';
 import { usePage } from '../composables/use-page';
-import PageHeading from '../components/PageHeading.vue';
 import ListPagination from '../components/ListPagination.vue';
 import PasswordFields from '../components/PasswordFields.vue';
 type Row = Group | User;
 const props = defineProps<{ kind: 'groups' | 'users' }>();
 const isUsers = computed(() => props.kind === 'users');
-const title = computed(() => isUsers.value ? '用户管理' : '群聊管理');
 const input = ref(''), keyword = ref('');
 const { rows, total, page, pageSize, loading, error, load, search, paginate } = usePage<Row>(
   (query, signal) => props.kind === 'users' ? administration.users(query, signal) : administration.groups(query, signal), () => ({ keyword: keyword.value }),
@@ -116,12 +114,12 @@ watch(() => props.kind, () => { editing.value = null; closePassword(); suspended
 </script>
 <template>
   <section class="admin-page">
-    <PageHeading :title="title" :description="isUsers ? '查看用户信息，管理账号状态与登录密码' : '查看群聊与成员，管理群聊封控、解封和解散'" :loading="loading" @refresh="load" />
     <a-alert v-if="error" :message="error" type="error" show-icon class="view-alert" />
     <div class="surface">
       <form class="search-toolbar" @submit.prevent="query">
         <div class="search-field"><label for="directory-keyword">{{ isUsers ? '用户名 / 昵称' : '群聊名称' }}</label><a-input id="directory-keyword" v-model:value="input" class="search-keyword" :placeholder="isUsers ? '搜索用户名或昵称' : '搜索群聊名称'" :maxlength="100" allow-clear /></div>
         <a-button type="primary" html-type="submit"><template #icon><Search :size="15" /></template>查询</a-button><a-button @click="clear"><template #icon><RotateCw :size="15" /></template>重置</a-button>
+        <div class="toolbar-actions"><a-button :loading="loading" @click="load()"><template #icon><RotateCw :size="15" /></template>刷新</a-button></div>
       </form>
       <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: 1115 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : keyword ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
         <template #bodyCell="{ column, record, text }">

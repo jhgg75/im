@@ -1,12 +1,9 @@
 :root { font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; }
 .admin-page { padding: 24px; min-width: 0; }
-.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-.page-heading h1 { font-size: 22px; line-height: 1.5; font-weight: 650; margin: 0; color: hsl(var(--foreground)); }
-.page-heading p { margin: 4px 0 0; color: hsl(var(--muted-foreground)); line-height: 1.6; font-size: 13px; }
-.heading-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .surface { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 8px; }
 .search-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; padding: 20px; border-bottom: 1px solid hsl(var(--border)); }
+.toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .search-toolbar .search-field { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
 .search-field > label { font-size: 13px; color: hsl(var(--muted-foreground)); }
 .search-keyword { width: 280px; max-width: 100%; }
@@ -33,12 +30,10 @@
 .ant-modal { max-width: calc(100vw - 32px); }
 @media (max-width: 767px) {
  .admin-page { padding: 16px 12px; }
- .page-heading { align-items: flex-start; flex-direction: column; }
- .page-heading h1 { font-size: 20px; }
- .heading-actions { align-self: flex-end; }
  .search-toolbar { padding: 14px; }
  .search-keyword { width: 100%; }
- .search-toolbar .search-field { flex: 1 1 100%; }
+ .toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
+.search-toolbar .search-field { flex: 1 1 100%; }
  .table-wrap { padding: 0 12px; }
  .list-pagination { justify-content: flex-start; padding: 16px 12px; }
  .account-card { padding: 18px; }

@@ -36,6 +36,18 @@ module.exports = async ({ api, base, createActor, admin, check, start, stop, set
         const group = await api(owner, '/api/conversations/group', { title: '管理员群管验收', initialMembers: [member.userId, offline.userId, removed.userId] });
         const ownerEvents = await connect(owner), memberEvents = await connect(member), outsiderEvents = await connect(outsider);
         const first = await wire(owner, '/api/messages', 'send', text(group.id, '封控期间应保留的历史记录'));
+        await check('overview reports 14 Beijing calendar days of real registrations, groups and messages to administrators only', async () => {
+            await api(null, '/api/admin/overview', undefined, 'GET', 401);
+            await api(owner, '/api/admin/overview', undefined, 'GET', 401);
+            const overview = await api(admin, '/api/admin/overview');
+            const beijingDate = value => new Date(Date.parse(value) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+            assert.equal(overview.activity.length, 14);
+            assert.equal(overview.activity.at(-1).date, beijingDate(new Date().toISOString()));
+            assert(overview.activity.some(day => day.users > 0));
+            assert(overview.activity.find(day => day.date === beijingDate(group.createdAt)).groups > 0);
+            assert(overview.activity.find(day => day.date === beijingDate(first.createdAt)).messages > 0);
+            assert.deepEqual(Object.values(overview.activity[0]).slice(1), [0, 0, 0]);
+        });
         await check('group moderation accepts only authenticated administration sessions, never ordinary chat tokens', async () => {
             for (const actor of [null, owner, member]) {
                 await api(actor, route(group.id) + '/restriction', { isRestricted: true }, 'PUT', 401);
