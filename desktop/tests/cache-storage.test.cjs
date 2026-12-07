@@ -109,7 +109,11 @@ test('Automatic download switch, exact threshold, stale recalls, hostile URLs an
 test('A file lying about its size cannot exceed the automatic limit, and queued reads resume against the relocated store', async () => {
     const f=await setup(),userId=randomUUID(),conversationId=randomUUID(),data=Buffer.alloc(2*1024*1024,7);
     const safeStorage={isEncryptionAvailable:()=>true,encryptString:value=>Buffer.from(value),decryptString:value=>value.toString()};
-    const controller=createDesktopChatCache({root:f.root,storage:f.storage,safeStorage,getOrigin:()=> 'https://size.test',nativeImage:{},fetch:async url=>url.endsWith('/api/users/me')?Response.json({success:true,data:{id:userId}}):new Response(data)});
+    const controller=createDesktopChatCache({root:f.root,storage:f.storage,safeStorage,getOrigin:()=> 'https://size.test',nativeImage:{},fetch:async url=>{
+        if(url.endsWith('/api/users/me'))return Response.json({success:true,data:{id:userId}});
+        if(url.endsWith('/api/messages/retention'))return Response.json({success:true,data:{serverTimeUtc:new Date().toISOString(),cacheValidUntilUtc:new Date(Date.now()+120000).toISOString(),purgedBeforeUtc:null}});
+        return new Response(data);
+    }});
     const handle=await controller.open('size-test-token-'.repeat(4));await controller.configureStorage(handle,{autoDownload:true,autoDownloadMB:1});
     await assert.rejects(controller.file(handle,{id:randomUUID(),conversationId,size:1,url:'/api/messages/media/size_ticket',automatic:true}),/上限/);
     assert.equal((await controller.stats(handle)).categories.files.entries,0);

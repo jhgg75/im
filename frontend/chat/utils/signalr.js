@@ -1,4 +1,5 @@
 import { getBaseUrl, getToken } from './request.js';
+import { ensureChatRetention, lockChatHistory, filterRetainedMessages } from './chatRetention.js';
 import { normalizeChatMessage, openChatEnvelope } from './chatWire.js';
 import { resetLiveHistory, rememberLiveMessage, rememberMessageRecall, invalidateLiveConversation, cacheReceivedFiles } from './desktopCache.js';
 
@@ -34,6 +35,8 @@ class SignalRManager {
         this.connection.on('ReceiveMessage', async (envelope) => {
             try {
                 const message = normalizeChatMessage(await openChatEnvelope('realtime', envelope));
+                await ensureChatRetention();
+                if (!filterRetainedMessages([message]).length) return;
                 rememberLiveMessage(message);
                 cacheReceivedFiles([message]);
                 this.emit('ReceiveMessage', message);
@@ -45,6 +48,10 @@ class SignalRManager {
         this.connection.on('AccountSuspended', (payload) => { resetLiveHistory(); this.emit('AccountSuspended', payload); });
         this.connection.on('SessionReplaced', (payload) => { resetLiveHistory(); this.emit('SessionReplaced', payload); });
         this.connection.on('MessageRecalled', (payload) => { rememberMessageRecall(payload); this.emit('MessageRecalled', payload); });
+        this.connection.on('ChatHistoryRetentionChanged', () => {
+            lockChatHistory();
+            void ensureChatRetention(true).catch(error => console.error('同步聊天清理规则失败', error.message));
+        });
         this.connection.on('ConversationRead', (payload) => {
             this.emit('ConversationRead', payload);
             uni.$emit('conversation-refresh', payload);
@@ -65,17 +72,21 @@ class SignalRManager {
 
         this.connection.onreconnected(async () => {
             this.started = true;
-            resetLiveHistory(true);
-
-            this.emit('Reconnected');
+            try {
+                await ensureChatRetention(true);
+                resetLiveHistory(true);
+                this.emit('Reconnected');
+            } catch (error) { lockChatHistory(); console.error('重连后校验聊天缓存失败', error.message); }
         });
 
         this.connection.onclose(() => {
             this.started = false;
+            lockChatHistory();
             resetLiveHistory();
             this.emit('Closed');
         });
         this.connection.onreconnecting(() => {
+            lockChatHistory();
             resetLiveHistory();
             this.emit('Reconnecting');
         });
@@ -89,7 +100,7 @@ class SignalRManager {
         if (!this.startPromise) {
             this.startPromise = this.ensureConnection()
                 .then((connection) => connection.start())
-                .then(() => { this.started = true; resetLiveHistory(true); })
+                .then(async () => { this.started = true; await ensureChatRetention(true); resetLiveHistory(true); })
                 .finally(() => { this.startPromise = null; });
         }
 
@@ -97,6 +108,7 @@ class SignalRManager {
     }
 
     async stop() {
+        lockChatHistory();
         resetLiveHistory();
         await this.startPromise?.catch(() => {});
         if (this.connection) {

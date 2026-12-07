@@ -948,5 +948,8 @@
   "解封时间：{n0}": "Restriction ends: {n0}",
   "上传中 {n0}%": "Uploading {n0}%",
   "正在校验文件...": "Verifying file...",
-  "文件发送已取消": "File upload canceled"
+  "文件发送已取消": "File upload canceled",
+  "账号已切换，请重新同步聊天记录": "Account changed. Sync chat history again.",
+  "聊天缓存校验失败，请重新连接服务器": "Chat cache verification failed. Reconnect to the server.",
+  "聊天缓存状态已变化，请重试": "Chat cache state changed. Please try again."
 }

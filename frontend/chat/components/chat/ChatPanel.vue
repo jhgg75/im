@@ -79,7 +79,7 @@
             <view v-if="historyError && !displayedMessages.length" class="message-load-error" role="alert">
                 <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">{{ $ui('重新加载') }}</button>
             </view>
-            <view v-show="displayedMessages.length || (!historyLoading && !historyError)" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
+            <view v-show="historyAccessReady && (displayedMessages.length || (!historyLoading && !historyError))" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
                 <view
                     v-if="messages.length && (historyLoading || hasMore)"
                     class="history-tip"
@@ -633,6 +633,7 @@
 <script>
 import { showLoading, showModal, showActionSheet } from '@/utils/request.js';
 import { translateUi } from '@/utils/i18n.js';
+import { isChatHistoryVerified } from '@/utils/chatRetention.js';
 
 import ContextMenu from '@/components/ContextMenu.vue';
 import UiIcon from '@/components/UiIcon.vue';
@@ -717,6 +718,7 @@ export default {
             dropError: '',
             downloadingFileId: '',
             historyLoading: false,
+            historyAccessReady: isChatHistoryVerified(),
             historySkeletonVisible: false,
             historyError: '',
             historyEpoch: 0,
@@ -843,6 +845,7 @@ export default {
             set(value) { this.mediaSending = value; }
         },
         displayedMessages() {
+            if (!this.historyAccessReady) return [];
             if (this.isDissolved) return this.messages;
             const known = new Set(this.messages.map(item => item.id));
             const outgoing = (this.textOutbox?.state.entries || []).filter(item => item.deliveryState !== 'sent' && !known.has(item.id));
@@ -1099,6 +1102,7 @@ export default {
         signalr.on('ConversationChanged', this.handleConversationChanged);
         signalr.on('ConversationRead', this.handleConversationRead);
         signalr.on('Reconnected', this.handleRealtimeReconnected);
+        uni.$on('chat-history-access-changed', this.handleHistoryAccessChanged);
         this.loadFavoriteImages();
         this.loadFavoriteMessages();
         this.loadRecentEmojis();
@@ -1154,6 +1158,7 @@ export default {
         signalr.off('ConversationChanged', this.handleConversationChanged);
         signalr.off('ConversationRead', this.handleConversationRead);
         signalr.off('Reconnected', this.handleRealtimeReconnected);
+        uni.$off('chat-history-access-changed', this.handleHistoryAccessChanged);
 
         if (this.layoutTimer) {
             clearTimeout(this.layoutTimer);
@@ -2238,6 +2243,27 @@ export default {
             }
             if (!this.detailRefreshTimer) {
                 this.detailRefreshTimer = setTimeout(() => this.loadConversationDetail(), 100);
+            }
+        },
+
+        handleHistoryAccessChanged(payload) {
+            if (this.disposed) return;
+            this.historyAccessReady = !!payload?.ready;
+            if (!payload?.ready) {
+                this.stopVoicePlayback();
+                this.historyEpoch++;
+                this.messages = []; this.historyMessageIds.clear();
+                this.historyLoading = false; this.hasMore = true; this.historyError = payload?.error || '';
+                this.replyingTo = null; this.newMessageCount = 0; this.aboveUnreadCount = 0;
+                this.closeMentionResults(); this.closeMessageMenu(); this.showFavoritesModal = false; this.favoritesRequest++;
+                this.favoriteMessages = this.favoriteMessages.map(item => ({ ...item, content: '', reference: null, available: false }));
+                this.favoriteImages = this.favoriteImages.map(item => ({ ...item, content: '', available: false }));
+                return;
+            }
+            this.beforeSequence = null; this.hasMore = true;
+            if (this.conversationId && !this.chatUnavailable) {
+                void this.loadInitialUnreadBoundary();
+                void this.loadHistory();
             }
         },
 

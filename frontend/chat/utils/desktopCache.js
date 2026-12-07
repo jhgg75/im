@@ -4,6 +4,8 @@ let session, stateOwner = '';
 const recalls = new Map(), revisions = new Map();
 const livePages = new Map();
 let liveReady = false, liveEpoch = 0, liveBytes = 0;
+let validateCacheRead = async () => {};
+export function setCacheReadValidator(validator) { validateCacheRead = validator; }
 const clone = value => JSON.parse(JSON.stringify(value));
 const liveKey = query => `${query.conversationId}:${query.beforeSequence || 'latest'}:${query.count}`;
 const host = () => typeof window !== 'undefined' ? window.imDesktop?.chatCache : null;
@@ -114,6 +116,7 @@ export function rememberMessageRecall(payload) {
 }
 
 export async function readCachedPage(query) {
+    await validateCacheRead();
     const context = await desktopCacheContext(); if (!context) return null;
     try {
         const record = await context.api.getPage(context.handle, query);
@@ -128,6 +131,7 @@ export async function writeCachedPage(query, page, record) {
 }
 
 export async function resolveCachedImage(image) {
+    await validateCacheRead();
     const context = await desktopCacheContext(); if (!context) return null;
     const result = await context.api.image(context.handle, image);
     return context.owner === identity() ? result : null;
@@ -178,6 +182,7 @@ export function cacheReceivedFiles(messages) {
 }
 
 export async function saveDesktopCachedFile(message, url) {
+    await validateCacheRead();
     if (!host()?.saveFile) return false;
     await storageCall('saveFile', fileCacheDescriptor(message, url));
     return true;

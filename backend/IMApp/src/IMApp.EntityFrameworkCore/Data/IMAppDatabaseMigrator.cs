@@ -11,6 +11,7 @@ public sealed class IMAppDatabaseMigrator(IMAppDbContext dbContext, MessageConte
         await DatabaseSchemaFixer.EnsureCompatibilityAsync(dbContext, cancellationToken);
         await MomentAudienceMigration.RunAsync(dbContext, cancellationToken);
         await DesktopReleaseMigration.RunAsync(dbContext, cancellationToken);
+        await ChatRetentionMigration.RunAsync(dbContext, cancellationToken);
         await MessageEncryptionMigration.RunAsync(dbContext, protector, cancellationToken);
     }
 }

@@ -550,7 +550,9 @@ public class MessageRepository : SoftDeleteRepository<Message>, IMessageReposito
             .Where(x => x.ConversationId == conversationId)
             .MaxAsync(x => (long?)x.Sequence, cancellationToken);
 
-        return (maxSequence ?? 0) + 1;
+        var allocated = await db.Conversations.IgnoreQueryFilters().Where(conversation => conversation.Id == conversationId)
+            .Select(conversation => conversation.LastMessageSequence).SingleAsync(cancellationToken);
+        return Math.Max(maxSequence ?? 0, allocated) + 1;
     }
 
     public async Task<IReadOnlyList<Message>> GetByConversationAsync(Guid conversationId, long? beforeSequence = null, int count = 20, CancellationToken cancellationToken = default)
@@ -654,6 +656,18 @@ public class MessageRepository : SoftDeleteRepository<Message>, IMessageReposito
             x.ConversationId == conversationId && !x.IsDeleted && x.SenderId != userId && x.Sequence > afterSequence, cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> GetUnreadCountsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var db = await GetDbContextAsync();
+        return await (from message in db.Messages
+                      join member in db.ConversationMembers on message.ConversationId equals member.ConversationId
+                      where member.UserId == userId && !member.IsDeleted && !member.Conversation.IsDeleted &&
+                          !message.IsDeleted && message.SenderId != userId && message.Sequence > member.LastReadSequence
+                      group message by message.ConversationId into conversation
+                      select new { Id = conversation.Key, Count = conversation.Count() })
+            .ToDictionaryAsync(item => item.Id, item => item.Count, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Message>> SearchInConversationAsync(Guid conversationId, string keyword, CancellationToken cancellationToken = default)
     {
         var db = await GetDbContextAsync();
@@ -708,6 +722,7 @@ public class UserConversationSummaryRepository : Repository<UserConversationSumm
             summary.ConversationType == Domain.Enums.ConversationType.Group &&
             summary.LastMessageType == Domain.Enums.MessageType.System &&
             summary.LastMessageId.HasValue && summary.LastMessageTime.HasValue && summary.LastMessageContent != null &&
+            !db.ChatRetentionPolicies.Any(policy => policy.PurgedBeforeUtc != null && summary.LastMessageTime < policy.PurgedBeforeUtc) &&
             summary.LastMessageSenderId.HasValue && (summary.LastMessageSenderId == summary.Conversation.CreatorId ||
                 summary.LastMessageSenderId == summary.Conversation.DissolvedByAdministratorId) &&
             summary.Conversation.IsDeleted && summary.LastMessageId == summary.Conversation.LastMessageId &&

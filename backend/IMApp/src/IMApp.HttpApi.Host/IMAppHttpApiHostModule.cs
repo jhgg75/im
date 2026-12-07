@@ -79,6 +79,8 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddEndpointsApiExplorer();
         services.AddAbpSwaggerGen();
         services.AddSingleton<ChatConnections>();
+        services.AddSingleton<IMApp.Domain.Repositories.IOnlineUserPresence>(provider => provider.GetRequiredService<ChatConnections>());
+        services.AddHostedService<ChatRetentionWorker>();
         services.AddTransient<ChatSessionGuard>();
         services.AddTransient<AdministrationSessionGuard>();
         services.AddTransient<ChatSessionHubFilter>();

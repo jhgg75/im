@@ -3,12 +3,14 @@ import type { AxiosResponse } from '@vben/request';
 import { endSession, session } from './session';
 import type { AdministratorSession } from './session';
 export interface Page<T> { items: T[]; totalCount: number; totalPages: number; pageNumber: number; pageSize: number }
-export interface User { id: string; username: string; nickname: null | string; createdAt: string; lastSeenAt: null | string; permanentlySuspended: boolean; suspendedUntil: null | string; suspensionReason: null | string; isAdministrator: boolean; isExternalAccount: boolean; registrationSource: 'github' | 'gitee' | 'password' }
+export interface User { id: string; username: string; nickname: null | string; createdAt: string; lastSeenAt: null | string; permanentlySuspended: boolean; suspendedUntil: null | string; suspensionReason: null | string; isAdministrator: boolean; isOnline: boolean; isExternalAccount: boolean; registrationSource: 'github' | 'gitee' | 'password' }
 export interface Group { id: string; title: null | string; creator: null | string; memberCount: number; createdAt: string; isAdministrativelyRestricted: boolean; isPermanentlyRestricted: boolean; administrativeRestrictionUntil: null | string; administrativeRestrictionReason: null | string }
 export interface Announcement { id: string; revision: string; title: string; content: string; isPublished: boolean; createdAt: string; updatedAt: string; publishedAt: null | string }
 export interface AnnouncementContent { title: string; content: string }
 export interface OverviewActivityDay { date: string; users: number; groups: number; messages: number }
 export interface Overview { users: number; groups: number; messages: number; activity?: OverviewActivityDay[] }
+export interface ChatRetentionSettings { enabled: boolean; retentionDays: number; batchSize: number; batchDelayMilliseconds: number; revision: string; nextRunAtUtc: string; purgedBeforeUtc: null | string; isRunning: boolean; lastStartedAtUtc: null | string; lastFinishedAtUtc: null | string; deletedMessageCount: number; completedBatchCount: number; lastError: null | string }
+export type ChatRetentionConfiguration = Pick<ChatRetentionSettings, 'enabled' | 'retentionDays' | 'batchSize' | 'batchDelayMilliseconds' | 'revision'>;
 export interface Feedback { id: string; username: string; nickname: null | string; content: string; clientVersion: string; status: number; adminNote: string; revision: string; createdAt: string }
 export interface Release { id: string; version: string; notes: string; isPublished: boolean; wasPublished: boolean; publishedAt: null | string; installerName: string; installerSize: number; blockmapSize: number }
 export interface Result { success: boolean; message: string }
@@ -47,6 +49,8 @@ const announcementPath = (id: string) => `/announcements/${encodeURIComponent(id
 export const administration = {
   login: (body: { username: string; password: string }) => request<AdministratorSession>('/auth/login', { method: 'POST', body, anonymous: true }),
   overview: (signal?: AbortSignal) => request<Overview>('/overview', { signal }),
+  chatRetention: (signal?: AbortSignal) => request<ChatRetentionSettings>('/background-tasks/chat-retention', { signal }),
+  configureChatRetention: (body: ChatRetentionConfiguration) => request<ChatRetentionSettings>('/background-tasks/chat-retention', { method: 'PUT', body }),
   users: (filters: Query, signal: AbortSignal) => request<Page<User>>(`/users?${query(filters)}`, { signal }),
   groups: (filters: Query, signal: AbortSignal) => request<Page<Group>>(`/groups?${query(filters)}`, { signal }),
   dissolveGroup: (id: string) => request<Result>(`/groups/${encodeURIComponent(id)}/dissolve`, { method: 'POST' }),

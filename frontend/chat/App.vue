@@ -8,6 +8,7 @@ import { tokenSessionId } from './utils/clientSession.js';
 import { conversationApi, momentApi } from './utils/api.js';
 import { syncTabBarBadges } from './utils/tabbar.js';
 import { resetDesktopCacheSession } from './utils/desktopCache.js';
+import { ensureChatRetention, lockChatHistory } from './utils/chatRetention.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
 import { initializeLanguage, syncLanguageNavigation } from './utils/i18n.js';
 // #ifdef H5
@@ -16,6 +17,14 @@ import { initializeDesktopUpdates } from './utils/desktopUpdates.js';
 
 export default {
     onLaunch() {
+        // Revalidate before showing history again after background suspension or a disconnected session.
+        // #ifdef H5
+        this.retentionVisibilityHandler = () => {
+            if (document.hidden) lockChatHistory();
+            else if (getToken()) { lockChatHistory(); void ensureChatRetention(true).catch(error => console.error('同步聊天保留规则失败', error.message)); }
+        };
+        document.addEventListener('visibilitychange', this.retentionVisibilityHandler);
+        // #endif
         initializeLanguage();
         syncLanguageNavigation();
         // #ifdef H5
@@ -58,6 +67,9 @@ export default {
     },
 
     onUnload() {
+        // #ifdef H5
+        document.removeEventListener('visibilitychange', this.retentionVisibilityHandler);
+        // #endif
         this.stopTrayActions?.();
         this.stopDesktopUpdates?.();
         disposeAppearance();

@@ -378,6 +378,7 @@ export default {
             signalr.on('FriendRequestChanged', this.updateFriendBadge);
             signalr.on('Reconnected', this.handleReconnect);
             uni.$on('conversation-refresh', this.queueConversationRefresh);
+            uni.$on('chat-history-access-changed', this.handleHistoryAccessChanged);
             uni.$on('moments-notification-refresh', this.updateMomentBadge);
             uni.$on('desktop-tray-open', this.openTrayConversation);
             uni.$on('desktop-tray-list', this.showTrayConversationList);
@@ -397,9 +398,18 @@ export default {
             signalr.off('FriendRequestChanged', this.updateFriendBadge);
             signalr.off('Reconnected', this.handleReconnect);
             uni.$off('conversation-refresh', this.queueConversationRefresh);
+            uni.$off('chat-history-access-changed', this.handleHistoryAccessChanged);
             uni.$off('moments-notification-refresh', this.updateMomentBadge);
             uni.$off('desktop-tray-open', this.openTrayConversation);
             uni.$off('desktop-tray-list', this.showTrayConversationList);
+        },
+
+        handleHistoryAccessChanged(payload) {
+            if (payload?.ready) { this.queueConversationRefresh(); return; }
+            this.conversations = this.conversations.map(item => ({ ...item, lastMessageContent: null, lastMessageId: null,
+                lastMessageTime: null, unreadCount: 0, hasUnreadMention: false }));
+            conversationCache.items = this.conversations;
+            syncConversationBadges(this.conversations);
         },
 
         queueConversationRefresh(payload) {
@@ -1263,7 +1273,7 @@ export default {
         :deep(.ui-icon) { filter: var(--wx-conversation-selected-icon-filter); }
     }
 
-    .conversation-search-row { display: flex; flex: 0 0 48px; align-items: center; gap: 8px; padding: 0 12px; }
+    .conversation-search-row { display: flex; flex: 0 0 54px; min-height: 54px; box-sizing: border-box; align-items: center; gap: 8px; padding: 12px; }
     .search-entry { --ui-icon-size: 14px; flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 9px; gap: 7px; border: 1px solid var(--wx-line-soft); border-radius: 7px; background: var(--wx-list-search); }
     .search-input { font-size: 12px; }
     .clear-search { width: 25px; margin-right: -8px; }
