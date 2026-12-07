@@ -1,6 +1,7 @@
 <template>
     <ChatPanel
         v-if="conversationId"
+        :key="conversationId"
         :conversation-id="conversationId"
         :route-title="title"
         :active="active"

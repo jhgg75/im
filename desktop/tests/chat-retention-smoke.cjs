@@ -77,7 +77,7 @@ module.exports=async({base,manager,peer,password,admin,api,wire,sql,taskRoute,wo
         await page.screenshot({path:path.join(work,'chat-search-spacing.png'),animations:'disabled',timeout:45000});
         const query={conversationId:group.id,beforeSequence:null,count:30};
         const cached=()=>page.evaluate(async query=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return (await api.getPage(handle,query)).page;},query);
-        await page.waitForFunction(async query=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return !!(await api.getPage(handle,query)).page;},query);
+        await page.waitForFunction(async ({query,secret})=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return (await api.getPage(handle,query)).page?.messages.some(message=>message.content===secret);},{query,secret});
         assert(JSON.stringify(await cached()).includes(secret));
         console.log('PASS UI: real chat cache is populated and desktop search/list spacing is '+gap+'px');
         await require('./emoji-assets-smoke.cjs')({page,application,work,returnTitle:group.title});
