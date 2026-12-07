@@ -77,9 +77,9 @@
         <!-- #endif -->
             <LoadingSkeleton v-if="historySkeletonVisible && !displayedMessages.length" class="message-loading-skeleton" variant="messages" :rows="5" :label="$ui('正在加载聊天消息')" />
             <view v-if="historyError && !displayedMessages.length" class="message-load-error" role="alert">
-                <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="loadHistory()">{{ $ui('重新加载') }}</button>
+                <text>{{ historyError }}</text><button class="message-retry" role="button" @tap="initPage()">{{ $ui('重新加载') }}</button>
             </view>
-            <view v-show="historyAccessReady && (displayedMessages.length || (!historyLoading && !historyError))" class="message-stack-wrap" :class="{ 'initial-positioning': isDesktopLayout && initialScrollPending }">
+            <view v-show="historyAccessReady && (displayedMessages.length || (!historyLoading && !historyError))" class="message-stack-wrap" :class="{ 'initial-positioning': initialScrollPending || !active }">
                 <view
                     v-if="messages.length && (historyLoading || hasMore)"
                     class="history-tip"
@@ -729,6 +729,7 @@ export default {
             scrollIntoView: '',
             scrollWithAnimation: false,
             initialScrollPending: true,
+            initialPositionOwner: '',
             bottomAnchorId: 'chat-bottom-anchor-init',
             composerHeight: 118,
             desktopComposerHeight: 144,
@@ -1053,6 +1054,7 @@ export default {
         },
         active(visible) {
             if (this.restrictionDeadline) this.scheduleRestrictionRefresh();
+            if (visible && this.initialScrollPending) void this.positionInitialHistory();
             if (visible && this.isNearBottom) {
                 this.queueMarkAllRead();
             }
@@ -1291,29 +1293,50 @@ export default {
             this.scheduleLayoutMeasure(this.isNearBottom);
         },
         async initPage() {
+            if (this.disposed || this.chatUnavailable || this.historyLoading) return;
             const epoch = this.historyEpoch;
+            const conversationId = this.conversationId;
+            this.initialScrollPending = true;
             // Details and read progress refresh independently. A validated live
             // history page should become visible without waiting on either.
             void this.loadConversationDetail();
             void this.loadInitialUnreadBoundary();
-            await this.loadHistory();
+            const history = this.loadHistory();
+            const requestVersion = this.historyRequestVersion;
+            await history;
 
-            if (this.disposed || epoch !== this.historyEpoch) {
+            if (this.disposed || epoch !== this.historyEpoch || conversationId !== this.conversationId || requestVersion !== this.historyRequestVersion) {
                 return;
             }
-            this.scrollWithAnimation = false;
-            this.ensureBottomVisible(true);
-            // Position the first history batch before showing it; later history loads retain their anchor.
-            // #ifdef H5
-            if (this.isDesktopLayout) {
+            await this.positionInitialHistory();
+        },
+
+        async positionInitialHistory() {
+            const epoch = this.historyEpoch, requestVersion = this.historyRequestVersion, conversationId = this.conversationId;
+            const isCurrent = () => !this.disposed && !this.chatUnavailable && this.active && this.historyAccessReady &&
+                this.initialScrollPending && !this.historyLoading && epoch === this.historyEpoch &&
+                requestVersion === this.historyRequestVersion && conversationId === this.conversationId;
+            if (!isCurrent()) return;
+            const owner = `${epoch}:${requestVersion}:${conversationId}`;
+            if (this.initialPositionOwner === owner) return;
+            this.initialPositionOwner = owner;
+            try {
+                this.scrollWithAnimation = false;
+                this.ensureBottomVisible(true);
+                // Revalidation and retries replace the first page too. Position it while
+                // concealed, including mobile H5 and panels returning from another tab.
+                // #ifdef H5
                 await this.$nextTick();
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                if (this.disposed || epoch !== this.historyEpoch) return;
+                if (!isCurrent() || !(this.getH5ScrollContainer()?.clientHeight > 0)) return;
                 this.forceH5ScrollToBottom();
+                // #endif
+                if (!isCurrent()) return;
+                this.initialScrollPending = false;
+                this.queueMarkAllRead();
+            } finally {
+                if (this.initialPositionOwner === owner) this.initialPositionOwner = '';
             }
-            // #endif
-            this.initialScrollPending = false;
-            this.queueMarkAllRead();
         },
 
         async loadInitialUnreadBoundary() {
@@ -1767,12 +1790,24 @@ export default {
             try {
                 const detail = await conversationApi.getDetail(this.conversationId);
                 if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.detailRequestVersion) return;
+                const scrollState = this.captureNativeScrollState();
+                const wasAtBottom = scrollState && scrollState.scrollHeight - scrollState.container.clientHeight - scrollState.scrollTop <= 2;
                 const becameDissolved = detail.isDissolved && !this.conversation.isDissolved;
                 this.conversation = detail;
                 const remaining = detail.administrativeRestrictionRemainingMs;
                 this.restrictionDeadline = detail.isAdministrativelyRestricted && remaining > 0 ? Date.now() + remaining : 0;
                 this.scheduleRestrictionRefresh();
                 if (becameDissolved) this.applyGroupDissolution();
+                // A fast cached page can precede group metadata. Sender names and
+                // restrictions change row/viewport heights; restore before that patch paints.
+                if (scrollState && !becameDissolved) {
+                    await this.$nextTick();
+                    if (this.disposed || epoch !== this.historyEpoch || requestVersion !== this.detailRequestVersion) return;
+                    if (!this.initialScrollPending) {
+                        if (wasAtBottom && !this.shouldHoldHistoryPosition()) this.forceH5ScrollToBottom();
+                        else this.applyNativeScrollState(scrollState);
+                    }
+                }
                 if (!this.isGroupConversation) {
                     await this.preparePrivateContext();
                 }
@@ -1812,12 +1847,15 @@ export default {
             }
             const anchorMessageId = shouldPreservePosition ? this.messages[0]?.id : '';
             const previousBeforeSequence = this.beforeSequence;
+            const conversationId = this.conversationId;
             const epoch = this.historyEpoch;
             const requestVersion = ++this.historyRequestVersion;
+            const isCurrent = () => !this.disposed && !this.chatUnavailable && conversationId === this.conversationId &&
+                epoch === this.historyEpoch && requestVersion === this.historyRequestVersion;
 
             try {
-                const result = await messageApi.getHistory(this.conversationId, this.beforeSequence, 30);
-                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.historyRequestVersion) return;
+                const result = await messageApi.getHistory(conversationId, previousBeforeSequence, 30);
+                if (!isCurrent()) return;
                 // The reader may keep scrolling or receive new messages while the request is pending.
                 // Capture their current visible row immediately before this DOM update.
                 nativeScrollState = shouldPreservePosition ? this.captureNativeScrollState() : null;
@@ -1852,11 +1890,11 @@ export default {
                 }
             } catch (error) {
                 console.error('加载历史消息失败', error);
-                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.historyRequestVersion) return;
+                if (!isCurrent()) return;
                 this.historyError = error.message || '加载消息失败';
                 if (this.messages.length) showToast(this.historyError);
             } finally {
-                if (epoch === this.historyEpoch && requestVersion === this.historyRequestVersion) {
+                if (isCurrent()) {
                     if (shouldPreservePosition && !nativeScrollState) nativeScrollState = this.captureNativeScrollState();
                     this.historyLoading = false;
                     if (shouldPreservePosition) {
@@ -2268,6 +2306,8 @@ export default {
                 this.stopVoicePlayback();
                 this.historyEpoch++;
                 this.historyRequestVersion++;
+                this.initialScrollPending = true; this.scrollWithAnimation = false;
+                this.pendingScrollToBottom = false; this.scrollPulse++;
                 this.messages = []; this.historyMessageIds.clear();
                 this.historyLoading = false; this.hasMore = true; this.historyError = payload?.error || '';
                 this.beforeSequence = null; this.unreadHistoryStartSequence = null; this.unreadLocating = false;
@@ -3163,6 +3203,7 @@ export default {
                     query.select('.message-scroll').boundingClientRect();
                     query.select('.message-stack-wrap').boundingClientRect();
                     query.exec((result) => {
+                        if (this.disposed) return;
                         const composerRect = result?.[0];
                         const scrollRect = result?.[1];
                         const contentRect = result?.[2];
@@ -3182,6 +3223,9 @@ export default {
                         if (this.pendingScrollToBottom) {
                             this.pendingScrollToBottom = false;
                             this.scrollToBottom();
+                        }
+                        if (this.active && this.initialScrollPending && !this.historyLoading && scrollRect?.height > 0) {
+                            void this.positionInitialHistory();
                         }
                     });
                 });
@@ -3248,7 +3292,7 @@ export default {
             // #ifdef H5
             const scrollPulse = ++this.scrollPulse;
             const runScroll = () => {
-                if (this.disposed || scrollPulse !== this.scrollPulse || this.shouldHoldHistoryPosition()) {
+                if (this.disposed || !this.active || scrollPulse !== this.scrollPulse || this.shouldHoldHistoryPosition()) {
                     return;
                 }
 

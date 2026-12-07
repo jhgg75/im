@@ -3,7 +3,7 @@ const path = require('node:path');
 
 module.exports = async ({ page, manager, peer, api, wire, work, returnTitle }) => {
     const groups = [], records = new Map(), historyGates = [], leaseGates = [];
-    let holdHistory = false, holdOneLease = false;
+    let holdHistory = false, holdOneLease = false, failOneHistory = false;
     const gate = async (route, collection) => {
         const response = await route.fetch();
         let release;
@@ -11,7 +11,10 @@ module.exports = async ({ page, manager, peer, api, wire, work, returnTitle }) =
         collection.push({ release }); await pending;
         await route.fulfill({ response });
     };
-    const historyRoute = route => holdHistory ? gate(route, historyGates) : route.continue();
+    const historyRoute = route => {
+        if (failOneHistory) { failOneHistory = false; return route.abort('failed'); }
+        return holdHistory ? gate(route, historyGates) : route.continue();
+    };
     const leaseRoute = route => {
         if (!holdOneLease) return route.continue();
         holdOneLease = false; return gate(route, leaseGates);
@@ -72,6 +75,15 @@ module.exports = async ({ page, manager, peer, api, wire, work, returnTitle }) =
         await assertMessages(a.id, 30);
         console.log('PASS UI: delayed A history cannot replace B after a rapid chat switch; rows remain isolated, unique and ordered');
 
+        await page.locator('.native-scroll').evaluate(element => { element.scrollTop = element.scrollHeight; });
+        await page.waitForFunction(() => {
+            const element = document.querySelector('.native-scroll');
+            return element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+        });
+        const assertLatestPaint = require('./history-first-paint-smoke.cjs');
+        await assertLatestPaint({ page, action: resume, ready: () => assertMessages(a.id, 30),
+            latestId: [...records.values()].find(item => item.conversationId === a.id && item.sequence === 36).id,
+            label: 'desktop retention revalidation' });
         holdOneLease = true; await resume();
         await until(() => leaseGates.length === 1, 'retired cache verification');
         // Let a real conversation refresh join that verification before another resume replaces it.
@@ -110,13 +122,33 @@ module.exports = async ({ page, manager, peer, api, wire, work, returnTitle }) =
         assert(Math.abs(before.y - after.y) <= 2, 'History insertion moved the reader anchor');
         await page.screenshot({ path: path.join(work, 'cache-race-ordered-history.png'), animations: 'disabled', timeout: 45000 });
         console.log('PASS UI: two resumed history requests stay single-flight; paging plus a live message yields 37 ordered unique rows and preserves the reader anchor');
+
+        await page.locator('.native-scroll').evaluate(element => { element.scrollTop = element.scrollHeight; });
+        await page.locator('.uni-tabbar__item').nth(2).click();
+        await page.locator('.native-scroll:visible').waitFor({ state: 'hidden' });
+        const refreshedLease = page.waitForResponse(response => new URL(response.url()).pathname === '/api/messages/retention');
+        await resume(); await refreshedLease;
+        await assertLatestPaint({ page, action: async () => {
+            await page.locator('.uni-tabbar__item').nth(0).click();
+            await page.locator('.conversation-row').filter({ hasText: a.title }).click();
+        },
+            ready: async () => { await page.locator('.native-scroll:visible').waitFor(); await assertMessages(a.id, 30); },
+            latestId: latest.id, label: 'returning from Moments after retention revalidation' });
+
         await page.locator('.chat-title').filter({hasText:'(2)'}).waitFor();
         const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
         try {
             await page.setViewportSize({width:390,height:844});
             await page.locator('.mobile-conversations').waitFor();
-            await page.locator('.conversation-row').filter({hasText:a.title}).click();
-            await assertMessages(a.id,30);
+            await assertLatestPaint({ page, action: () => page.locator('.conversation-row').filter({hasText:a.title}).click(),
+                ready: () => assertMessages(a.id, 30), latestId: latest.id, label: 'mobile chat entry' });
+            await assertLatestPaint({ page, action: resume, ready: () => assertMessages(a.id, 30),
+                latestId: latest.id, label: 'mobile retention revalidation' });
+            failOneHistory = true; await resume();
+            const retry = page.getByRole('button', { name: '重新加载', exact: true });
+            await retry.waitFor();
+            await assertLatestPaint({ page, action: () => retry.click(), ready: () => assertMessages(a.id, 30),
+                latestId: latest.id, label: 'retry after a failed first history request' });
             assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
             await page.screenshot({path:path.join(work,'cache-race-mobile-history.png'),animations:'disabled',timeout:45000});
             console.log('PASS UI: changing to the 390px mobile layout preserves chat isolation and chronological message order');
@@ -130,7 +162,8 @@ module.exports = async ({ page, manager, peer, api, wire, work, returnTitle }) =
         for (const item of [...historyGates, ...leaseGates]) item.release();
         await page.unroute('**/api/messages/history', historyRoute);
         await page.unroute('**/api/messages/retention', leaseRoute);
-        await page.evaluate(() => window.__retentionRaceObserver?.disconnect());
+        await page.evaluate(() => { window.__retentionRaceObserver?.disconnect(); cancelAnimationFrame(window.__historyFirstPaintRaf); });
+        await page.locator('.uni-tabbar__item').nth(0).click();
         await page.locator('.conversation-row').filter({ hasText: returnTitle }).click();
         for (const group of groups) await api(manager, '/api/conversations/' + group.id + '?dissolveGroup=true', undefined, 'DELETE');
     }
