@@ -10,9 +10,11 @@ button:disabled { opacity: .4; cursor: default; }
 .separator { width: 1px; height: 18px; margin: 0 5px; background: var(--hover); }
 .position, .scale { min-width: 40px; text-align: center; font-size: 12px; }
 #notice { margin-left: auto; font-size: 12px; }
-.canvas { flex: 1; min-height: 0; overflow: auto; }
-.surface { display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; padding: 16px; }
-#picture { display: block; flex: none; max-width: none; max-height: none; object-fit: contain; image-rendering: auto; }
-#status { margin: 24px; color: var(--text); font-size: 13px; }
+.canvas { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; user-select: none; }
+.canvas.can-pan { cursor: grab; }
+.canvas.is-dragging { cursor: grabbing; }
+.surface { position: absolute; inset: 0; }
+#picture { position: absolute; display: block; max-width: none; max-height: none; object-fit: contain; image-rendering: auto; pointer-events: none; }
+#status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; padding: 16px; max-width: 100%; color: var(--text); font-size: 13px; text-align: center; }
 [hidden] { display: none !important; }
 @media (max-width: 700px) { .toolbar { gap: 0; padding: 0 4px; } .separator { margin: 0 2px; } .position, .scale { min-width: 32px; } button { padding: 5px 6px; } }
