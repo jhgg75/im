@@ -32,6 +32,16 @@
 
 本地日志位于 ignored `.dbg/history-first-paint-before-fix-2.log`、`.dbg/history-first-paint-h5-build.log`、`.dbg/history-first-paint-desktop-tests-final.log`、`.dbg/history-first-paint-retention-tests.log`、`.dbg/history-first-paint-after-fix-5.log` 与 `.dbg/history-first-paint-package.log`。
 
+## 公网发布验收
+
+- 功能通过 PR #21 合并，部署提交为 `4e0e1bee787a059c61c4ff7642e68fd564916e02`。Web 镜像已更新为 1.0.49，API 容器 ID、管理台入口、运行配置与数据挂载保持原值。
+- 部署包 10719045 字节，SHA-256 为 `391a51d77977e96afabc897389eff2774c1b6fa2df3e516dbab3c74063bafb8b`。服务器核对归档长度、哈希、路径和链接类型；上线后版本标记、H5 入口及 57 个 JS / CSS 资源与本次构建逐字节一致，Nginx 检查通过。
+- 实际 1.0.49 EXE 在公网 HTTPS 登录、读取消息并填充原生缓存。重复延迟 A/B 切换、重新校验、37 条有序消息与阅读锚点验证通过；桌面重载、朋友圈返回、移动进入 / 重载及网络失败重试各记录到 10 帧正常首屏，无旧位置闪现和误触顶部分页。
+- 签名更新清单、安装包与 blockmap 已发布，验签、HTTP Range、blockmap 及本地安装包哈希核对通过。
+- 真实 1.0.48 客户端发现新版并完成 2361.05 KB 差分下载（没有回退全量），下载合成包 SHA-512 匹配并到达重启就绪；真实 1.0.49 报告已是最新。测试使用独立资料 / 缓存目录，没有对用户客户端执行安装或重启。
+
+公网测试仅使用专用账号和测试群，结束后解散测试群并退出测试会话，没有调整线上清理任务或手动清理历史数据。日志位于 ignored `.dbg/verify-web-release-1.0.49.log`、`.dbg/publish-production-1.0.49.log` 与 `.dbg/verify-client-update-1.0.49.log`。
+
 ## 产物与发布范围
 
 - `output/desktop/IM-Setup-1.0.49-x64.exe`：113360437 字节，SHA-256 为 `B51F88A8FDFA02587E054716BA48248EEFF1ABC06E89102966CE9AD72D0C7349`。
