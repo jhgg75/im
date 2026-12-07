@@ -41,6 +41,7 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
     public DbSet<MomentNotification> MomentNotifications => Set<MomentNotification>();
     public DbSet<UserFeedback> UserFeedback => Set<UserFeedback>();
     public DbSet<SystemAnnouncement> SystemAnnouncements => Set<SystemAnnouncement>();
+    public DbSet<ChatRetentionPolicy> ChatRetentionPolicies => Set<ChatRetentionPolicy>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -53,6 +54,13 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
             entity.Property(notice => notice.Content).HasMaxLength(2000).IsRequired();
             entity.Property(notice => notice.Revision).IsConcurrencyToken();
             entity.HasIndex(notice => new { notice.IsPublished, notice.UpdatedAt });
+        });
+        modelBuilder.Entity<ChatRetentionPolicy>(entity =>
+        {
+            entity.ToTable("ChatRetentionPolicies");
+            entity.HasKey(policy => policy.Id);
+            entity.Property(policy => policy.Revision).IsConcurrencyToken();
+            entity.Property(policy => policy.LastError).HasMaxLength(500);
         });
         modelBuilder.Entity<UserFeedback>(entity =>
         {
@@ -199,6 +207,8 @@ public class IMAppDbContext : AbpDbContext<IMAppDbContext>
         modelBuilder.Entity<Message>(entity =>
         {
             entity.ToTable("Messages");
+            entity.HasIndex(message => new { message.CreatedAt, message.Id });
+            entity.HasQueryFilter(message => !ChatRetentionPolicies.Any(policy => policy.PurgedBeforeUtc != null && message.CreatedAt < policy.PurgedBeforeUtc));
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Content).HasConversion(EncryptedMessageField("Messages.Content")).IsRequired();
             entity.Property(x => x.ExtraData).HasConversion(EncryptedMessageField("Messages.ExtraData"));

@@ -1,5 +1,19 @@
 # IM API 验收
 
+## 聊天保留任务、在线状态与缓存
+
+先构建当前 Release Host、聊天 H5 和 Vben 管理台，在仓库根执行：
+
+```powershell
+node tests/acceptance/chat-retention-acceptance.mjs --ui
+node --experimental-vm-modules --test frontend/chat/tests/chat-retention-checks.cjs
+npm --prefix desktop test
+```
+
+API 脚本使用独立 SQLite、随机账号与密钥，验证管理员认证、默认三天及北京时间零点、首次启动不立即删除、配置范围与并发、重启持久化、PC / 移动在线合并、停用与动态启用、实际 Worker 分批删除、引用外键、预览和未读、附件拒绝、单调消息序号、租约竞争、故障事务回滚与重试。只将该次临时库的任务时间调至过去，不修改服务器时间或正式数据。
+
+`--ui` 使用真实 H5 / Vben 生产构建与隔离 Electron 目录，检查配置保存、刷新、删除规则确认、390px 布局、PC 搜索间距、已缓存消息收到清理推送后从页面及原生缓存消失，以及实际连接关闭后管理台显示未在线。截图和日志位于被 Git 忽略的 `.dbg/chat-retention-*`。前端与桌面单测覆盖授权过期、断网、换号、旧请求竞态、清理边界回退与账号隔离；SQL Server 的追加迁移和生产环境发布需另行验收。
+
 ## 客户端修改密码
 
 构建 API 与聊天 H5 后，设置 `IM_TEST_API_DLL` 为该次 Release 的 `IMApp.HttpApi.Host.dll`，执行 `node tests/acceptance/admin-password-acceptance.mjs --client-ui`。脚本使用隔离数据库和随机测试账号，覆盖当前密码、新密码长度、重复密码、未授权访问、失败时会话保留、成功后的 PC/移动实时断线与刷新令牌/后台会话失效，以及重启持久化。

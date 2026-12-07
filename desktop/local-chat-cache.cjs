@@ -146,6 +146,20 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             }),
             removeFile: id => run(async()=>{await remove('file:'+id);await saveIndex();}),
             clear() {epoch+=1000000;revisions.clear();return run(async()=>{for(const name of Object.keys(index))await remove(name);await saveIndex();});},
+            applyRetention(cutoff) { return run(async () => {
+                if (!Number.isFinite(cutoff) || cutoff < 0) throw Error('聊天清理边界无效');
+                let previous = 0;
+                try { previous = Number(JSON.parse(open(await fs.readFile(path.join(folder, 'retention.enc')))).cutoff); }
+                catch (error) { if (error.code !== 'ENOENT') throw Error('无法校验本地聊天清理边界'); }
+                if (!Number.isFinite(previous) || previous < 0) throw Error('本地聊天清理边界无效');
+                if (cutoff > previous) {
+                    epoch += 1000000; revisions.clear();
+                    for (const name of Object.keys(index)) await remove(name);
+                    await saveIndex();
+                    await atomic('retention.enc', seal(Buffer.from(JSON.stringify({ cutoff }))));
+                }
+                return Math.max(previous, cutoff);
+            }); },
             stats: () => run(()=>{
                 const categories = { messages: {bytes:0,entries:0}, images: {bytes:0,entries:0}, files: {bytes:0,entries:0} };
                 for (const [name,item] of Object.entries(index)) {
@@ -159,7 +173,7 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
     }
 }
 
-function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeImage, storage }) {
+function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeImage, storage, now = () => performance.now() }) {
     let disk;
     const diskReady = async () => {
         if (!disk) {
@@ -171,6 +185,40 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
     let current, revision=0;
     const active = handle => {if(!current||current.handle!==handle||current.origin!==getOrigin())throw Error('缓存会话已失效');return current;};
     const stillActive = context => {if(context!==current)throw Error('缓存会话已切换');};
+    const expiredPage = (page, cutoff) => cutoff > 0 && page?.messages?.some(message => {
+        const time = value => Date.parse(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value + 'Z' : value);
+        return !Number.isFinite(time(message.createdAt)) || time(message.createdAt) < cutoff ||
+            (message.replyToMessage && (!Number.isFinite(time(message.replyToMessage.createdAt)) || time(message.replyToMessage.createdAt) < cutoff));
+    });
+    async function requireRetention(context) {
+        stillActive(context);
+        if (context.retention?.deadline > now()) return context.retention;
+        if (!context.retentionTask) {
+            const policyEpoch = context.policyEpoch || 0;
+            context.retentionTask = (async () => {
+                const startedAt = now();
+                const response = await fetch(new URL('/api/messages/retention', context.origin).href, {
+                    headers: { Authorization: 'Bearer ' + context.token }, redirect: 'error', signal: AbortSignal.timeout(15000)
+                });
+                if (!response.ok) throw Error('需要连接服务器校验聊天缓存');
+                const result = await response.json(), state = result.data;
+                const serverTime = Date.parse(state?.serverTimeUtc), deadline = Date.parse(state?.cacheValidUntilUtc);
+                const cutoff = state?.purgedBeforeUtc ? Date.parse(state.purgedBeforeUtc) : 0;
+                if (!result.success || !Number.isFinite(serverTime) || !Number.isFinite(deadline) || !Number.isFinite(cutoff) ||
+                    cutoff > serverTime || deadline <= serverTime || deadline - serverTime > 130000) throw Error('服务器聊天缓存规则无效');
+                stillActive(context);
+                if (policyEpoch !== (context.policyEpoch || 0)) throw Error('聊天缓存状态已变化，请重试');
+                const effectiveCutoff = await context.store.applyRetention(cutoff);
+                stillActive(context);
+                if (policyEpoch !== (context.policyEpoch || 0)) throw Error('聊天缓存状态已变化，请重试');
+                const expiresAt = startedAt + Math.max(1, deadline - serverTime - 1000);
+                if (expiresAt <= now()) throw Error('聊天缓存需要重新校验');
+                context.retention = { cutoff: effectiveCutoff, deadline: expiresAt };
+                return context.retention;
+            })().finally(() => { context.retentionTask = null; });
+        }
+        return context.retentionTask;
+    }
     const imageJobs=new Map();
     const fileJobs=new Map(), pending = new Set();
     let moving;
@@ -205,10 +253,20 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             return current.handle;
         }); },
         reset(){revision++;current=null;},
-        getPage(handle,query){return operation(async()=>{const context=active(handle),value=await context.store.getPage(query);stillActive(context);return value;});},
-        putPage(handle,query,page,version){return operation(()=>active(handle).store.putPage(query,page,version));},
+        getPage(handle,query){return operation(async()=>{
+            const context=active(handle), policy=await requireRetention(context), epoch=context.policyEpoch || 0;
+            const value=await context.store.getPage(query);stillActive(context);
+            if (policy.deadline <= now() || epoch !== (context.policyEpoch || 0)) throw Error('聊天缓存需要重新校验');
+            if (expiredPage(value.page, policy.cutoff)) { await context.store.invalidate(query.conversationId); return { page:null, revision:context.store.revision(query.conversationId) }; }
+            return value;
+        });},
+        putPage(handle,query,page,version){return operation(async()=>{
+            const context=active(handle),policy=await requireRetention(context);
+            if (expiredPage(page,policy.cutoff)) return false;
+            return context.store.putPage(query,page,version);
+        });},
         invalidate(handle,id){return operation(()=>active(handle).store.invalidate(id));},
-        clear(handle){return operation(()=>active(handle).store.clear());},
+        clear(handle){return operation(()=>{const context=active(handle);context.policyEpoch=(context.policyEpoch||0)+1;context.retention=null;return context.store.clear();});},
         stats(handle){return operation(()=>active(handle).store.stats());},
         storage(handle){return operation(()=>describeStorage(active(handle)));},
         configureStorage(handle,value) { return operation(async()=>{

@@ -19,6 +19,7 @@ public class ConversationAppService : ApplicationService, IConversationService
     private readonly IUserConversationSummaryRepository _summaryRepository;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly GroupDissolutionService _groupDissolution;
+    private readonly IChatRetentionRepository _retention;
 
     public ConversationAppService(
         IConversationRepository conversationRepository,
@@ -27,7 +28,8 @@ public class ConversationAppService : ApplicationService, IConversationService
         IUserRepository userRepository,
         IUserConversationSummaryRepository summaryRepository,
         IRealtimeNotifier realtimeNotifier,
-        GroupDissolutionService groupDissolution)
+        GroupDissolutionService groupDissolution,
+        IChatRetentionRepository retention)
     {
         _conversationRepository = conversationRepository;
         _contactRepository = contactRepository;
@@ -36,6 +38,7 @@ public class ConversationAppService : ApplicationService, IConversationService
         _summaryRepository = summaryRepository;
         _realtimeNotifier = realtimeNotifier;
         _groupDissolution = groupDissolution;
+        _retention = retention;
     }
 
     public virtual async Task<ConversationResponse> CreatePrivateAsync(Guid currentUserId, CreatePrivateConversationRequest request, CancellationToken cancellationToken = default)
@@ -160,12 +163,18 @@ public class ConversationAppService : ApplicationService, IConversationService
         var read = Math.Max(member.LastReadSequence, summary?.LastReadSequence ?? 0);
         var latest = Math.Max(read, Math.Max(conversation.LastMessageSequence, summary?.LastMessageSequence ?? 0));
         var unread = (int)Math.Min(int.MaxValue, Math.Min(summary?.UnreadCount ?? latest - read, latest - read));
+        if ((await _retention.GetAsync(cancellationToken)).PurgedBeforeUtc != null)
+        {
+            unread = await _messageRepository.GetUnreadCountAsync(userId, conversationId, cancellationToken);
+        }
         return new ConversationReadPositionResponse(conversationId, read, latest, Math.Max(0, unread));
     }
 
     public virtual async Task<List<ConversationListItemResponse>> GetUserConversationsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var summaries = await _summaryRepository.GetByUserIdOrderedAsync(userId, cancellationToken);
+        var cutoff = (await _retention.GetAsync(cancellationToken)).PurgedBeforeUtc;
+        var retainedUnread = cutoff.HasValue ? await _messageRepository.GetUnreadCountsAsync(userId, cancellationToken) : null;
         var dissolvedNotices = (await _summaryRepository.GetDissolutionNoticesAsync(userId, cancellationToken)).ToDictionary(summary => summary.ConversationId);
         var dissolvedIds = dissolvedNotices.Keys.ToHashSet();
         var activeConversationIds = (await _conversationRepository.GetByUserIdAsync(userId, cancellationToken))
@@ -224,6 +233,7 @@ public class ConversationAppService : ApplicationService, IConversationService
                 otherUser = conversation.Members.FirstOrDefault(member => member.UserId == userId && !member.IsDeleted)?.User;
             }
             var isSelfConversation = otherUser?.Id == userId && x.ConversationType == ConversationType.Private;
+            var expiredPreview = cutoff.HasValue && x.LastMessageTime < cutoff;
             var contactAlias = otherUser != null && privateContacts.TryGetValue(otherUser.Id, out var contact)
                 ? contact.Alias
                 : null;
@@ -239,16 +249,17 @@ public class ConversationAppService : ApplicationService, IConversationService
                 Title = isSelfConversation ? $"{otherUser!.Nickname ?? otherUser.Username}（我）" : contactAlias ?? otherUser?.Nickname ?? otherUser?.Username ?? x.ConversationTitle,
                 Avatar = x.ConversationType == ConversationType.Private ? otherUser?.Avatar : x.ConversationAvatar,
                 Type = (int)x.ConversationType,
-                LastMessageId = x.LastMessageId,
-                LastMessageContent = x.LastMessageContent,
-                LastMessageType = x.LastMessageType.HasValue ? (int)x.LastMessageType.Value : null,
-                LastMessageSenderName = x.LastMessageSenderId.HasValue && senders.TryGetValue(x.LastMessageSenderId.Value, out var sender)
+                LastMessageId = expiredPreview ? null : x.LastMessageId,
+                LastMessageContent = expiredPreview ? null : x.LastMessageContent,
+                LastMessageType = !expiredPreview && x.LastMessageType.HasValue ? (int)x.LastMessageType.Value : null,
+                LastMessageSenderName = !expiredPreview && x.LastMessageSenderId.HasValue && senders.TryGetValue(x.LastMessageSenderId.Value, out var sender)
                     ? sender.Nickname ?? sender.Username
                     : null,
-                LastMessageTime = x.LastMessageTime,
+                LastMessageTime = expiredPreview ? null : x.LastMessageTime,
                 LastMessageSequence = x.LastMessageSequence,
                 LastReadSequence = x.LastReadSequence,
-                UnreadCount = x.UnreadCount,
+                UnreadCount = expiredPreview ? 0 : retainedUnread != null && !dissolvedIds.Contains(x.ConversationId)
+                    ? retainedUnread.GetValueOrDefault(x.ConversationId) : x.UnreadCount,
                 HasUnreadMention = unreadMentionConversationIds.Contains(x.ConversationId),
                 IsMuted = x.IsMuted,
                 IsPinned = x.IsPinned,

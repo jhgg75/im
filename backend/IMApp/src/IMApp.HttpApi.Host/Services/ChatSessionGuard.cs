@@ -45,13 +45,21 @@ public sealed class ChatSessionGuard(IUserRepository users, IUnitOfWorkManager u
     }
 }
 
-public sealed class ChatConnections
+public sealed class ChatConnections : IOnlineUserPresence
 {
     private readonly ConcurrentDictionary<string, HubCallerContext> _connections = new();
 
     public void Add(HubCallerContext connection) => _connections[connection.ConnectionId] = connection;
     public void Remove(string connectionId) => _connections.TryRemove(connectionId, out _);
     public HashSet<string?> ConnectedUsers() => _connections.Values.Select(connection => connection.UserIdentifier).ToHashSet();
+
+    public IReadOnlySet<Guid> GetOnlineUsers(IReadOnlyCollection<Guid> userIds)
+    {
+        var requested = userIds.ToHashSet();
+        return _connections.Values.Where(connection => !connection.ConnectionAborted.IsCancellationRequested)
+            .Select(connection => Guid.TryParse(connection.UserIdentifier, out var userId) ? userId : Guid.Empty)
+            .Where(requested.Contains).ToHashSet();
+    }
 
     public void Disconnect(string userId)
     {
@@ -85,7 +93,6 @@ public sealed class ChatSessionHubFilter(ChatSessionGuard guard, ChatConnections
 {
     public async Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
     {
-        connections.Add(context.Context);
         try
         {
             if (await guard.GetDenialAsync(context.Context.User, context.Context.ConnectionAborted) is not null)
@@ -94,6 +101,7 @@ public sealed class ChatSessionHubFilter(ChatSessionGuard guard, ChatConnections
                 connections.Remove(context.Context.ConnectionId);
                 return;
             }
+            connections.Add(context.Context);
             await next(context);
         }
         catch

@@ -8,6 +8,41 @@ const protector=randomBytes(32);
 const protectKey=text=>{const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',protector,iv);return Buffer.concat([iv,cipher.update(text),cipher.final(),cipher.getAuthTag()]);};
 const unprotectKey=bytes=>{const cipher=createDecipheriv('aes-256-gcm',protector,bytes.subarray(0,12));cipher.setAuthTag(bytes.subarray(-16));return Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]).toString();};
 const safeStorage={encryptString:protectKey,decryptString:unprotectKey,isEncryptionAvailable:()=>true};
+
+test('Native cached text requires a live server lease and purge watermarks survive restart and isolate accounts',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-retention-cache-')),user=randomUUID(),other=randomUUID(),conversationId=randomUUID();
+    let clock=0,unavailable=false,cutoff=null;
+    const origin='https://retention.test',query={conversationId,count:30},old={cacheVersion:'A'.repeat(64),messages:[{id:randomUUID(),conversationId,type:1,content:'expired-native-cache-secret',createdAt:'2026-12-01T00:00:00Z'}]};
+    const fetch=async url=>{
+        if(url.endsWith('/api/users/me'))return Response.json({success:true,data:{id:user}});
+        if(unavailable)return new Response('',{status:503});
+        return Response.json({success:true,data:{serverTimeUtc:'2026-12-07T00:00:00Z',cacheValidUntilUtc:'2026-12-07T00:02:00Z',purgedBeforeUtc:cutoff}});
+    };
+    const factory=()=>createDesktopChatCache({root,safeStorage,fetch,getOrigin:()=>origin,nativeImage:{},now:()=>clock});
+    let controller=factory(),handle=await controller.open('retention-test-token-'.repeat(3));
+    const otherStore=createLocalChatCache({root,protectKey,unprotectKey}).open(origin,other);
+    await otherStore.putPage(query,old,0);
+    assert.equal(await controller.putPage(handle,query,old,0),true);assert.equal((await controller.getPage(handle,query)).page.messages[0].content,old.messages[0].content);
+    clock=130000;unavailable=true;await assert.rejects(controller.getPage(handle,query),/连接服务器校验/);
+    unavailable=false;cutoff='2026-12-04T00:00:00Z';assert.equal((await controller.getPage(handle,query)).page,null);
+    assert.equal((await otherStore.getPage(query)).page.messages[0].content,old.messages[0].content);
+    controller.reset();controller=factory();handle=await controller.open('retention-restart-token-'.repeat(3));cutoff=null;
+    assert.equal(await controller.putPage(handle,query,old,0),false,'an older server watermark cannot restore expired pages');
+    assert.equal((await controller.getPage(handle,query)).page,null);
+});
+
+test('Clearing the native cache invalidates an in-flight lease response',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-retention-race-')),user=randomUUID();let release;
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://race.test',nativeImage:{},fetch:async url=>{
+        if(url.endsWith('/api/users/me'))return Response.json({success:true,data:{id:user}});
+        return new Promise(done=>{release=()=>done(Response.json({success:true,data:{serverTimeUtc:new Date().toISOString(),cacheValidUntilUtc:new Date(Date.now()+120000).toISOString(),purgedBeforeUtc:null}}));});
+    }});
+    const handle=await controller.open('race-retention-token-'.repeat(3));
+    const pending=controller.getPage(handle,{conversationId:randomUUID(),count:30});
+    const rejected=assert.rejects(pending,/状态已变化/);
+    for(let index=0;index<30&&!release;index++)await new Promise(done=>setTimeout(done,5));
+    assert(release);await controller.clear(handle);release();await rejected;
+});
 test('Date folders persist encrypted pages, isolate server/account, and reject stale recall writes and traversal',async()=>{
     const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-cache-unit-'));
     const user=randomUUID(),conversationId=randomUUID(),query={conversationId,beforeSequence:null,count:30};

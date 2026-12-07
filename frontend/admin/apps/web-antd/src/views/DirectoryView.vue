@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onScopeDispose, reactive, ref, watch } from 'vue';
 import { App } from 'ant-design-vue';
 import { Search, RotateCw, UserRoundPen, LockKeyhole, MessageSquareCode } from '@vben/icons';
 import type { Group, User } from '../api';
@@ -40,6 +40,7 @@ const columns = computed(() => [
   ...(isUsers.value ? [
     { title: '注册来源', key: 'registrationSource', width: 105 },
     { title: '账号状态', key: 'status', width: 135 },
+    { title: '在线状态', key: 'online', width: 100 },
     { title: '注册时间', dataIndex: 'createdAt', key: 'date', width: 145 },
     { title: '最近登录', dataIndex: 'lastSeenAt', key: 'date', width: 145 },
   ] : [
@@ -111,6 +112,13 @@ async function saveSuspension() {
   } catch (failure) { suspensionError.value = errorMessage(failure); } finally { moderating.value = false; }
 }
 watch(() => props.kind, () => { editing.value = null; closePassword(); suspendedTarget.value = null; groupAction.value = null; clear(); });
+let presenceTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  presenceTimer = setInterval(() => {
+    if (isUsers.value && !document.hidden && !loading.value && !editing.value && !resetTarget.value && !suspendedTarget.value) void load(true);
+  }, 15_000);
+});
+onScopeDispose(() => clearInterval(presenceTimer));
 </script>
 <template>
   <section class="admin-page">
@@ -121,10 +129,11 @@ watch(() => props.kind, () => { editing.value = null; closePassword(); suspended
         <a-button type="primary" html-type="submit"><template #icon><Search :size="15" /></template>查询</a-button><a-button @click="clear"><template #icon><RotateCw :size="15" /></template>重置</a-button>
         <div class="toolbar-actions"><a-button :loading="loading" @click="load()"><template #icon><RotateCw :size="15" /></template>刷新</a-button></div>
       </form>
-      <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: 1115 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : keyword ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
+      <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: isUsers ? 1215 : 1115 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : keyword ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
         <template #bodyCell="{ column, record, text }">
           <template v-if="column.key === 'identity'"><div class="record"><span class="record-avatar"><template v-if="isUsers">{{ initial(displayName(record)) }}</template><MessageSquareCode v-else :size="18" /></span><span class="record-meta"><strong>{{ displayName(record) }}</strong><small v-if="isUsers">{{ userOf(record)?.username }}</small></span></div></template>
           <template v-else-if="column.key === 'status'"><a-tag :color="suspension(record) === 'none' ? 'success' : 'error'">{{ { none: '正常', temporary: '临时封禁', permanent: '永久封禁' }[suspension(record)] }}</a-tag><a-tag v-if="userOf(record)?.isAdministrator" color="blue">管理员</a-tag><p v-if="suspension(record) === 'temporary'" class="secondary">至 {{ formatDate(userOf(record)?.suspendedUntil) }}</p></template>
+          <template v-else-if="column.key === 'online'"><a-tag :color="userOf(record)?.isOnline ? 'success' : 'default'">{{ userOf(record)?.isOnline ? '在线' : '未在线' }}</a-tag></template>
           <template v-else-if="column.key === 'date'">{{ formatDate(text) }}</template>
           <template v-else-if="column.key === 'groupStatus'">
             <a-tag :color="groupRestriction(record) === 'none' ? 'success' : 'error'" :title="groupRestriction(record) === 'none' ? '' : record.administrativeRestrictionReason">{{ { none: '正常', temporary: '临时封控', permanent: '永久封控' }[groupRestriction(record)] }}</a-tag>

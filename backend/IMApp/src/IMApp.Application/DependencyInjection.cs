@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddSingleton<IFaultAnalysisService, FaultAnalysisAppService>();
         services.AddTransient<IAdministrationAppService, AdministrationAppService>();
         services.AddTransient<ISystemAnnouncementService, SystemAnnouncementService>();
+        services.AddTransient<IChatRetentionAppService, ChatRetentionAppService>();
         services.AddTransient<IMApp.Application.DesktopUpdates.IDesktopReleaseService, IMApp.Application.DesktopUpdates.DesktopReleaseService>();
         services.AddTransient<IAdministrationAuthenticationAppService, AdministrationAuthenticationAppService>();
         return services;

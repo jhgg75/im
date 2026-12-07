@@ -4,8 +4,8 @@ const path = require('node:path');
 const methods = ['resetLiveHistory', 'liveHistoryLease', 'rememberValidatedHistory', 'rememberLiveMessage', 'invalidateLiveConversation', 'rememberMessageRecall', 'applyCachedRecalls'];
 const source = fs.readFileSync(path.resolve(__dirname, '../utils/desktopCache.js'), 'utf8').replace(/^import .*$/mg, '').replace(/export /g, '');
 let token = 'one', user = 'one';
-const cache = new Function('getBaseUrl', 'getToken', 'getUserInfo', source + '\nreturn {' + methods.join(',') + '};')(
-    () => 'https://cache.test', () => token, () => ({ id: user })
+const cache = new Function('getBaseUrl', 'getToken', 'getUserInfo', 'normalizeResponseAvatars', source + '\nreturn {' + methods.join(',') + '};')(
+    () => 'https://cache.test', () => token, () => ({ id: user }), value => value
 );
 const query = { conversationId: 'chat', beforeSequence: null, count: 2 };
 const page = { messages: [{ id: 'old', conversationId: 'chat', sequence: 1, content: 'original' }], hasMore: false };

@@ -27,6 +27,7 @@ public interface IMessageRepository : ISoftDeleteRepository<Message>
         IReadOnlySet<Guid> messageIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Message>> GetUnreadByUserAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<int> GetUnreadCountAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<Guid, int>> GetUnreadCountsAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Message>> SearchInConversationAsync(Guid conversationId, string keyword, CancellationToken cancellationToken = default);
     Task<Message?> GetLastMessageAsync(Guid conversationId, CancellationToken cancellationToken = default);
 }

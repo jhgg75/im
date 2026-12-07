@@ -209,7 +209,8 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
 
     public long AllocateNextMessageSequence()
     {
-        MessageCount++;
+        // This is the allocated sequence watermark; retention must never make IDs or read positions go backwards.
+        MessageCount = Math.Max(MessageCount, LastMessageSequence) + 1;
         UpdatedAt = DateTime.UtcNow;
         return MessageCount;
     }

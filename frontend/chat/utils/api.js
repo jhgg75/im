@@ -1,6 +1,7 @@
 import { getBaseUrl, getToken, getUserInfo, request } from './request.js';
 import { absoluteMediaUrl, normalizeChatMessage, openChatEnvelope, postEncrypted } from './chatWire.js';
 import { getClientType } from './clientSession.js';
+import { ensureChatRetention, filterRetainedMessages, filterRetainedConversations } from './chatRetention.js';
 import { hashUploadFile, localUploadFile } from './fileUploadHash.js';
 import { CHUNKED_UPLOAD_THRESHOLD, uploadInParts } from './chunkedUpload.js';
 import { readCachedPage, writeCachedPage, applyCachedRecalls, liveHistoryLease, rememberValidatedHistory, cacheReceivedFiles } from './desktopCache.js';
@@ -170,7 +171,12 @@ export const conversationApi = {
         return request.get('/api/conversations/groups');
     },
     async getMine() {
-        return openChatEnvelope('conversations', await request.get('/api/conversations'));
+        const token = getToken();
+        await ensureChatRetention();
+        const items = await openChatEnvelope('conversations', await request.get('/api/conversations'));
+        if (token !== getToken()) throw Error('账号已切换，请重新同步聊天记录');
+        await ensureChatRetention();
+        return filterRetainedConversations(items);
     },
     getReadPosition(id) {
         return request.get(`/api/conversations/${encodeURIComponent(id)}/read-position`);
@@ -232,10 +238,11 @@ export const conversationApi = {
 
 export const messageApi = {
     async getHistory(conversationId, beforeSequence = null, count = 30) {
+        await ensureChatRetention();
         const token = getToken();
         const query = { conversationId, beforeSequence, count };
         const lease = liveHistoryLease(query);
-        if (lease.page) return lease.page;
+        if (lease.page) return { ...lease.page, messages: filterRetainedMessages(lease.page.messages) };
         const cached = await readCachedPage(query);
         // Disk pages deliberately omit signed media URLs. Re-fetch that page in one
         // request instead of renewing every attachment and failing all history if one fails.
@@ -250,6 +257,8 @@ export const messageApi = {
             page = await postEncrypted('/api/messages/history', 'history', query);
         }
         if (token !== getToken()) throw Error('账号已切换，请重新加载聊天');
+        await ensureChatRetention();
+        page.messages = filterRetainedMessages(page.messages);
         if (!page.notModified) page.messages.forEach(normalizeChatMessage);
         applyCachedRecalls(page.messages);
         rememberValidatedHistory(query, page, lease);
@@ -259,11 +268,13 @@ export const messageApi = {
     },
 
     async search(conversationId, keyword) {
+        await ensureChatRetention();
         const messages = await postEncrypted('/api/messages/search', 'search', {
             conversationId,
             keyword
         });
-        return messages.map(normalizeChatMessage);
+        await ensureChatRetention();
+        return filterRetainedMessages(messages.map(normalizeChatMessage));
     },
 
     async send(payload) {

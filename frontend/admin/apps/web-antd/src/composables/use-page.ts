@@ -3,9 +3,10 @@ import type { Page, Query } from '../api';
 export function usePage<T>(fetcher: (query: Query, signal: AbortSignal) => Promise<Page<T>>, filters: () => Query = () => ({})) {
   const rows = shallowRef<T[]>([]), total = ref(0), page = ref(1), pageSize = ref(10), loading = ref(false), error = ref('');
   let pending: AbortController | undefined;
-  async function load() {
+  async function load(quiet = false) {
     pending?.abort(); const current = new AbortController(); pending = current;
-    loading.value = true; error.value = '';
+    if (quiet !== true) loading.value = true;
+    error.value = '';
     try {
       const data = await fetcher({ ...filters(), pageNumber: page.value, pageSize: pageSize.value }, current.signal);
       if (current.signal.aborted) return;

@@ -19,6 +19,7 @@ public class AdministrationAppService(
     IUserConversationSummaryRepository summaries,
     IAdministrationAccess access,
     IIdentityService identity,
+    IOnlineUserPresence presence,
     ILogger<AdministrationAppService> logger,
     IRealtimeNotifier realtime,
     GroupDissolutionService groupDissolution) : ApplicationService, IAdministrationAppService
@@ -29,7 +30,12 @@ public class AdministrationAppService(
     public virtual async Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken)
     {
         var response = ToResponse(await queries.GetUsersAsync(ToQuery(request), cancellationToken), request);
-        response.Items = response.Items.Select(user => user with { IsAdministrator = access.IsGranted(user.Id) }).ToList();
+        var online = presence.GetOnlineUsers(response.Items.Select(user => user.Id).ToArray());
+        response.Items = response.Items.Select(user => user with
+        {
+            IsAdministrator = access.IsGranted(user.Id),
+            IsOnline = online.Contains(user.Id)
+        }).ToList();
         return response;
     }
 
