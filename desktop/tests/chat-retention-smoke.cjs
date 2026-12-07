@@ -63,7 +63,9 @@ module.exports=async({base,manager,peer,password,admin,api,wire,sql,taskRoute,wo
         const old=await wire(manager,'/api/messages','send',{conversationId:group.id,messageType:1,content:secret});
         await wire(peer,'/api/messages','send',{conversationId:group.id,messageType:1,content:'保留的近期消息'});
         const env={...process.env,IM_DESKTOP_SERVER_URL:webBase};delete env.ELECTRON_RUN_AS_NODE;
-        application=await electron.launch({executablePath:require('electron'),args:[path.resolve('desktop'),'--user-data-dir='+path.join(work,'chat-profile')],env});
+        application=await electron.launch({executablePath:require('electron'),args:[path.resolve('desktop'),'--user-data-dir='+path.join(work,'chat-profile'),'--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],env});
+        // Keep functional-test screenshots rendering while the developer uses another window.
+        await application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(window=>window.webContents.setBackgroundThrottling(false)));
         const page=await application.firstWindow();page.setDefaultTimeout(25000);page.on('pageerror',error=>errors.push({surface:'chat',message:error.message,stack:error.stack}));
         await page.evaluate(()=>window.addEventListener('unhandledrejection',event=>console.error('RETENTION QA unhandled rejection',JSON.stringify(event.reason))));
         page.on('console',event=>{if(event.text().includes('RETENTION QA'))console.log(event.text());});
@@ -78,6 +80,9 @@ module.exports=async({base,manager,peer,password,admin,api,wire,sql,taskRoute,wo
         await page.waitForFunction(async query=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return !!(await api.getPage(handle,query)).page;},query);
         assert(JSON.stringify(await cached()).includes(secret));
         console.log('PASS UI: real chat cache is populated and desktop search/list spacing is '+gap+'px');
+        await require('./chat-retention-race-smoke.cjs')({page,manager,peer,api,wire,work,returnTitle:group.title});
+        await page.locator('.bubble').filter({hasText:secret}).waitFor();
+        await page.waitForFunction(async query=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return !!(await api.getPage(handle,query)).page;},query);
         // Backdate only this isolated fixture after its actual desktop cache was warmed.
         sql(db=>{db.prepare('UPDATE Messages SET CreatedAt = ? WHERE Id = ?').run(new Date(Date.now()-4*86400000).toISOString().replace('T',' ').replace('Z',''),old.id.toUpperCase());db.prepare('UPDATE ChatRetentionPolicies SET NextRunAtUtc = ?, LeaseUntilUtc = NULL, RunId = NULL').run(new Date(Date.now()-60000).toISOString().replace('T',' ').replace('Z',''));});
         await page.locator('.bubble').filter({hasText:secret}).waitFor({state:'hidden',timeout:30000});
@@ -92,6 +97,14 @@ module.exports=async({base,manager,peer,password,admin,api,wire,sql,taskRoute,wo
         await application.close();application=null;
         await adminPage.getByRole('button',{name:'刷新',exact:true}).click();await userRow.getByText('未在线',{exact:true}).waitFor();
         assert.deepEqual(errors,[]);console.log('PASS UI: actual desktop connection and close update the online status column');
+    }catch(error){
+        if(application)try{
+            const failedPage=await application.firstWindow();
+            await failedPage.screenshot({path:path.join(work,'chat-failure.png'),timeout:10000});
+            await fs.writeFile(path.join(work,'chat-failure.txt'),await failedPage.locator('body').innerText());
+            console.error('Chat UI failure evidence: '+work);
+        }catch{}
+        throw error;
     }finally{
         await application?.close();await adminApplication?.close();for(const socket of sockets)socket.destroy();await new Promise(done=>web.close(done));
     }

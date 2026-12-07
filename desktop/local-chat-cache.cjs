@@ -190,34 +190,45 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
         return !Number.isFinite(time(message.createdAt)) || time(message.createdAt) < cutoff ||
             (message.replyToMessage && (!Number.isFinite(time(message.replyToMessage.createdAt)) || time(message.replyToMessage.createdAt) < cutoff));
     });
+    const superseded = Symbol('chat-retention-superseded');
     async function requireRetention(context) {
-        stillActive(context);
-        if (context.retention?.deadline > now()) return context.retention;
-        if (!context.retentionTask) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            stillActive(context);
+            if (context.retention?.deadline > now()) return context.retention;
             const policyEpoch = context.policyEpoch || 0;
-            context.retentionTask = (async () => {
-                const startedAt = now();
-                const response = await fetch(new URL('/api/messages/retention', context.origin).href, {
-                    headers: { Authorization: 'Bearer ' + context.token }, redirect: 'error', signal: AbortSignal.timeout(15000)
-                });
-                if (!response.ok) throw Error('需要连接服务器校验聊天缓存');
-                const result = await response.json(), state = result.data;
-                const serverTime = Date.parse(state?.serverTimeUtc), deadline = Date.parse(state?.cacheValidUntilUtc);
-                const cutoff = state?.purgedBeforeUtc ? Date.parse(state.purgedBeforeUtc) : 0;
-                if (!result.success || !Number.isFinite(serverTime) || !Number.isFinite(deadline) || !Number.isFinite(cutoff) ||
-                    cutoff > serverTime || deadline <= serverTime || deadline - serverTime > 130000) throw Error('服务器聊天缓存规则无效');
-                stillActive(context);
-                if (policyEpoch !== (context.policyEpoch || 0)) throw Error('聊天缓存状态已变化，请重试');
-                const effectiveCutoff = await context.store.applyRetention(cutoff);
-                stillActive(context);
-                if (policyEpoch !== (context.policyEpoch || 0)) throw Error('聊天缓存状态已变化，请重试');
-                const expiresAt = startedAt + Math.max(1, deadline - serverTime - 1000);
-                if (expiresAt <= now()) throw Error('聊天缓存需要重新校验');
-                context.retention = { cutoff: effectiveCutoff, deadline: expiresAt };
-                return context.retention;
-            })().finally(() => { context.retentionTask = null; });
+            if (!context.retentionTask || context.retentionTask.epoch !== policyEpoch) {
+                const currentTask = { epoch: policyEpoch, task: null };
+                currentTask.task = (async () => {
+                    const startedAt = now();
+                    const response = await fetch(new URL('/api/messages/retention', context.origin).href, {
+                        headers: { Authorization: 'Bearer ' + context.token }, redirect: 'error', signal: AbortSignal.timeout(15000)
+                    });
+                    if (!response.ok) throw Error('需要连接服务器校验聊天缓存');
+                    const result = await response.json(), state = result.data;
+                    const serverTime = Date.parse(state?.serverTimeUtc), deadline = Date.parse(state?.cacheValidUntilUtc);
+                    const cutoff = state?.purgedBeforeUtc ? Date.parse(state.purgedBeforeUtc) : 0;
+                    if (!result.success || !Number.isFinite(serverTime) || !Number.isFinite(deadline) || !Number.isFinite(cutoff) ||
+                        cutoff > serverTime || deadline <= serverTime || deadline - serverTime > 130000) throw Error('服务器聊天缓存规则无效');
+                    stillActive(context);
+                    if (policyEpoch !== (context.policyEpoch || 0)) throw superseded;
+                    const effectiveCutoff = await context.store.applyRetention(cutoff);
+                    stillActive(context);
+                    if (policyEpoch !== (context.policyEpoch || 0)) throw superseded;
+                    const expiresAt = startedAt + Math.max(1, deadline - serverTime - 1000);
+                    if (expiresAt <= now()) throw superseded;
+                    context.retention = { cutoff: effectiveCutoff, deadline: expiresAt };
+                    return context.retention;
+                })().catch(error => {
+                    stillActive(context);
+                    if (policyEpoch !== (context.policyEpoch || 0)) throw superseded;
+                    throw error;
+                }).finally(() => { if (context.retentionTask === currentTask) context.retentionTask = null; });
+                context.retentionTask = currentTask;
+            }
+            try { return await context.retentionTask.task; }
+            catch (error) { if (error !== superseded) throw error; }
         }
-        return context.retentionTask;
+        throw Error('需要连接服务器校验聊天缓存');
     }
     const imageJobs=new Map();
     const fileJobs=new Map(), pending = new Set();
