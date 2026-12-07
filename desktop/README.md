@@ -8,6 +8,8 @@ Electron 加载部署后的 HTTPS PC 页面，复用 Web 的 API、实时连接�
 
 使用 Node.js 24，在本目录执行 `npm ci`、`npm test`、`npm run dist:win`。Windows x64 NSIS 安装器输出到 `../output/desktop/IM-Setup-<版本>-x64.exe`。可选择当前用户或所有用户安装；当前用户安装无需管理员权限，所有用户安装需要 Windows 授权。目录页自动在所选父目录下添加 `IM`，已有末级 `IM` 不重复添加；拒绝与源码目录混用，以及升级安装在磁盘根目录或源码目录中的旧版本。
 
+1.0.50 起，跨盘更新在原安装盘创建独立暂存目录，并将位置传递给旧版卸载器，避免替换 D 盘程序时把整套旧文件复制到空间不足的系统盘。保留静默更新、重启、自选路径及安装范围参数；仅移除本次创建的空临时目录，不清理账号和聊天缓存。临时目录无法创建时明确报错并停止替换。
+
 安装包使用最大压缩，只保留 Chromium 的 `zh-CN`、`zh-TW` 和 `en-US` 语言资源。Electron 版本、音视频/GPU运行库、独立预览、自动更新和第三方许可文件均保留；聊天网页与媒体继续由服务端提供。
 
 1.0.41 实测安装包为 113.4 MB，比 1.0.40 减少 6.89%；解包文件减少约 49.4 MB。构建和实际客户端验证见 [体积验证记录](../docs/testing/desktop-size-1.0.41-2026-12-04.md)。
@@ -37,6 +39,8 @@ PC 输入区的文件夹按钮打开系统文件选择器，移动网页在“�
 安装后设置 `IM_DESKTOP_TEST_EXECUTABLE` 为实际安装的 EXE 路径、`IM_TEST_API_URL` 为部署站点地址，再执行 `node tests/installed-smoke.cjs`。该检查创建独立测试账号，验证安装版真实登录、PC 界面、单实例与页面隔离；账号和令牌不会写入仓库。
 
 同样的环境变量可用于 `node tests/lifecycle-smoke.cjs`、`node tests/forms-smoke.cjs`、`node tests/chat-layout-smoke.cjs`，分别检查托盘生命周期、窗口与注册提示、历史定位与尺寸保存，以及真实消息和好友申请提醒。最后一项会创建独立验收账号和群聊。`tests/installer-paths.cjs` 使用 `IM_NSIS_COMPILER` 指定的 makensis 编译并验证目录函数。
+
+`tests/installer-temp.cjs` 还需设置 `IM_NSIS_PLUGIN_DIR` 为 NSIS 的 `x86-unicode` 插件目录，编译并验证跨盘暂存、更新参数转发及失败退出码。设置 `IM_UPDATE_INSTALL_ACCEPTANCE=true` 后执行 `node tests/update-install-smoke.cjs`，会构建两版隔离测试安装包，验证旧版完整下载、差分下载、静默替换和自动重启，并记录系统盘占用峰值。测试应用使用独立的应用 ID、协议、注册表与 `.dbg` 用户数据目录；专用入口仅加入测试包，隔离配置写入测试包元数据以兼容 Explorer 启动后不继承测试环境变量的情况，正式安装包不包含此入口。
 
 默认未配置代码签名证书，安装包为未签名的测试构建；对外正式分发时在构建环境配置签名证书。1.0.11 起支持用户选择的应用内更新，线上页面继续随服务端部署更新。旧版本需要先安装一次支持更新的安装包。
 

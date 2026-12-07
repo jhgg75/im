@@ -16,6 +16,9 @@ OutFile "${directory}\\check.exe"
 !define APP_EXECUTABLE_FILENAME "IM.exe"
 !define IM_OAUTH_PROTOCOL "${protocol}"
 ${macros}
+; This component test exercises registry ownership; staging cleanup is covered separately.
+Function ImCleanupInstallerTemp
+FunctionEnd
 Section
 SetShellVarContext current
 StrCpy $INSTDIR "$EXEDIR\\Review Programs\\IM"

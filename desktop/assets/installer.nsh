@@ -11,6 +11,7 @@
   WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}" "URL Protocol" ""
   WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}\DefaultIcon" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}",0'
   WriteRegStr SHCTX "Software\Classes\${IM_OAUTH_PROTOCOL}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+  Call ImCleanupInstallerTemp
 !macroend
 
 !macro customUnInstall
@@ -29,6 +30,122 @@
 !ifndef BUILD_UNINSTALLER
 Var ImDirectoryInput
 Var ImDirectoryPage
+Var ImInstallerTempRoot
+Var ImInstallerTempTask
+
+; Run before the install mutex and before any legacy uninstaller is started.
+; Legacy uninstallers stage every old file under $PLUGINSDIR. Across volumes,
+; Rename copies those files and can exhaust the system drive before replacement.
+!macro preInit
+  Call ImPrepareInstallerTemp
+!macroend
+
+; The framework defines its registry keys and UAC helpers before this hook.
+!macro customHeader
+Function ImPrepareInstallerTemp
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+  ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${If} $0 == ""
+    ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${EndIf}
+  ; NSIS removes /D= from $CMDLINE; StdUtils preserves the original command line.
+  ${StdUtils.GetAllParameters} $2 "0"
+  ClearErrors
+  ${GetOptions} "$2" "/allusers" $1
+  ${IfNot} ${Errors}
+    ReadRegStr $1 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${If} $1 != ""
+      StrCpy $0 "$1"
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} "$2" "/currentuser" $1
+  ${IfNot} ${Errors}
+    ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${If} $1 != ""
+      StrCpy $0 "$1"
+    ${EndIf}
+  ${EndIf}
+  ${If} $0 == ""
+    Goto imTempReady
+  ${EndIf}
+  Call ImCheckPreviousDirectory
+  ${GetRoot} "$0" $1
+  ${If} $1 == ""
+    Goto imTempFailed
+  ${EndIf}
+  ${GetRoot} "$TEMP" $3
+  ${If} $1 == "$3"
+    Goto imTempReady
+  ${EndIf}
+  ${GetParent} "$0" $1
+  StrCpy $ImInstallerTempRoot "$1\.im-installer-${APP_GUID}"
+  ClearErrors
+  CreateDirectory "$ImInstallerTempRoot"
+  IfErrors imTempFailed
+  GetTempFileName $ImInstallerTempTask "$ImInstallerTempRoot"
+  IfErrors imTempFailed
+  ; GetTempFileName owns this newly created empty file, not an existing directory.
+  Delete "$ImInstallerTempTask"
+  CreateDirectory "$ImInstallerTempTask"
+  IfErrors imTempFailed
+  System::Call 'kernel32::SetEnvironmentVariableW(w "TEMP", w "$ImInstallerTempTask") i .r1'
+  ${If} $1 == 0
+    Goto imTempFailed
+  ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariableW(w "TMP", w "$ImInstallerTempTask") i .r1'
+  ${If} $1 == 0
+    Goto imTempFailed
+  ${EndIf}
+  ; Re-executing a UAC inner process would invalidate its inherited IPC handles.
+  ; Its legacy uninstaller still inherits the redirected environment directly.
+  ${If} ${UAC_IsInnerInstance}
+    Goto imTempReady
+  ${EndIf}
+  SetOutPath "$TEMP"
+  ClearErrors
+  ; Preserve /S, --updated, --force-run and a final /D= path exactly as supplied.
+  ExecWait '"$EXEPATH" $2' $3
+  IfErrors imTempFailed
+  ; NSIS cleans its own child plugin directory. Only remove empty task parents.
+  RMDir "$ImInstallerTempTask"
+  RMDir "$ImInstallerTempRoot"
+  SetErrorLevel $3
+  Quit
+
+  imTempFailed:
+    ${If} $ImInstallerTempTask != ""
+      RMDir "$ImInstallerTempTask"
+    ${EndIf}
+    ${If} $ImInstallerTempRoot != ""
+      RMDir "$ImInstallerTempRoot"
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONSTOP "无法准备更新临时目录。请确认原安装位置可写且磁盘空间充足，再重试安装。"
+    SetErrorLevel 2
+    Quit
+  imTempReady:
+    ClearErrors
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+FunctionEnd
+
+Function ImCleanupInstallerTemp
+  ${If} $ImInstallerTempTask != ""
+    RMDir "$ImInstallerTempTask"
+  ${EndIf}
+  ${If} $ImInstallerTempRoot != ""
+    RMDir "$ImInstallerTempRoot"
+  ${EndIf}
+FunctionEnd
+!macroend
 
 ; Replace the stock directory page: compare the final component, never a substring
 ; (a parent such as D:\im-downloads must still receive an IM subdirectory).
