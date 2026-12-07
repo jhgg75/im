@@ -35,6 +35,18 @@
 
 使用独立 SQLite、随机凭据及独立 Electron 资料目录，没有执行生产数据清理或压力测试。本地日志位于 ignored `.dbg/admin-filters-acceptance.log`、`.dbg/admin-filters-ui.log`、`.dbg/emoji-assets-ui.log` 和 `.dbg/release-1.0.48-desktop-tests.log`。
 
+## 公网发布与客户端更新
+
+- 功能通过 `dev → main` 的 PR #19 合并，部署提交为 `8cea2441d4ab4e62036aa4b2130917d21827f1bb`，API、聊天 H5 和管理台均已更新为 1.0.48。
+- 部署包 53798014 字节，SHA-256 为 `5bef2ccef335c694212bd454dbeee4fab477edd627e761aa190204f3acdc9266`。服务器解压前核对长度、哈希和所有归档路径，拒绝符号链接及硬链接；部署前备份现有 SQLite 并通过 `quick_check`。
+- 服务器核对七个 API 程序集、入口和运行配置，Nginx 配置检查通过。保留原有数据卷、环境、HTTPS、OAuth 和更新签名密钥；新版 Web 覆盖页面并保留旧哈希资源，供已打开页面继续加载。
+- 公网 HTTPS 版本标记、聊天和管理台入口、运行配置及 482 个 JS / CSS 资源逐字节匹配本次产物（包含管理台 `assets/`、`js/`、`jse/`）。
+- 真实公网管理员登录、组合筛选和无效条件拒绝通过；实际 1.0.48 EXE 登录、消息读取、本地缓存、12px 搜索 / 列表间距通过。经典单图请求全部阻断后，109 张仍绘制，面板、输入框及发送气泡可用。公网 Vben 登录和筛选在 1440px / 390px 均通过。
+- 签名 1.0.48 清单、EXE、blockmap 已发布，清单验签、blockmap 哈希、HTTP Range 和安装包字节校验通过。
+- 使用真实 1.0.47 EXE 和经原签名清单核对的旧缓存，发现 1.0.48 并完成约 698.52 KB 差分下载，未回退全量下载；合成安装包 SHA-512 匹配并到达重启就绪。真实 1.0.48 报告已是最新。
+
+公网功能验收只创建专用账号与测试群，结束后解散测试群并退出测试会话。更新使用独立资料与缓存目录，未覆盖用户缓存，也未执行用户客户端的重启安装。日志位于 ignored `.dbg/verify-web-release-1.0.48.log`、`.dbg/publish-production-1.0.48.log` 和 `.dbg/verify-client-update-1.0.48.log`。
+
 ## 安装产物
 
 - `output/desktop/IM-Setup-1.0.48-x64.exe`：113443510 字节。
