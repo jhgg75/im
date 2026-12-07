@@ -14,7 +14,8 @@ export type ChatRetentionConfiguration = Pick<ChatRetentionSettings, 'enabled' |
 export interface Feedback { id: string; username: string; nickname: null | string; content: string; clientVersion: string; status: number; adminNote: string; revision: string; createdAt: string }
 export interface Release { id: string; version: string; notes: string; isPublished: boolean; wasPublished: boolean; publishedAt: null | string; installerName: string; installerSize: number; blockmapSize: number }
 export interface Result { success: boolean; message: string }
-export type Query = Record<string, number | string>;
+export type Query = Record<string, boolean | number | string>;
+export interface UserFilters { isOnline?: boolean; accountStatus?: 'normal' | 'temporary' | 'permanent'; registrationSource?: User['registrationSource'] }
 interface Envelope<T> { success?: boolean; data?: T; message?: string; error?: { message?: string; validationErrors?: { message: string }[] } }
 const client = new RequestClient({ baseURL: '/api/admin', timeout: 30_000 });
 function failure(status: number, payload: Envelope<unknown> | undefined, anonymous: boolean) {
@@ -51,7 +52,7 @@ export const administration = {
   overview: (signal?: AbortSignal) => request<Overview>('/overview', { signal }),
   chatRetention: (signal?: AbortSignal) => request<ChatRetentionSettings>('/background-tasks/chat-retention', { signal }),
   configureChatRetention: (body: ChatRetentionConfiguration) => request<ChatRetentionSettings>('/background-tasks/chat-retention', { method: 'PUT', body }),
-  users: (filters: Query, signal: AbortSignal) => request<Page<User>>(`/users?${query(filters)}`, { signal }),
+  users: (filters: Query & UserFilters, signal: AbortSignal) => request<Page<User>>(`/users?${query(filters)}`, { signal }),
   groups: (filters: Query, signal: AbortSignal) => request<Page<Group>>(`/groups?${query(filters)}`, { signal }),
   dissolveGroup: (id: string) => request<Result>(`/groups/${encodeURIComponent(id)}/dissolve`, { method: 'POST' }),
   restrictGroup: (id: string, body: { mode: 'none' | 'temporary' | 'permanent'; hours: null | number; reason: null | string }) => request<Result>(`/groups/${encodeURIComponent(id)}/restriction`, { method: 'PUT', body }),

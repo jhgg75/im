@@ -1,7 +1,32 @@
 import entries from './wechatEmoji.json';
+import embedded from './wechatEmojiAssets.json';
 
 export const emojiList = Object.freeze(entries.map(entry => entry.token));
-const assets = new Map(entries.map(entry => [entry.token, `/static/emoji/wechat/${entry.file}`]));
+const assets = new Map(entries.map(entry => [entry.token, typeof document !== 'undefined'
+    ? embedded.images[entry.file] : `/static/emoji/wechat/${entry.file}`]));
+const decoded = new Map();
+let warming;
+
+export function preloadEmojiAssets() {
+    if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve(false);
+    if (warming) return warming;
+    let next = 0, complete = true;
+    warming = Promise.all(Array.from({ length: 4 }, async () => {
+        while (next < entries.length) {
+            const entry = entries[next++];
+            if (decoded.has(entry.file)) continue;
+            const image = new Image(); image.decoding = 'async';
+            const ready = await new Promise(resolve => {
+                image.onload = () => resolve(true);
+                image.onerror = () => resolve(false);
+                image.src = embedded.images[entry.file];
+            });
+            if (ready) decoded.set(entry.file, image);
+            else complete = false;
+        }
+    })).then(() => { if (!complete) warming = null; return complete; });
+    return warming;
+}
 // Match only equivalent old Unicode faces. Never alter stored message content.
 const legacyNames = {
     '🙂': '微笑', '😍': '色', '😎': '得意', '😭': '流泪', '🤐': '闭嘴', '😴': '睡',

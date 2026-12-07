@@ -5,7 +5,7 @@ namespace IMApp.Domain.Repositories;
 public interface IAdministrationQueries
 {
     Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken);
-    Task<AdministrationResult<ManagedUser>> GetUsersAsync(AdministrationQuery request, CancellationToken cancellationToken);
+    Task<AdministrationResult<ManagedUser>> GetUsersAsync(AdministrationUserQuery request, CancellationToken cancellationToken);
     Task<AdministrationResult<ManagedGroup>> GetGroupsAsync(AdministrationQuery request, CancellationToken cancellationToken);
 }
 

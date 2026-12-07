@@ -80,6 +80,7 @@ module.exports=async({base,manager,peer,password,admin,api,wire,sql,taskRoute,wo
         await page.waitForFunction(async query=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return !!(await api.getPage(handle,query)).page;},query);
         assert(JSON.stringify(await cached()).includes(secret));
         console.log('PASS UI: real chat cache is populated and desktop search/list spacing is '+gap+'px');
+        await require('./emoji-assets-smoke.cjs')({page,application,work,returnTitle:group.title});
         await require('./chat-retention-race-smoke.cjs')({page,manager,peer,api,wire,work,returnTitle:group.title});
         await page.locator('.bubble').filter({hasText:secret}).waitFor();
         await page.waitForFunction(async query=>{const api=window.imDesktop.chatCache,handle=await api.open(localStorage.getItem('token'));return !!(await api.getPage(handle,query)).page;},query);
@@ -88,7 +89,7 @@ module.exports=async({base,manager,peer,password,admin,api,wire,sql,taskRoute,wo
         await page.locator('.bubble').filter({hasText:secret}).waitFor({state:'hidden',timeout:30000});
         await page.locator('.bubble').filter({hasText:'保留的近期消息'}).waitFor();
         const currentCache=await cached();assert(!JSON.stringify(currentCache).includes(secret));
-        await page.locator('.conversation-row').filter({hasText:group.title}).filter({hasText:'保留的近期消息'}).waitFor();
+        await page.locator('.conversation-row').filter({hasText:group.title}).locator('.preview .emoji-asset').waitFor();
         await page.screenshot({path:path.join(work,'chat-cache-after-retention.png'),animations:'disabled',timeout:45000});
         console.log('PASS UI: retention push removes the visible cached message and persisted native page while retaining recent chat');
         await adminPage.goto(webBase+'/admin/users');await adminPage.getByLabel('用户名 / 昵称').fill(manager.username);await adminPage.getByRole('button',{name:'查询',exact:true}).click();

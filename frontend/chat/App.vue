@@ -11,6 +11,7 @@ import { resetDesktopCacheSession } from './utils/desktopCache.js';
 import { ensureChatRetention, lockChatHistory } from './utils/chatRetention.js';
 import { initializeDesktopPreferences } from './utils/desktopPreferences.js';
 import { initializeLanguage, syncLanguageNavigation } from './utils/i18n.js';
+import { preloadEmojiAssets } from './utils/emoji.js';
 // #ifdef H5
 import { initializeDesktopUpdates } from './utils/desktopUpdates.js';
 // #endif
@@ -26,6 +27,7 @@ export default {
         document.addEventListener('visibilitychange', this.retentionVisibilityHandler);
         // #endif
         initializeLanguage();
+        void preloadEmojiAssets();
         syncLanguageNavigation();
         // #ifdef H5
         if (window.imDesktop?.hasTitleBarOverlay) document.documentElement.classList.add('desktop-window-overlay');

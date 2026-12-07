@@ -48,8 +48,10 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
             .Select(day => new { Date = day.Key, Count = day.LongCount() })
             .ToDictionaryAsync(day => day.Date, day => day.Count, cancellationToken);
 
-    public async Task<AdministrationResult<ManagedUser>> GetUsersAsync(AdministrationQuery request, CancellationToken cancellationToken)
+    public async Task<AdministrationResult<ManagedUser>> GetUsersAsync(AdministrationUserQuery request, CancellationToken cancellationToken)
     {
+        var now = DateTime.UtcNow;
+        var onlineIds = request.OnlineUserIds?.ToArray() ?? Array.Empty<Guid>();
         var db = await provider.GetDbContextAsync();
         var query = db.Users.Where(x => !x.IsDeleted);
         var keyword = request.Keyword?.Trim();
@@ -58,10 +60,33 @@ public sealed class AdministrationQueries(IDbContextProvider<IMAppDbContext> pro
             query = query.Where(x => x.Username.Contains(keyword) || (x.Nickname != null && x.Nickname.Contains(keyword)));
         }
 
+        if (request.IsOnline.HasValue)
+        {
+            query = request.IsOnline.Value
+                ? query.Where(x => onlineIds.Contains(x.Id))
+                : query.Where(x => !onlineIds.Contains(x.Id));
+        }
+
+        query = request.AccountStatus switch
+        {
+            "normal" => query.Where(x => !x.PermanentlySuspended && (!x.SuspendedUntil.HasValue || x.SuspendedUntil.Value <= now)),
+            "temporary" => query.Where(x => !x.PermanentlySuspended && x.SuspendedUntil.HasValue && x.SuspendedUntil.Value > now),
+            "permanent" => query.Where(x => x.PermanentlySuspended),
+            _ => query
+        };
+        query = request.RegistrationSource switch
+        {
+            "github" => query.Where(x => x.GitHubUserId.HasValue),
+            "gitee" => query.Where(x => !x.GitHubUserId.HasValue && x.GiteeUserId.HasValue),
+            "password" => query.Where(x => !x.GitHubUserId.HasValue && !x.GiteeUserId.HasValue),
+            _ => query
+        };
+
         return await ReadPageAsync(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Select(x => new ManagedUser(x.Id, x.Username, x.Nickname, x.CreatedAt, x.LastSeenAt,
                 x.PermanentlySuspended, x.SuspendedUntil, x.SuspensionReason, false, x.GitHubUserId.HasValue || x.GiteeUserId.HasValue,
-                x.GitHubUserId.HasValue ? "github" : x.GiteeUserId.HasValue ? "gitee" : "password", false)), request, cancellationToken);
+                x.GitHubUserId.HasValue ? "github" : x.GiteeUserId.HasValue ? "gitee" : "password", onlineIds.Contains(x.Id))),
+            new AdministrationQuery(request.Keyword, request.Offset, request.Limit), cancellationToken);
     }
 
     public async Task<AdministrationResult<ManagedGroup>> GetGroupsAsync(AdministrationQuery request, CancellationToken cancellationToken)
