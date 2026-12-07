@@ -4,6 +4,8 @@
     "description": "IM即时通讯客户端",
     "main": "main.js",
     "scripts": {
+        "build:emoji": "node scripts/build-emoji-assets.cjs",
+        "prebuild:h5": "node scripts/build-emoji-assets.cjs --check",
         "dev:app": "uni",
         "dev:custom": "uni --plugin",
         "dev:h5": "uni",

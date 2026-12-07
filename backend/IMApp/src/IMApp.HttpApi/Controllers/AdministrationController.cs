@@ -18,7 +18,7 @@ public class AdministrationController(IAdministrationAppService service) : Contr
 
     [HttpGet("users")]
     public async Task<ApiResponse<PagedResponse<ManagedUser>>> Users(
-        [FromQuery] AdministrationPage request, CancellationToken cancellationToken) =>
+        [FromQuery] AdministrationUserPage request, CancellationToken cancellationToken) =>
         ApiResponse<PagedResponse<ManagedUser>>.SuccessResult(await service.GetUsersAsync(request, cancellationToken));
 
     [HttpGet("groups")]

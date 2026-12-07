@@ -27,14 +27,14 @@ public class AdministrationAppService(
     public virtual Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken) =>
         queries.GetOverviewAsync(cancellationToken);
 
-    public virtual async Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken)
+    public virtual async Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationUserPage request, CancellationToken cancellationToken)
     {
-        var response = ToResponse(await queries.GetUsersAsync(ToQuery(request), cancellationToken), request);
-        var online = presence.GetOnlineUsers(response.Items.Select(user => user.Id).ToArray());
+        var query = new AdministrationUserQuery(request.Keyword?.Trim(), (request.PageNumber - 1) * request.PageSize,
+            request.PageSize, request.IsOnline, request.AccountStatus, request.RegistrationSource, presence.GetOnlineUsers().ToArray());
+        var response = ToResponse(await queries.GetUsersAsync(query, cancellationToken), request);
         response.Items = response.Items.Select(user => user with
         {
-            IsAdministrator = access.IsGranted(user.Id),
-            IsOnline = online.Contains(user.Id)
+            IsAdministrator = access.IsGranted(user.Id)
         }).ToList();
         return response;
     }

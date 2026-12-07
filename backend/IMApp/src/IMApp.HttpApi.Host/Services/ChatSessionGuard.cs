@@ -53,12 +53,12 @@ public sealed class ChatConnections : IOnlineUserPresence
     public void Remove(string connectionId) => _connections.TryRemove(connectionId, out _);
     public HashSet<string?> ConnectedUsers() => _connections.Values.Select(connection => connection.UserIdentifier).ToHashSet();
 
-    public IReadOnlySet<Guid> GetOnlineUsers(IReadOnlyCollection<Guid> userIds)
+    public IReadOnlySet<Guid> GetOnlineUsers(IReadOnlyCollection<Guid>? userIds = null)
     {
-        var requested = userIds.ToHashSet();
+        var requested = userIds?.ToHashSet();
         return _connections.Values.Where(connection => !connection.ConnectionAborted.IsCancellationRequested)
             .Select(connection => Guid.TryParse(connection.UserIdentifier, out var userId) ? userId : Guid.Empty)
-            .Where(requested.Contains).ToHashSet();
+            .Where(userId => userId != Guid.Empty && (requested == null || requested.Contains(userId))).ToHashSet();
     }
 
     public void Disconnect(string userId)

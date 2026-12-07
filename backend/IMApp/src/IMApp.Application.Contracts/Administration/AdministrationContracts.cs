@@ -40,7 +40,7 @@ public interface IAdministrationAppService : IApplicationService
     Task<OperationResult> DissolveGroupAsync(Guid groupId, CancellationToken cancellationToken);
     Task<OperationResult> SetGroupRestrictionAsync(Guid groupId, AdministrativeGroupRestrictionRequest request, CancellationToken cancellationToken);
     Task<AdministrationOverview> GetOverviewAsync(CancellationToken cancellationToken);
-    Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationPage request, CancellationToken cancellationToken);
+    Task<PagedResponse<ManagedUser>> GetUsersAsync(AdministrationUserPage request, CancellationToken cancellationToken);
     Task<PagedResponse<ManagedGroup>> GetGroupsAsync(AdministrationPage request, CancellationToken cancellationToken);
 }
 
@@ -49,7 +49,7 @@ public static class AdministrationPermissions
     public const string Access = "IMApp.Administration";
 }
 
-public sealed class AdministrationPage
+public class AdministrationPage
 {
     [Range(1, 1_000_000)]
     public int PageNumber { get; init; } = 1;

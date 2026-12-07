@@ -2,7 +2,7 @@
 import { computed, onMounted, onScopeDispose, reactive, ref, watch } from 'vue';
 import { App } from 'ant-design-vue';
 import { Search, RotateCw, UserRoundPen, LockKeyhole, MessageSquareCode } from '@vben/icons';
-import type { Group, User } from '../api';
+import type { Group, User, UserFilters } from '../api';
 import { administration } from '../api';
 import { errorMessage, formatDate, initial, parseDate } from '../format';
 import { usePage } from '../composables/use-page';
@@ -12,8 +12,14 @@ type Row = Group | User;
 const props = defineProps<{ kind: 'groups' | 'users' }>();
 const isUsers = computed(() => props.kind === 'users');
 const input = ref(''), keyword = ref('');
+const draftFilters = reactive<{ online?: 'online' | 'offline'; accountStatus?: UserFilters['accountStatus']; registrationSource?: UserFilters['registrationSource'] }>({});
+const appliedFilters = ref<UserFilters>({});
+const onlineOptions = [{ label: '全部', value: '' }, { label: '在线', value: 'online' }, { label: '未在线', value: 'offline' }];
+const accountStatusOptions = [{ label: '全部', value: '' }, { label: '正常', value: 'normal' }, { label: '临时封禁', value: 'temporary' }, { label: '永久封禁', value: 'permanent' }];
+const registrationSourceOptions = [{ label: '全部', value: '' }, { label: '账号密码', value: 'password' }, { label: 'GitHub', value: 'github' }, { label: 'Gitee', value: 'gitee' }];
+const hasFilters = computed(() => !!keyword.value || (isUsers.value && Object.keys(appliedFilters.value).length > 0));
 const { rows, total, page, pageSize, loading, error, load, search, paginate } = usePage<Row>(
-  (query, signal) => props.kind === 'users' ? administration.users(query, signal) : administration.groups(query, signal), () => ({ keyword: keyword.value }),
+  (query, signal) => props.kind === 'users' ? administration.users(query, signal) : administration.groups(query, signal), () => ({ keyword: keyword.value, ...(isUsers.value ? appliedFilters.value : {}) }),
 );
 const { message } = App.useApp();
 const displayName = (row: Row) => 'username' in row ? row.nickname || row.username : row.title || '未命名群聊';
@@ -81,8 +87,19 @@ async function confirmGroupAction() {
     groupAction.value = null; message.success(result.message); await load();
   } catch (failure) { groupError.value = errorMessage(failure); } finally { groupBusy.value = false; }
 }
-function query() { keyword.value = input.value.trim(); search(); }
-function clear() { input.value = ''; keyword.value = ''; search(); }
+function query() {
+  keyword.value = input.value.trim();
+  appliedFilters.value = {
+    ...(draftFilters.online ? { isOnline: draftFilters.online === 'online' } : {}),
+    ...(draftFilters.accountStatus ? { accountStatus: draftFilters.accountStatus } : {}),
+    ...(draftFilters.registrationSource ? { registrationSource: draftFilters.registrationSource } : {}),
+  };
+  search();
+}
+function clear() {
+  input.value = ''; keyword.value = ''; draftFilters.online = undefined; draftFilters.accountStatus = undefined;
+  draftFilters.registrationSource = undefined; appliedFilters.value = {}; search();
+}
 function openEdit(row: Row) { editing.value = row; edit.name = displayName(row); editError.value = ''; }
 function openPassword(row: Row) { const u = userOf(row); if (!u || u.isAdministrator || u.isExternalAccount) return; resetTarget.value = u; password.password = ''; password.confirmation = ''; passwordError.value = ''; }
 function closePassword() { if (!resetting.value) { resetTarget.value = null; password.password = ''; password.confirmation = ''; } }
@@ -126,10 +143,15 @@ onScopeDispose(() => clearInterval(presenceTimer));
     <div class="surface">
       <form class="search-toolbar" @submit.prevent="query">
         <div class="search-field"><label for="directory-keyword">{{ isUsers ? '用户名 / 昵称' : '群聊名称' }}</label><a-input id="directory-keyword" v-model:value="input" class="search-keyword" :placeholder="isUsers ? '搜索用户名或昵称' : '搜索群聊名称'" :maxlength="100" allow-clear /></div>
+        <template v-if="isUsers">
+          <div class="search-field"><label for="directory-online">在线状态</label><a-select id="directory-online" v-model:value="draftFilters.online" :options="onlineOptions" placeholder="全部" allow-clear /></div>
+          <div class="search-field"><label for="directory-account-status">账号状态</label><a-select id="directory-account-status" v-model:value="draftFilters.accountStatus" :options="accountStatusOptions" placeholder="全部" allow-clear /></div>
+          <div class="search-field"><label for="directory-registration-source">注册来源</label><a-select id="directory-registration-source" v-model:value="draftFilters.registrationSource" :options="registrationSourceOptions" placeholder="全部" allow-clear /></div>
+        </template>
         <a-button type="primary" html-type="submit"><template #icon><Search :size="15" /></template>查询</a-button><a-button @click="clear"><template #icon><RotateCw :size="15" /></template>重置</a-button>
         <div class="toolbar-actions"><a-button :loading="loading" @click="load()"><template #icon><RotateCw :size="15" /></template>刷新</a-button></div>
       </form>
-      <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: isUsers ? 1215 : 1115 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : keyword ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
+      <div class="table-wrap"><a-table :data-source="rows" :columns="columns" :loading="loading" :pagination="false" row-key="id" :scroll="{ x: isUsers ? 1215 : 1115 }" :locale="{ emptyText: error ? '加载失败，请点击刷新重试' : hasFilters ? '没有匹配的记录' : isUsers ? '暂无用户' : '暂无群聊' }">
         <template #bodyCell="{ column, record, text }">
           <template v-if="column.key === 'identity'"><div class="record"><span class="record-avatar"><template v-if="isUsers">{{ initial(displayName(record)) }}</template><MessageSquareCode v-else :size="18" /></span><span class="record-meta"><strong>{{ displayName(record) }}</strong><small v-if="isUsers">{{ userOf(record)?.username }}</small></span></div></template>
           <template v-else-if="column.key === 'status'"><a-tag :color="suspension(record) === 'none' ? 'success' : 'error'">{{ { none: '正常', temporary: '临时封禁', permanent: '永久封禁' }[suspension(record)] }}</a-tag><a-tag v-if="userOf(record)?.isAdministrator" color="blue">管理员</a-tag><p v-if="suspension(record) === 'temporary'" class="secondary">至 {{ formatDate(userOf(record)?.suspendedUntil) }}</p></template>

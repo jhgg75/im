@@ -649,7 +649,7 @@ import StickerLibraryDialog from '@/components/StickerLibraryDialog.vue';
 // #ifdef H5
 import ChatComposerInput from './ChatComposerInput.vue';
 // #endif
-import { emojiList, canonicalEmoji } from '@/utils/emoji.js';
+import { emojiList, canonicalEmoji, preloadEmojiAssets } from '@/utils/emoji.js';
 import { desktopSendShortcut } from '@/utils/desktopPreferences.js';
 // #ifdef H5
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
@@ -3992,6 +3992,7 @@ export default {
             }
             this.showEmojiPanel = !this.showEmojiPanel;
             if (this.showEmojiPanel) {
+                void preloadEmojiAssets();
                 this.emojiTab = 'emoji';
                 this.showMentionPanel = false;
                 this.inputFocused = false;
