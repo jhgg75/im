@@ -722,6 +722,7 @@ export default {
             historySkeletonVisible: false,
             historyError: '',
             historyEpoch: 0,
+            historyRequestVersion: 0,
             hasMore: true,
             beforeSequence: null,
             currentUserId: '',
@@ -1290,13 +1291,14 @@ export default {
             this.scheduleLayoutMeasure(this.isNearBottom);
         },
         async initPage() {
+            const epoch = this.historyEpoch;
             // Details and read progress refresh independently. A validated live
             // history page should become visible without waiting on either.
             void this.loadConversationDetail();
             void this.loadInitialUnreadBoundary();
             await this.loadHistory();
 
-            if (this.disposed) {
+            if (this.disposed || epoch !== this.historyEpoch) {
                 return;
             }
             this.scrollWithAnimation = false;
@@ -1306,7 +1308,7 @@ export default {
             if (this.isDesktopLayout) {
                 await this.$nextTick();
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                if (this.disposed) return;
+                if (this.disposed || epoch !== this.historyEpoch) return;
                 this.forceH5ScrollToBottom();
             }
             // #endif
@@ -1315,6 +1317,7 @@ export default {
         },
 
         async loadInitialUnreadBoundary() {
+            const epoch = this.historyEpoch;
             // #ifndef H5
             this.unreadBoundaryLoading = false;
             this.unreadBoundaryReady = true;
@@ -1322,12 +1325,14 @@ export default {
             // #endif
             try {
                 const boundary = await this.readUnreadBoundary();
-                if (!this.disposed) this.applyUnreadBoundary(boundary);
+                if (!this.disposed && epoch === this.historyEpoch) this.applyUnreadBoundary(boundary);
             } catch (error) {
                 console.error('读取会话未读位置失败', error);
             } finally {
-                this.unreadBoundaryLoading = false;
-                if (!this.disposed && !this.initialScrollPending) this.queueMarkAllRead();
+                if (!this.disposed && epoch === this.historyEpoch) {
+                    this.unreadBoundaryLoading = false;
+                    if (!this.initialScrollPending) this.queueMarkAllRead();
+                }
             }
         },
 
@@ -1366,6 +1371,9 @@ export default {
 
         async jumpToFirstUnread() {
             if (this.unreadLocating || this.historyLoading || !this.initialUnreadPending) return;
+            const epoch = this.historyEpoch;
+            const requestVersion = ++this.historyRequestVersion;
+            const isCurrent = () => !this.disposed && !this.chatUnavailable && epoch === this.historyEpoch && requestVersion === this.historyRequestVersion;
             this.unreadLocating = true;
             this.historyLoading = true;
             this.historyRestoring = true;
@@ -1376,7 +1384,7 @@ export default {
                 // A cached conversation can retain a count after another window has
                 // advanced its read position. Revalidate before locating or consuming it.
                 const boundary = await this.readUnreadBoundary();
-                if (this.disposed) return;
+                if (!isCurrent()) return;
                 this.applyUnreadBoundary(boundary);
                 if (!boundary.unreadCount) {
                     uni.$emit('conversation-refresh');
@@ -1385,13 +1393,13 @@ export default {
                 const latest = this.messages[this.messages.length - 1]?.sequence || 0;
                 if (latest < boundary.lastMessageSequence || this.unreadHistoryStartSequence === null) {
                     const tail = await messageApi.getHistory(this.conversationId, null, 100);
-                    if (this.disposed) return;
+                    if (!isCurrent()) return;
                     this.mergeUnreadHistory(tail, true);
                 }
                 while (this.unreadHistoryHasMore && this.unreadHistoryStartSequence > this.initialLastReadSequence + 1) {
                     const before = this.unreadHistoryStartSequence;
                     const page = await messageApi.getHistory(this.conversationId, before, 100);
-                    if (this.disposed) return;
+                    if (!isCurrent()) return;
                     const previous = page.messages || [];
                     if (!previous.length || previous.every(item => item.sequence >= before)) break;
                     this.mergeUnreadHistory(page, true);
@@ -1401,15 +1409,19 @@ export default {
                 const first = this.messages.find(item => item.sequence > this.initialLastReadSequence && item.sequence <= this.initialLastMessageSequence);
                 if (!first) throw new Error('未读消息暂不可定位，已保留未读状态，请刷新后重试');
                 await this.$nextTick();
+                if (!isCurrent()) return;
                 this.scrollToMessage(first.id);
                 await this.$nextTick();
+                if (!isCurrent()) return;
                 await this.markAllRead({ consumeInitial: true });
             } catch (error) {
-                showToast(error.message || '定位未读消息失败');
+                if (isCurrent()) showToast(error.message || '定位未读消息失败');
             } finally {
-                this.unreadLocating = false;
-                this.historyLoading = false;
-                this.finishHistoryPreserve(180);
+                if (isCurrent()) {
+                    this.unreadLocating = false;
+                    this.historyLoading = false;
+                    this.finishHistoryPreserve(180);
+                }
             }
         },
 
@@ -1801,10 +1813,11 @@ export default {
             const anchorMessageId = shouldPreservePosition ? this.messages[0]?.id : '';
             const previousBeforeSequence = this.beforeSequence;
             const epoch = this.historyEpoch;
+            const requestVersion = ++this.historyRequestVersion;
 
             try {
                 const result = await messageApi.getHistory(this.conversationId, this.beforeSequence, 30);
-                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.historyRequestVersion) return;
                 // The reader may keep scrolling or receive new messages while the request is pending.
                 // Capture their current visible row immediately before this DOM update.
                 nativeScrollState = shouldPreservePosition ? this.captureNativeScrollState() : null;
@@ -1839,17 +1852,19 @@ export default {
                 }
             } catch (error) {
                 console.error('加载历史消息失败', error);
-                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
+                if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch || requestVersion !== this.historyRequestVersion) return;
                 this.historyError = error.message || '加载消息失败';
                 if (this.messages.length) showToast(this.historyError);
             } finally {
-                if (shouldPreservePosition && !nativeScrollState && epoch === this.historyEpoch) nativeScrollState = this.captureNativeScrollState();
-                this.historyLoading = false;
-                if (shouldPreservePosition) {
-                    if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) this.finishHistoryPreserve();
-                    else if (!this.restoreNativeScrollState(nativeScrollState)) {
-                        if (anchorMessageId) this.scrollToMessage(anchorMessageId, { preserveHistoryPosition: true });
-                        else this.finishHistoryPreserve();
+                if (epoch === this.historyEpoch && requestVersion === this.historyRequestVersion) {
+                    if (shouldPreservePosition && !nativeScrollState) nativeScrollState = this.captureNativeScrollState();
+                    this.historyLoading = false;
+                    if (shouldPreservePosition) {
+                        if (this.disposed || this.chatUnavailable) this.finishHistoryPreserve();
+                        else if (!this.restoreNativeScrollState(nativeScrollState)) {
+                            if (anchorMessageId) this.scrollToMessage(anchorMessageId, { preserveHistoryPosition: true });
+                            else this.finishHistoryPreserve();
+                        }
                     }
                 }
             }
@@ -2252,18 +2267,26 @@ export default {
             if (!payload?.ready) {
                 this.stopVoicePlayback();
                 this.historyEpoch++;
+                this.historyRequestVersion++;
                 this.messages = []; this.historyMessageIds.clear();
                 this.historyLoading = false; this.hasMore = true; this.historyError = payload?.error || '';
+                this.beforeSequence = null; this.unreadHistoryStartSequence = null; this.unreadLocating = false;
+                this.finishHistoryPreserve();
                 this.replyingTo = null; this.newMessageCount = 0; this.aboveUnreadCount = 0;
                 this.closeMentionResults(); this.closeMessageMenu(); this.showFavoritesModal = false; this.favoritesRequest++;
                 this.favoriteMessages = this.favoriteMessages.map(item => ({ ...item, content: '', reference: null, available: false }));
                 this.favoriteImages = this.favoriteImages.map(item => ({ ...item, content: '', available: false }));
                 return;
             }
+            if (this.historyLoading) return;
             this.beforeSequence = null; this.hasMore = true;
             if (this.conversationId && !this.chatUnavailable) {
-                void this.loadInitialUnreadBoundary();
-                void this.loadHistory();
+                if (this.initialScrollPending) void this.initPage();
+                else {
+                    void this.loadConversationDetail();
+                    void this.loadInitialUnreadBoundary();
+                    void this.loadHistory();
+                }
             }
         },
 
@@ -2317,16 +2340,17 @@ export default {
         },
 
         async handleRealtimeReconnected() {
+            const epoch = this.historyEpoch;
             try {
                 await this.loadConversationDetail();
-                if (this.chatUnavailable || this.disposed) return;
+                if (this.chatUnavailable || this.disposed || epoch !== this.historyEpoch) return;
                 const oldestVisible = this.messages[0]?.sequence || Number.MAX_SAFE_INTEGER;
                 let before = null;
                 // Reconcile every loaded page, including older recalled messages and
                 // reply previews missed while this client was disconnected.
                 do {
                     const result = await messageApi.getHistory(this.conversationId, before, 30);
-                    if (this.disposed || this.chatUnavailable) return;
+                    if (this.disposed || this.chatUnavailable || epoch !== this.historyEpoch) return;
                     const incoming = result?.messages || [];
                     incoming.forEach(item => this.upsertMessage(item));
                     const oldest = incoming[0]?.sequence;

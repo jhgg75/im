@@ -31,17 +31,38 @@ test('Native cached text requires a live server lease and purge watermarks survi
     assert.equal((await controller.getPage(handle,query)).page,null);
 });
 
-test('Clearing the native cache invalidates an in-flight lease response',async()=>{
-    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-retention-race-')),user=randomUUID();let release;
+test('Clearing the native cache replaces an in-flight lease without exposing stale data or a transient error',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-retention-race-')),user=randomUUID();let release,calls=0;
     const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://race.test',nativeImage:{},fetch:async url=>{
         if(url.endsWith('/api/users/me'))return Response.json({success:true,data:{id:user}});
-        return new Promise(done=>{release=()=>done(Response.json({success:true,data:{serverTimeUtc:new Date().toISOString(),cacheValidUntilUtc:new Date(Date.now()+120000).toISOString(),purgedBeforeUtc:null}}));});
+        calls++;
+        const response=()=>Response.json({success:true,data:{serverTimeUtc:new Date().toISOString(),cacheValidUntilUtc:new Date(Date.now()+120000).toISOString(),purgedBeforeUtc:calls>1?'2026-12-04T00:00:00Z':null}});
+        if(calls>1)return response();
+        return new Promise(done=>{release=()=>done(response());});
     }});
     const handle=await controller.open('race-retention-token-'.repeat(3));
     const pending=controller.getPage(handle,{conversationId:randomUUID(),count:30});
-    const rejected=assert.rejects(pending,/状态已变化/);
     for(let index=0;index<30&&!release;index++)await new Promise(done=>setTimeout(done,5));
-    assert(release);await controller.clear(handle);release();await rejected;
+    assert(release);await controller.clear(handle);release();
+    assert.equal((await pending).page,null);assert.equal(calls,2);
+});
+
+test('Retired native waiters join the replacement lease without clearing its in-flight task',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-native-policy-overlap-')),user=randomUUID(),requests=[];
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://overlap.test',nativeImage:{},fetch:async url=>{
+        if(url.endsWith('/api/users/me'))return Response.json({success:true,data:{id:user}});
+        return new Promise((resolve,reject)=>requests.push({resolve,reject}));
+    }});
+    const handle=await controller.open('overlap-policy-token-'.repeat(3)),query={conversationId:randomUUID(),count:30};
+    const first=controller.getPage(handle,query);
+    for(let index=0;index<30&&!requests.length;index++)await new Promise(done=>setTimeout(done,5));
+    await controller.clear(handle);const second=controller.getPage(handle,query);
+    for(let index=0;index<30&&requests.length<2;index++)await new Promise(done=>setTimeout(done,5));
+    assert.equal(requests.length,2);requests[0].reject(Error('retired network failure'));
+    await new Promise(setImmediate);assert.equal(requests.length,2);
+    requests[1].resolve(Response.json({success:true,data:{serverTimeUtc:new Date().toISOString(),cacheValidUntilUtc:new Date(Date.now()+120000).toISOString(),purgedBeforeUtc:'2026-12-04T00:00:00Z'}}));
+    for(const result of await Promise.all([first,second]))assert.equal(result.page,null);
+    assert.equal(requests.length,2);
 });
 test('Date folders persist encrypted pages, isolate server/account, and reject stale recall writes and traversal',async()=>{
     const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-cache-unit-'));

@@ -494,6 +494,7 @@ export default {
                 conversationCache.loaded = true;
                 conversationCache.dirty = conversationCache.revision !== cacheRevision;
             } catch (error) {
+                if (observingPage !== this || conversationCache.owner !== ownerAtStart || !getToken()) return;
                 console.error('加载会话失败', error);
                 this.conversationsError = error.message || '加载会话失败';
                 showToast(error.message || '加载会话失败');
@@ -539,6 +540,7 @@ export default {
             }
 
             if (this.desktop) {
+                this.conversationOpenRevision += 1;
                 this.activeConversation = item;
                 return;
             }

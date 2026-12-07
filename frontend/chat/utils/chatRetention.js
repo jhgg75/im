@@ -5,6 +5,7 @@ import { getTimeValue } from './time.js';
 import { tokenSessionId } from './clientSession.js';
 
 let owner = '', verified = false, expiresAt = 0, cutoff = 0, epoch = 0, pending, timer, renewal;
+const superseded = Symbol('chat-retention-superseded');
 const monotonicNow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
 const identity = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}:${tokenSessionId(getToken()) || getToken()}`;
 const metadataKey = () => `im-chat-retention:${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}`;
@@ -60,13 +61,25 @@ export function filterRetainedConversations(items = []) {
 export async function ensureChatRetention(force = false) {
     const requestOwner = syncOwner();
     if (!getToken()) throw Error('请先登录');
+    for (let attempt = 0; attempt < 3; attempt++) {
+        if (identity() !== requestOwner) throw Error('账号已切换，请重新同步聊天记录');
+        try { await verifyChatRetention(requestOwner, force); return; }
+        catch (error) { if (error !== superseded) throw error; }
+        // A foreground/reconnect/cleanup event retired this request. Join the current
+        // verification instead of surfacing an internal cancellation as a chat error.
+        force = false;
+    }
+    throw Error('聊天缓存校验失败，请重新连接服务器');
+}
+
+async function verifyChatRetention(requestOwner, force) {
     if (!force && isChatHistoryVerified()) return;
     if (pending?.owner === requestOwner && pending.epoch === epoch) return pending.task;
     const current = { owner: requestOwner, epoch, startedAt: monotonicNow(), task: null };
     current.task = (async () => {
         const state = await request.get('/api/messages/retention');
         if (identity() !== requestOwner) throw Error('账号已切换，请重新同步聊天记录');
-        if (current.epoch !== epoch) throw Error('聊天缓存状态已变化，请重试');
+        if (current.epoch !== epoch) throw superseded;
         const serverTime = Date.parse(state.serverTimeUtc), deadline = Date.parse(state.cacheValidUntilUtc);
         const serverCutoff = state.purgedBeforeUtc ? Date.parse(state.purgedBeforeUtc) : 0;
         if (!Number.isFinite(serverTime) || !Number.isFinite(deadline) || !Number.isFinite(serverCutoff) ||
@@ -80,14 +93,17 @@ export async function ensureChatRetention(force = false) {
             current.epoch = epoch;
             // Remove all dated history/media for this account; other accounts and user exports stay separate.
             if (typeof window !== 'undefined' && window.imDesktop?.chatCache) await clearLocalChatCache();
+            if (identity() !== requestOwner) throw Error('账号已切换，请重新同步聊天记录');
+            if (current.epoch !== epoch) throw superseded;
             cutoff = serverCutoff;
             uni.setStorageSync(metadataKey(), cutoff);
         }
         if (identity() !== requestOwner) throw Error('账号已切换，请重新同步聊天记录');
-        if (current.epoch !== epoch) throw Error('聊天缓存状态已变化，请重试');
+        if (current.epoch !== epoch) throw superseded;
         expiresAt = current.startedAt + Math.max(1, deadline - serverTime - 1000);
-        if (expiresAt <= monotonicNow()) throw Error('聊天缓存状态已变化，请重试');
-        verified = true; resetLiveHistory(true);
+        if (expiresAt <= monotonicNow()) throw superseded;
+        verified = true;
+        if (!wasVerified || cutoffChanged) resetLiveHistory(true);
         clearTimeout(timer); clearTimeout(renewal);
         const duration = expiresAt - monotonicNow();
         timer = setTimeout(() => {
@@ -101,7 +117,9 @@ export async function ensureChatRetention(force = false) {
         }, Math.max(1, duration - 15000));
         if (!wasVerified || cutoffChanged) uni.$emit('chat-history-access-changed', { ready: true, purgedBefore: cutoff });
     })().catch(error => {
-        if (pending === current && identity() === requestOwner && !isChatHistoryVerified()) lockChatHistory(error.message);
+        if (identity() !== requestOwner) throw Error('账号已切换，请重新同步聊天记录');
+        if (current.epoch !== epoch) throw superseded;
+        if (pending === current && !isChatHistoryVerified()) lockChatHistory(error === superseded ? '' : error.message);
         throw error;
     }).finally(() => { if (pending === current) pending = null; });
     pending = current;
