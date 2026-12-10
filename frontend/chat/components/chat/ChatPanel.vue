@@ -143,7 +143,7 @@
                                         v-else-if="Number(item.type) === 5"
                                         :active="active && !disposed"
                                         :expires-at="item.mediaExpiresAt"
-                                        :resolve-source="force => resolveVideoSource(item, force)"
+                                        :resolve-source="(force, signal, progress) => resolveVideoSource(item, force, signal, progress)"
                                     />
                                     <!-- #endif -->
                                     <!-- #ifndef H5 -->
@@ -660,7 +660,7 @@ import UiIcon from '@/components/UiIcon.vue';
 import EmojiText from '@/components/EmojiText.vue';
 import MessageText from '@/components/MessageText.vue';
 import { splitMessageLinks } from '@/utils/messageLinks.js';
-import { saveDesktopCachedFile, invalidateLiveConversation } from '@/utils/desktopCache.js';
+import { saveDesktopCachedFile, invalidateLiveConversation, desktopVideoSupported, prepareDesktopVideo } from '@/utils/desktopCache.js';
 import ProgressiveImage from '@/components/ProgressiveImage.vue';
 import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue';
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
@@ -4344,10 +4344,11 @@ export default {
             return item.pendingMediaLink;
         },
 
-        async resolveVideoSource(item, force) {
-            if (!this.active || this.disposed || item.recalledAt) return '';
-            if (!item.mediaReference) return item.content || '';
-            return await this.ensureMediaLink(item, { force, minimumValidityMs: 60000 }) ? item.content : '';
+        async resolveVideoSource(item, force, signal, progress) {
+            if (!this.active || this.disposed || item.recalledAt) return null;
+            if (item.mediaReference && !await this.ensureMediaLink(item, { force, minimumValidityMs: 60000 })) return null;
+            if (!this.active || this.disposed || item.recalledAt || signal.aborted || !item.content) return null;
+            return desktopVideoSupported() ? prepareDesktopVideo(item, item.content, signal, progress) : { url: item.content };
         },
 
         stopVoicePlayback() {

@@ -1,6 +1,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, createHash, createCipheriv, createDecipheriv } = require('node:crypto');
+const { encryptedVideoSize, writeEncryptedVideo, readEncryptedVideo } = require('./encrypted-video.cjs');
+const { createVideoPlayback } = require('./video-playback.cjs');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const guid = value => typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
 const day = value => {
@@ -42,16 +44,20 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
     function createStore(folder, legacyFolder) {
         let key, index, queue = Promise.resolve(), epoch = 0;
         const revisions = new Map();
+        const pinned = new Map();
+        const videosFolder = path.join('FileStorage', 'Video');
         const run = task => {
             const pending = queue.catch(()=>{}).then(async()=>{ await init(); return task(); });
             queue = pending; return pending;
         };
-        const seal = bytes => {
+        const seal = (bytes, purpose) => {
             const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm',key,iv);
+            if (purpose) cipher.setAAD(purpose);
             return Buffer.concat([iv,cipher.update(bytes),cipher.final(),cipher.getAuthTag()]);
         };
-        const open = bytes => {
+        const open = (bytes, purpose) => {
             const decipher = createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
+            if (purpose) decipher.setAAD(purpose);
             decipher.setAuthTag(bytes.subarray(-16));
             return Buffer.concat([decipher.update(bytes.subarray(12,-16)),decipher.final()]);
         };
@@ -80,6 +86,16 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             if(key.length!==32) throw Error('本地缓存密钥无效');
             try { index=JSON.parse(open(await fs.readFile(path.join(folder,'index.enc')))); }
             catch { index={}; }
+            const videoFiles = await fs.readdir(path.join(folder, videosFolder), { withFileTypes: true })
+                .catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+            const tracked = new Set(Object.values(index).filter(item => item.kind === 'video').map(item => item.file));
+            for (const file of videoFiles) {
+                const relative = path.join(videosFolder, file.name);
+                if (file.isFile() && /^Video_[a-f\d]{32}\.enc(?:\.part)?$/.test(file.name) && !tracked.has(relative)) {
+                    await fs.rm(path.join(folder, relative), { force: true });
+                }
+            }
+            if (videoFiles.length) { await trim(); await saveIndex(); }
         }
         async function saveIndex() { await atomic('index.enc',seal(Buffer.from(JSON.stringify(index)))); }
         async function remove(name) {
@@ -88,10 +104,11 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             delete index[name];
         }
         async function trim() {
-            let total=Object.values(index).reduce((sum,item)=>sum+item.bytes,0);
+            let total=Object.values(index).reduce((sum,item)=>sum+(item.temporary ? 0 : item.bytes),0);
             for(const [name,item] of Object.entries(index).sort((a,b)=>a[1].used-b[1].used)) {
-                if(Date.now()-item.used<=maxAgeMs && total<=maxBytes) continue;
-                total-=item.bytes; await remove(name);
+                if (pinned.has(item.file) || (!item.temporary && Date.now()-item.used<=maxAgeMs && total<=maxBytes)) continue;
+                if (!item.temporary) total-=item.bytes;
+                await remove(name);
             }
         }
         const pageKey = query => {
@@ -112,6 +129,69 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             await atomic(file,encrypted);
             index[name]={file,kind,bytes:encrypted.length,used:Date.now(),conversationId};
             await trim(); await saveIndex();
+        }
+        const videoKey = ({ id, conversationId }) => `video:${conversationId}:${id}`;
+        const videoPurpose = (file, block) => Buffer.from(`chat-video:v1:${path.basename(file)}:${block}`);
+        function holdVideo(name, record) {
+            const file = path.join(folder, record.file);
+            pinned.set(record.file, (pinned.get(record.file) || 0) + 1);
+            let released = false;
+            return {
+                size: record.length,
+                type: record.type,
+                read(start, end, signal) {
+                    return readEncryptedVideo(file, record.length, start, end,
+                        (bytes, block) => open(bytes, videoPurpose(record.file, block)), signal,
+                        () => { void run(async () => {
+                            if (index[name]?.file === record.file) { await remove(name); await saveIndex(); }
+                        }).catch(() => {}); });
+                },
+                release() {
+                    if (released) return;
+                    released = true;
+                    const remaining = pinned.get(record.file) - 1;
+                    if (remaining) pinned.set(record.file, remaining);
+                    else pinned.delete(record.file);
+                    void run(async () => { await trim(); await saveIndex(); }).catch(() => {});
+                }
+            };
+        }
+        function acquireVideo(info) {
+            return run(async () => {
+                const name = videoKey(info), record = index[name];
+                if (!record) return null;
+                const disk = await fs.lstat(path.join(folder, record.file)).catch(() => null);
+                if (!info.tag || record.tag !== info.tag || record.type !== info.type || record.length !== info.size ||
+                    Date.now() - record.used > maxAgeMs || !disk?.isFile() || disk.size !== record.bytes) {
+                    await remove(name); await saveIndex(); return null;
+                }
+                record.used = Date.now();
+                await saveIndex();
+                return holdVideo(name, record);
+            });
+        }
+        async function saveVideo(info, body, expectedRevision, signal, progress) {
+            const name = videoKey(info);
+            const file = path.join(videosFolder, 'Video_' + randomBytes(16).toString('hex') + '.enc');
+            const target = path.join(folder, file), temporary = target + '.part';
+            const bytes = encryptedVideoSize(info.size);
+            await run(() => fs.mkdir(path.dirname(target), { recursive: true }));
+            try {
+                await writeEncryptedVideo(temporary, body, info.size,
+                    (block, index) => seal(block, videoPurpose(file, index)), signal, progress);
+                return await run(async () => {
+                    signal.throwIfAborted();
+                    if (epoch + (revisions.get(info.conversationId) || 0) !== expectedRevision) throw Error('原消息状态已变化');
+                    await remove(name);
+                    await fs.rename(temporary, target);
+                    const record = { file, kind: 'video', bytes, length: info.size, type: info.type, tag: info.tag,
+                        used: Date.now(), conversationId: info.conversationId, temporary: !info.tag || bytes > maxBytes };
+                    index[name] = record;
+                    const asset = holdVideo(name, record);
+                    try { await trim(); await saveIndex(); return asset; }
+                    catch (error) { asset.release(); await remove(name); throw error; }
+                });
+            } finally { await fs.rm(temporary, { force: true }); }
         }
         return {
             getPage: query => run(async()=>({page:JSON.parse((await read(pageKey(query)))?.toString()||'null'),revision:epoch+(revisions.get(query.conversationId)||0)})),
@@ -145,7 +225,11 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
                 await write('file:'+id,'FileStorage/File',date,bytes,conversationId); return true;
             }),
             removeFile: id => run(async()=>{await remove('file:'+id);await saveIndex();}),
+            acquireVideo,
+            saveVideo,
+            removeVideo: info => run(async () => { await remove(videoKey(info)); await saveIndex(); }),
             clear() {epoch+=1000000;revisions.clear();return run(async()=>{for(const name of Object.keys(index))await remove(name);await saveIndex();});},
+            flush: () => run(() => {}),
             applyRetention(cutoff) { return run(async () => {
                 if (!Number.isFinite(cutoff) || cutoff < 0) throw Error('聊天清理边界无效');
                 let previous = 0;
@@ -163,7 +247,7 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             stats: () => run(()=>{
                 const categories = { messages: {bytes:0,entries:0}, images: {bytes:0,entries:0}, files: {bytes:0,entries:0} };
                 for (const [name,item] of Object.entries(index)) {
-                    const category = categories[name.startsWith('file:') ? 'files' : name.startsWith('image:') ? 'images' : 'messages'];
+                    const category = categories[name.startsWith('file:') || name.startsWith('video:') ? 'files' : name.startsWith('image:') ? 'images' : 'messages'];
                     category.bytes += item.bytes; category.entries++;
                 }
                 return {bytes:Object.values(index).reduce((sum,item)=>sum+item.bytes,0),entries:Object.keys(index).length,categories,maxBytes,folder};
@@ -232,6 +316,7 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
     }
     const imageJobs=new Map();
     const fileJobs=new Map(), pending = new Set();
+    const videos = createVideoPlayback({ fetch, validate: requireRetention, isActive: context => current === context && context.origin === getOrigin() });
     let moving;
     const operation = async action => {
         if (moving) await moving;
@@ -253,7 +338,7 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             if(!safeStorage.isEncryptionAvailable()) return null;
             if(typeof token!=='string'||token.length<20||token.length>16000) throw Error('缓存登录无效');
             const origin=getOrigin(); if(current?.token===token&&current.origin===origin) return current.handle;
-            const requestRevision=++revision; current=null;
+            const requestRevision=++revision; videos.revoke(current); current=null;
             const response=await fetch(new URL('/api/users/me',origin).href,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
             if(!response.ok) throw Error('无法验证本地缓存账号');
             const result=await response.json(); if(!result.success||!guid(result.data?.id)) throw Error('缓存账号无效');
@@ -263,7 +348,7 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             current={handle:randomBytes(24).toString('hex'),token,origin,userId:result.data.id,store:cache.open(origin,result.data.id)};
             return current.handle;
         }); },
-        reset(){revision++;current=null;},
+        reset(){revision++;videos.revoke(current);current=null;},
         getPage(handle,query){return operation(async()=>{
             const context=active(handle), policy=await requireRetention(context), epoch=context.policyEpoch || 0;
             const value=await context.store.getPage(query);stillActive(context);
@@ -276,8 +361,8 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             if (expiredPage(page,policy.cutoff)) return false;
             return context.store.putPage(query,page,version);
         });},
-        invalidate(handle,id){return operation(()=>active(handle).store.invalidate(id));},
-        clear(handle){return operation(()=>{const context=active(handle);context.policyEpoch=(context.policyEpoch||0)+1;context.retention=null;return context.store.clear();});},
+        invalidate(handle,id){return operation(()=>{const context=active(handle);videos.revoke(context,id);return context.store.invalidate(id);});},
+        clear(handle){return operation(()=>{const context=active(handle);videos.revoke(context);context.policyEpoch=(context.policyEpoch||0)+1;context.retention=null;return context.store.clear();});},
         stats(handle){return operation(()=>active(handle).store.stats());},
         storage(handle){return operation(()=>describeStorage(active(handle)));},
         configureStorage(handle,value) { return operation(async()=>{
@@ -290,14 +375,21 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             if (moving) throw Error('正在迁移缓存，请稍候');
             active(handle);
             let unlock; moving = new Promise(resolve => {unlock=resolve;});
+            videos.revoke(current);
             for(const job of fileJobs.values()) if(job.automatic)job.controller.abort();
             try {
-                await Promise.allSettled([...pending]); active(handle);
+                await Promise.allSettled([...pending]); await active(handle).store.flush();
                 await storage.move(parent); disk=null; const cache=await diskReady();
                 if(current)current.store=cache.open(current.origin,current.userId);
                 return describeStorage(active(handle));
             } finally {moving=null;unlock();}
         },
+        video(handle, id, descriptor, progress) {
+            if (moving) throw Error('正在迁移缓存，请稍候');
+            return operation(() => videos.prepare(active(handle), id, descriptor, progress));
+        },
+        cancelVideo: id => videos.cancel(id),
+        serveVideo: request => videos.serve(request),
         image(handle,image) { return operation(async()=>{
             const {key,url,createdAt,conversationId}=image;
             const context=active(handle), target=new URL(url,context.origin);

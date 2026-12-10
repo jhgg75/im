@@ -9,6 +9,64 @@ const protectKey=text=>{const iv=randomBytes(12),cipher=createCipheriv('aes-256-
 const unprotectKey=bytes=>{const cipher=createDecipheriv('aes-256-gcm',protector,bytes.subarray(0,12));cipher.setAuthTag(bytes.subarray(-16));return Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]).toString();};
 const safeStorage={encryptString:protectKey,decryptString:unprotectKey,isEncryptionAvailable:()=>true};
 
+test('local video playback downloads once, rechecks permission, and reads only the requested encrypted cache blocks', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'im-local-video-'));
+    const origin = 'https://video-cache.test', userId = randomUUID();
+    const descriptor = { id: randomUUID(), conversationId: randomUUID(), url: origin + '/api/messages/media/qa-video' };
+    const payload = randomBytes(600_017);
+    const events = [];
+    let permitted = true;
+    const controller = createDesktopChatCache({ root, safeStorage, getOrigin: () => origin, nativeImage: {},
+        fetch: async (url, options = {}) => {
+            if (url.endsWith('/api/users/me')) return Response.json({ success: true, data: { id: userId } });
+            if (url.endsWith('/api/messages/retention')) {
+                return Response.json({ success: true, data: { serverTimeUtc: new Date().toISOString(),
+                    cacheValidUntilUtc: new Date(Date.now() + 120000).toISOString() } });
+            }
+            const method = options.method || 'GET';
+            events.push(method);
+            if (!permitted) return new Response(null, { status: 404 });
+            const headers = { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length), ETag: '"immutable-video"' };
+            return new Response(method === 'HEAD' ? null : payload, { headers });
+        } });
+    try {
+        const handle = await controller.open('local-video-test-token-'.repeat(2));
+        const id = randomUUID(), duplicateId = randomUUID();
+        const [initial, duplicate] = await Promise.all([
+            controller.video(handle, id, descriptor, () => {}),
+            controller.video(handle, duplicateId, descriptor, () => {})
+        ]);
+        assert.deepEqual(events, ['HEAD', 'GET']);
+        assert.notEqual(initial.url, duplicate.url);
+        const start = 256 * 1024 - 311, end = start + 8500;
+        const range = controller.serveVideo(new Request(initial.url, { headers: { Range: `bytes=${start}-${end}` } }));
+        assert.equal(range.status, 206);
+        assert.equal(range.headers.get('Content-Range'), `bytes ${start}-${end}/${payload.length}`);
+        assert.deepEqual(Buffer.from(await range.arrayBuffer()), payload.subarray(start, end + 1));
+        const wrongOrigin = new Request(initial.url);
+        wrongOrigin.initiatorOrigin = 'https://other.test';
+        assert.equal(controller.serveVideo(wrongOrigin).status, 404);
+        const disk = await controller.stats(handle);
+        const directory = path.join(disk.folder, 'FileStorage', 'Video');
+        const [file] = await fs.readdir(directory);
+        const encrypted = await fs.readFile(path.join(directory, file));
+        assert(encrypted.length > payload.length);
+        assert(!encrypted.includes(payload.subarray(0, 64)));
+        controller.cancelVideo(id); controller.cancelVideo(duplicateId);
+        assert.equal(controller.serveVideo(new Request(initial.url)).status, 404);
+
+        const repeatedId = randomUUID();
+        const repeated = await controller.video(handle, repeatedId, descriptor, () => {});
+        assert.deepEqual(events, ['HEAD', 'GET', 'HEAD']);
+        assert.equal(controller.serveVideo(new Request(repeated.url, { method: 'HEAD' })).headers.get('Content-Length'), String(payload.length));
+        await controller.invalidate(handle, descriptor.conversationId);
+        assert.equal(controller.serveVideo(new Request(repeated.url)).status, 404);
+        permitted = false;
+        await assert.rejects(controller.video(handle, randomUUID(), descriptor, () => {}), /视频不可访问/);
+        assert.deepEqual(events, ['HEAD', 'GET', 'HEAD', 'HEAD']);
+    } finally { controller.reset(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test('Native cached text requires a live server lease and purge watermarks survive restart and isolate accounts',async()=>{
     const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-retention-cache-')),user=randomUUID(),other=randomUUID(),conversationId=randomUUID();
     let clock=0,unavailable=false,cutoff=null;

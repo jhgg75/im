@@ -65,7 +65,7 @@ const { _electron: electron } = require('playwright');
             if (name.startsWith('/api/') || name.startsWith('/hubs/')) {
                 const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => {
                     if (name.startsWith('/api/messages/media/') && remote.headers['content-type']?.startsWith('video/')) {
-                        videoRequests.push({ range: request.headers.range, status: remote.statusCode });
+                        videoRequests.push({ method: request.method, range: request.headers.range, status: remote.statusCode });
                     }
                     response.writeHead(remote.statusCode, remote.headers);
                     remote.pipe(response);
@@ -197,14 +197,22 @@ const { _electron: electron } = require('playwright');
         assert.equal(videoRequests.length, 0, 'Unread and unplayed videos must not request media');
         await player.getByRole('button', { name: '播放视频', exact: true }).click();
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].at(-1).videoWidth > 0);
-        assert(videoRequests.some(request => request.status === 206 && request.range), 'Chromium should play protected video using HTTP ranges');
+        assert.match(await player.locator('video').getAttribute('src'), /^im-video:\/\/local\//);
+        assert.deepEqual(videoRequests.filter(request => request.method === 'GET'), [{ method: 'GET', range: undefined, status: 200 }]);
         await player.getByRole('button', { name: '全屏', exact: true }).click();
         await page.waitForFunction(() => !!document.fullscreenElement);
         assert(await (await application.browserWindow(page)).evaluate(window => window.isFullScreen()));
         assert(await player.evaluate(element => element.clientWidth === innerWidth && element.clientHeight === innerHeight));
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.fullscreenElement);
-        console.log('PASS UI: real video fullscreen control enters native fullscreen, Escape returns to chat and video stays decoded');
+        await page.locator('.conversation-row').filter({ hasText: second.title }).click();
+        await page.locator('.conversation-row').filter({ hasText: group.title }).click();
+        const replay = page.locator('.message-video:visible').last();
+        await replay.getByRole('button', { name: '播放视频', exact: true }).click();
+        await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].some(video => video.videoWidth > 0));
+        assert.equal(videoRequests.filter(request => request.method === 'GET').length, 1, 'Reopening a cached video must not download its body again');
+        assert(videoRequests.filter(request => request.method === 'HEAD').length >= 2, 'Reuse must verify the media link');
+        console.log('PASS UI: desktop downloads once, enters native fullscreen, and cache replay verifies permission without another video download');
 
         const copyFile = file => application.evaluate(async ({ clipboard, ClipboardItem }, uri) => {
             await clipboard.write([new ClipboardItem({ 'text/uri-list': uri })]);
@@ -253,7 +261,25 @@ const { _electron: electron } = require('playwright');
         assert(interrupted, 'Large video must use the real chunk upload path and retry a failed part');
         await page.unroute('**/api/messages/upload/chunks/*/1');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        const localVideo = page.locator('.message-video:visible').last();
+        await localVideo.getByRole('button', { name: '播放视频', exact: true }).click();
+        await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].at(-1).videoWidth > 0);
+        const localSeek = await localVideo.locator('video').evaluate(async video => {
+            video.pause();
+            const target = video.duration * 0.8;
+            const seek = new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => reject(Error('Local video seek did not complete')), 12000);
+                video.addEventListener('seeked', () => { clearTimeout(timeout); resolve(); }, { once: true });
+            });
+            video.currentTime = target;
+            await seek;
+            return { src: video.currentSrc, position: video.currentTime, target, width: video.videoWidth, height: video.videoHeight };
+        });
+        assert.match(localSeek.src, /^im-video:\/\/local\//);
+        assert(Math.abs(localSeek.position - localSeek.target) < 0.2);
+        console.log('PASS UI: local ' + localSeek.width + 'x' + localSeek.height + ' playback and seek to ' + localSeek.position.toFixed(2) + 's');
         const streamed = peerPage.locator('.message-video').last();
+        const beforeWebPlayback = videoRequests.length;
         await streamed.getByRole('button', { name: '播放视频', exact: true }).click();
         await peerPage.waitForFunction(() => {
             const video = [...document.querySelectorAll('.message-video video')].at(-1);
@@ -268,6 +294,8 @@ const { _electron: electron } = require('playwright');
             return { url: video.currentSrc, width: video.videoWidth, height: video.videoHeight, duration: video.duration, position: video.currentTime, target };
         });
         assert(Math.abs(streamInfo.position - streamInfo.target) < 0.2);
+        assert(videoRequests.slice(beforeWebPlayback).some(request => request.method === 'GET' && request.status === 206 && request.range),
+            'The browser keeps playing by requesting protected byte ranges');
         const url = streamInfo.url;
         const localFile = await fs.open(largeFile, 'r');
         try {

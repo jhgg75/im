@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen, clipboard, ClipboardItem } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen, clipboard, ClipboardItem, protocol } = require('electron');
 const { createFileClipboard } = require('./file-clipboard.cjs');
 const fileClipboard = createFileClipboard(clipboard);
 const fs = require('node:fs');
@@ -11,6 +11,7 @@ const { createTrayNotice, normalizeItems } = require('./tray-notice.cjs');
 const { createDesktopUpdater } = require('./updates.cjs');
 const { createImageViewer } = require('./image-viewer.cjs');
 const { createDesktopChatCache } = require('./local-chat-cache.cjs');
+const { scheme: videoScheme } = require('./video-playback.cjs');
 const { createCacheStorage } = require('./cache-storage.cjs');
 const { createUpdateWindow } = require('./update-window.cjs');
 const { createUpdatePresenter } = require('./update-presenter.cjs');
@@ -18,6 +19,7 @@ const { scheme: oauthScheme, createOAuthReturn } = require('./oauth-return.cjs')
 const { desktopAppId = 'com.imapp.desktop', desktopProxyMode, productName = 'IM' } = require('./package.json');
 
 if (desktopProxyMode === 'direct') app.commandLine.appendSwitch('no-proxy-server');
+protocol.registerSchemesAsPrivileged([{ scheme: videoScheme, privileges: { standard: true, secure: true, stream: true } }]);
 const hasWindowMaterial = process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22621;
 
 let window;
@@ -139,6 +141,7 @@ function createChatWindow() {
     if (!sessionConfigured) {
         configureSessionPermissions({ session: contents.session, dialog,
             getWindow: () => window, getOrigin: () => activeOrigin, development: !app.isPackaged });
+        contents.session.protocol.handle(videoScheme, request => localChatCache.serveVideo(request));
         contents.session.on('will-download', (event, item, requester) => {
             if (requester !== window?.webContents) { event.preventDefault(); return; }
             item.setSaveDialogOptions({ title: '保存聊天文件' });
@@ -466,6 +469,13 @@ else {
         cacheHandler('clear', handle => localChatCache.clear(handle));
         cacheHandler('stats', handle => localChatCache.stats(handle));
         cacheHandler('file', (handle, descriptor) => localChatCache.file(handle, descriptor));
+        ipcMain.handle('chat:cache-video', (event, handle, id, descriptor) => {
+            if (!trustedChatSender(event)) throw Error('无效的视频请求');
+            return localChatCache.video(handle, id, descriptor, percent => {
+                if (trustedChatSender(event)) event.sender.send('chat:video-download-progress', id, percent);
+            });
+        });
+        cacheHandler('cancel-video', id => localChatCache.cancelVideo(id));
         cacheHandler('storage', handle => localChatCache.storage(handle));
         cacheHandler('configure-storage', (handle, value) => localChatCache.configureStorage(handle, value));
         let directoryPickerOpen = false;
