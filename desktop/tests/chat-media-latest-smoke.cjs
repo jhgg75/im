@@ -249,6 +249,25 @@ const { _electron: electron } = require('playwright');
             return percent > 0 && percent < 100 && element.querySelector('.transfer-percent').textContent.trim() === percent + '%' &&
                 element.querySelector('.transfer-bytes').textContent.includes('/');
         });
+        async function checkDownloadLayout(card, before, screenshotName) {
+            await card.locator('.video-card.with-poster').waitFor();
+            await card.scrollIntoViewIfNeeded();
+            await card.screenshot({ path: path.join(work, screenshotName), animations: 'disabled' });
+            const bounds = await card.evaluate(root => {
+                const cover = root.querySelector('.video-card').getBoundingClientRect();
+                const bubble = root.closest('.bubble').getBoundingClientRect();
+                const controls = [...root.querySelectorAll('.video-transfer, .transfer-label, .transfer-percent, .transfer-track, .transfer-bytes, .transfer-cancel')];
+                const fits = (inner, outer) => inner.width > 0 && inner.height > 0 && inner.left >= outer.left - 1 &&
+                    inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+                const cancel = root.querySelector('.transfer-cancel');
+                const box = cancel.getBoundingClientRect();
+                return { width: cover.width, height: cover.height, inside: fits(cover, bubble) && controls.every(el => fits(el.getBoundingClientRect(), cover)),
+                    cancelReachable: cancel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+            });
+            assert(bounds.inside && bounds.cancelReachable, 'Download progress and cancel must be visible and clickable inside the poster');
+            assert(Math.abs(bounds.width - before.width) <= 1 && Math.abs(bounds.height - before.height) <= 1,
+                'Starting a download must preserve the poster dimensions');
+        }
         const cacheRoot = path.join(work, 'profile', 'chat-cache');
         async function waitForCache(complete) {
             for (let attempt = 0; attempt < 150; attempt++) {
@@ -259,8 +278,10 @@ const { _electron: electron } = require('playwright');
             throw Error('Encrypted video did not reach expected on-disk state');
         }
         const releaseCanceled = holdNextDownload();
+        const landscapeSize = await player.locator('.video-card.with-poster').boundingBox();
         await player.getByRole('button', { name: '播放视频', exact: true }).click();
         await waitForTransfer();
+        await checkDownloadLayout(player, landscapeSize, 'download-on-landscape.png');
         await player.getByRole('button', { name: '取消下载', exact: true }).click();
         releaseCanceled();
         await player.getByRole('button', { name: '播放视频', exact: true }).waitFor();
@@ -269,8 +290,14 @@ const { _electron: electron } = require('playwright');
         await player.getByRole('button', { name: '播放视频', exact: true }).click();
         await waitForTransfer();
         await page.locator('.conversation-row').filter({ hasText: second.title }).click();
+        await page.route('**/api/messages/media/*/poster', route => route.fulfill({ status: 404, body: '' }));
         await page.locator('.conversation-row').filter({ hasText: group.title }).click();
         await waitForTransfer();
+        assert(await player.locator('.video-transfer').evaluate(card => {
+            const box = card.getBoundingClientRect(), bubble = card.closest('.bubble').getBoundingClientRect();
+            return !card.classList.contains('on-poster') && box.bottom <= bubble.bottom + 1 && box.right <= bubble.right + 1;
+        }), 'A background download without a poster must have a fully visible progress card');
+        await page.unroute('**/api/messages/media/*/poster');
         await player.locator('.video-transfer').screenshot({ path: path.join(work, 'download-dark.png') });
         const mainWindow = await application.browserWindow(page);
         await mainWindow.evaluate(window => window.close());
@@ -349,7 +376,12 @@ const { _electron: electron } = require('playwright');
         const localVideo = page.locator('.message-video:visible').last();
         await localVideo.scrollIntoViewIfNeeded();
         await localVideo.locator('.video-card.with-poster').waitFor();
+        const largePreview = await localVideo.locator('.video-card.with-poster').boundingBox();
+        const releaseLarge = holdNextDownload();
         await localVideo.getByRole('button', { name: '播放视频', exact: true }).click();
+        await waitForTransfer();
+        await checkDownloadLayout(localVideo, largePreview, 'download-large-video.png');
+        releaseLarge();
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].at(-1).videoWidth > 0);
         const localSeek = await localVideo.locator('video').evaluate(async video => {
             video.pause();
@@ -441,6 +473,10 @@ const { _electron: electron } = require('playwright');
         const legacyAsset = open(mobilePeer, 'upload', legacyUpload.data);
         const legacy = await wire(mobilePeer, '/api/messages', 'send', { conversationId: second.id, messageType: 5, content: legacyAsset.mediaReference });
         const beforeHistory = videoRequests.length;
+        await page.evaluate(() => localStorage.setItem('im-appearance', 'light'));
+        await page.reload();
+        await page.waitForFunction(() => document.documentElement.dataset.imTheme === 'light');
+        await page.setViewportSize({ width: 390, height: 800 });
         await page.locator('.conversation-row').filter({ hasText: second.title }).click();
         const historic = page.locator('.message-video .video-card.with-poster img').last();
         await historic.waitFor();
@@ -457,6 +493,15 @@ const { _electron: electron } = require('playwright');
         for (const file of stored) assert(!(await fs.readFile(path.join(disk, file))).includes(posterBytes.subarray(0, 96)));
         assert.equal(videoRequests.length, beforeHistory);
         assert.equal((await fetch(base + '/api/messages/media/not-a-ticket/poster')).status, 404);
+        const portrait = page.locator('.message-video:visible').last();
+        const portraitSize = await portrait.locator('.video-card.with-poster').boundingBox();
+        const releasePortrait = holdNextDownload();
+        await portrait.getByRole('button', { name: '播放视频', exact: true }).click();
+        await portrait.getByRole('button', { name: '取消下载', exact: true }).waitFor();
+        await checkDownloadLayout(portrait, portraitSize, 'download-on-portrait.png');
+        await portrait.getByRole('button', { name: '取消下载', exact: true }).click();
+        releasePortrait();
+        await portrait.getByRole('button', { name: '播放视频', exact: true }).waitFor();
         await wire(mobilePeer, '/api/messages/recall', 'recall', { messageId: legacy.id });
         assert.equal((await fetch(historicUrl)).status, 404);
         console.log('PASS UI: history with no cover metadata loads only a thumbnail; encrypted storage, invalid tickets and recall verified');

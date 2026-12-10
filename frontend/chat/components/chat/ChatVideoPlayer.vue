@@ -1,22 +1,26 @@
 <template>
-    <div ref="stage" class="message-video" :class="{ 'video-compact': !hasSource, 'portrait-preview': !hasSource && posterReady && posterRatio < 1 }"
+    <div ref="stage" class="message-video" :class="{ 'video-compact': !hasSource, 'landscape-preview': !hasSource && posterReady && posterRatio >= 1, 'portrait-preview': !hasSource && posterReady && posterRatio < 1 }"
         :style="{ '--poster-ratio': posterRatio }" @fullscreenchange="syncFullscreen">
         <component :is="'video'" v-show="hasSource" ref="player" class="video-stream" preload="none" playsinline
             :controls="hasSource" controlslist="nofullscreen" @loadeddata="mediaReady" @error="handleMediaError" />
-        <component :is="'button'" v-if="!hasSource && (posterReady || !(busy || download))" type="button" class="video-card"
-            :class="{ 'with-poster': posterReady }" :disabled="!!download || busy"
-            :aria-label="$ui(failure ? '重试播放视频' : '播放视频')" @click.stop="start">
-            <component :is="'img'" v-if="poster" :src="poster" alt="" decoding="async" draggable="false" class="video-poster"
-                @load="posterLoaded" @error="posterFailed" />
-            <span v-if="!download && !busy" class="video-glyph" aria-hidden="true"><span class="play-triangle" /></span>
-            <span class="video-card-copy">
-                <span v-if="!posterReady || failure" class="video-title">{{ $ui(failure ? '重试播放' : '视频') }}</span>
-                <span v-if="failure || details" class="video-detail">{{ failure ? $ui(failure) : details }}</span>
-            </span>
-        </component>
-        <VideoTransferProgress v-if="download" :label="download.percent == null ? '准备下载视频' : '正在下载视频'"
-            :percent="download.percent" :received="download.received" :total="download.total || size" cancel-label="取消下载" @cancel="cancelDownload" />
-        <VideoTransferProgress v-else-if="busy && !hasSource" label="正在打开视频" />
+        <div v-if="!hasSource" class="video-preview">
+            <component :is="'button'" v-show="posterReady || !transferring" type="button" class="video-card"
+                :class="{ 'with-poster': posterReady }" :disabled="transferring"
+                :aria-label="$ui(failure ? '重试播放视频' : '播放视频')" @click.stop="start">
+                <component :is="'img'" v-if="poster" :src="poster" alt="" decoding="async" draggable="false" class="video-poster"
+                    @load="posterLoaded" @error="posterFailed" />
+                <template v-if="!transferring">
+                    <span class="video-glyph" aria-hidden="true"><span class="play-triangle" /></span>
+                    <span class="video-card-copy">
+                        <span v-if="!posterReady || failure" class="video-title">{{ $ui(failure ? '重试播放' : '视频') }}</span>
+                        <span v-if="failure || details" class="video-detail">{{ failure ? $ui(failure) : details }}</span>
+                    </span>
+                </template>
+            </component>
+            <VideoTransferProgress v-if="download" :on-poster="posterReady" :label="download.percent == null ? '准备下载视频' : '正在下载视频'"
+                :percent="download.percent" :received="download.received" :total="download.total || size" cancel-label="取消下载" @cancel="cancelDownload" />
+            <VideoTransferProgress v-else-if="busy" :on-poster="posterReady" label="正在打开视频" />
+        </div>
         <component :is="'button'" v-if="hasSource" type="button" class="video-fullscreen" :class="{ expanded: fullscreen }"
             :aria-label="$ui(fullscreen ? '退出全屏' : '全屏')" :title="$ui(fullscreen ? '退出全屏' : '全屏')" @click.stop="toggleFullscreen">
             <span aria-hidden="true" />
@@ -39,6 +43,7 @@ const stage = ref(null), player = ref(null);
 const hasSource = ref(false), busy = ref(false), failure = ref(''), fullscreen = ref(false);
 const localDownload = desktopVideoSupported();
 const download = computed(() => localDownload ? getDesktopVideoDownload(props.messageId) : null);
+const transferring = computed(() => busy.value || !!download.value);
 const poster = ref(''), posterReady = ref(false), posterRatio = ref(16 / 9), nearViewport = ref(false);
 let posterObserver, posterRevision = 0, renewedPoster = false;
 async function loadPoster() {
@@ -185,8 +190,11 @@ onBeforeUnmount(() => { ++posterRevision; posterObserver?.disconnect(); leavePla
 
 <style scoped>
 .message-video { position: relative; }
-.message-video.video-compact { width: min(222px, 61vw); height: auto; overflow: visible; background: transparent; }
+.message-video.video-compact { width: min(222px, 61vw); max-width: 100%; }
+.desktop-chat .video-compact.landscape-preview { width: min(360px, 40vw); }
 .message-video.video-compact.portrait-preview { width: min(154px, 48vw); }
+.video-preview { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border-radius: 9px; isolation: isolate; }
+.video-preview > * { grid-area: 1 / 1; }
 .message-video:fullscreen { width: 100vw !important; height: 100vh !important; border-radius: 0; background: #111; }
 .video-stream { display: block; width: 100%; height: 100%; object-fit: contain; }
 .video-card { position: relative; overflow: hidden; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 66px; margin: 0; padding: 12px 14px; border: 1px solid var(--wx-line); border-radius: 9px; background: var(--wx-card); color: var(--wx-text); font: inherit; text-align: start; cursor: pointer; }

@@ -1,10 +1,9 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.56",
+  "version": "1.0.57",
   "description": "IM Windows 客户端",
   "desktopReleaseNotes": [
-    "打开会话即可看到视频的真实画面封面，之前发送的视频也支持预览。",
-    "浏览聊天只加载小尺寸封面，点击播放后才下载原视频到本机。"
+    "视频下载进度、已下载大小和取消按钮完整显示在封面内，横屏和竖屏视频均保持原有比例。"
   ],
   "author": "IMApp",
   "private": true,
