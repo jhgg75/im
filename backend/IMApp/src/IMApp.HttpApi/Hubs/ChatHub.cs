@@ -2,6 +2,7 @@ using System.Security.Claims;
 using IMApp.Application.DTOs.Requests;
 using IMApp.Application.Services;
 using IMApp.HttpApi.Media;
+using IMApp.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
@@ -38,6 +39,34 @@ public class ChatHub : Hub
     public async Task LeaveConversation(Guid conversationId)
     {
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, conversationId.ToString());
+    }
+
+    public async Task ReportUploadProgress(UploadProgressRequest request)
+    {
+        const string stateKey = "video-upload-progress";
+        if (!Context.Items.TryGetValue(stateKey, out var state))
+        {
+            state = new Dictionary<Guid, (Guid ConversationId, long Total, long Uploaded, DateTime Updated)>();
+            Context.Items[stateKey] = state;
+        }
+        var uploads = (Dictionary<Guid, (Guid ConversationId, long Total, long Uploaded, DateTime Updated)>)state!;
+        var now = DateTime.UtcNow;
+        foreach (var stale in uploads.Where(item => now - item.Value.Updated > TimeSpan.FromMinutes(3)).Select(item => item.Key).ToArray()) uploads.Remove(stale);
+        if (uploads.TryGetValue(request.UploadId, out var previous))
+        {
+            if (previous.ConversationId != request.ConversationId || previous.Total != request.TotalBytes || request.UploadedBytes < previous.Uploaded)
+                throw new HubException("上传进度顺序无效");
+            if (request.Stage == MessageUploadStage.Uploading && now - previous.Updated < TimeSpan.FromMilliseconds(250)) return;
+        }
+        else if (uploads.Count >= 32) throw new HubException("同时上传的任务过多");
+
+        var audience = await _messageService.PrepareUploadProgressAsync(GetCurrentUserId(), request, Context.ConnectionAborted);
+        // Ephemeral status is delivered now; it is never deferred until an upload's
+        // HTTP transaction ends, stored as a chat message, or counted as unread.
+        await Clients.Users(audience.UserIds.Select(id => id.ToString()).ToArray())
+            .SendAsync("MessageUploadProgress", audience.Progress, Context.ConnectionAborted);
+        if (request.Stage >= MessageUploadStage.Failed) uploads.Remove(request.UploadId);
+        else uploads[request.UploadId] = (request.ConversationId, request.TotalBytes, request.UploadedBytes, now);
     }
 
     public async Task<ChatEnvelope> SendMessage(ChatEnvelope envelope)

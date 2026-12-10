@@ -1,4 +1,6 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen, clipboard, ClipboardItem } = require('electron');
+const { createVideoClipboard } = require('./video-clipboard.cjs');
+const videoClipboard = createVideoClipboard(clipboard);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -98,6 +100,14 @@ function createChatWindow() {
         window.webContents.send('chat:focused');
     });
     const contents = window.webContents;
+    contents.on('before-input-event', (_event, input) => {
+        const paste = input.type === 'keyDown' && !input.isAutoRepeat &&
+            ((input.control && !input.alt && input.key.toLowerCase() === 'v') || (input.shift && input.key === 'Insert'));
+        if (!paste || !window?.isFocused() || !isSameOrigin(contents.getURL(), activeOrigin)) return;
+        void videoClipboard.read().then(value => {
+            if (value && !contents.isDestroyed() && window?.isFocused() && isSameOrigin(contents.getURL(), activeOrigin)) contents.send('chat:paste-video', value);
+        }).catch(() => { /* A stale or unavailable clipboard file is not a chat failure. */ });
+    });
     contents.on('page-title-updated', event => { event.preventDefault(); BrowserWindow.fromWebContents(contents)?.setTitle(''); });
     contents.setWindowOpenHandler(({ url }) => {
         // Only web links may leave the isolated IM window. Never launch custom protocols.
@@ -398,6 +408,21 @@ else {
             connectionWindow?.setBackgroundColor(dark ? '#1e1e1f' : '#f5f5f5');
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
+        ipcMain.handle('chat:copied-video-part', (event, id, start, end) => {
+            if (!trustedChatSender(event)) throw Error('无效的视频请求');
+            return videoClipboard.part(id, start, end);
+        });
+        ipcMain.on('chat:release-copied-video', (event, id) => { if (trustedChatSender(event)) videoClipboard.release(id); });
+        ipcMain.handle('chat:copy-video-reference', async (event, value) => {
+            if (!trustedChatSender(event) || !window.isFocused() || !value ||
+                typeof value.reference !== 'string' || !/^media1\.[\w-]{1,2048}$/.test(value.reference) ||
+                typeof value.userId !== 'string' || !/^[a-f0-9-]{36}$/i.test(value.userId)) throw Error('无法复制视频');
+            const data = { origin: new URL(event.sender.getURL()).origin, reference: value.reference, userId: value.userId,
+                duration: Math.max(0, Math.min(86400, Number(value.duration) || 0)) };
+            const html = '<span data-im-video="' + encodeURIComponent(JSON.stringify(data)) + '">[视频]</span>';
+            if (ClipboardItem) await clipboard.write([new ClipboardItem({ 'text/plain': '[视频]', 'text/html': html })]);
+            else clipboard.write({ text: '[视频]', html });
+        });
         ipcMain.handle('chat:oauth-register', (event, flow) => {
             if (!trustedChatSender(event)) throw Error('无效授权请求');
             return oauthReturn.register(flow);

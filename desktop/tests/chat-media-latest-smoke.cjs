@@ -1,0 +1,244 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const http = require('node:http');
+const { spawn } = require('node:child_process');
+const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
+const { _electron: electron } = require('playwright');
+
+(async () => {
+    const work = await fs.mkdtemp(path.resolve(__dirname, '../../.dbg/chat-media-latest-'));
+    const reserve = http.createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + reserve.address().port; await new Promise(resolve => reserve.close(resolve));
+    const password = randomBytes(24).toString('base64url');
+    const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production', ASPNETCORE_URLS: base, DatabaseProvider: 'SQLite',
+        Networking__InsecureHttpOrigin: base, ConnectionStrings__DefaultConnection: 'Data Source=' + path.join(work, 'test.db'),
+        ChatEncryption__MediaPath: path.join(work, 'media'), ChatEncryption__Key: randomBytes(32).toString('base64'), Jwt__Key: randomBytes(48).toString('base64') };
+    const host = spawn('dotnet', [path.resolve(__dirname, '../../backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll')],
+        { cwd: work, env, windowsHide: true, stdio: 'ignore' });
+    let application, web;
+    const sockets = new Set();
+    async function api(actor, route, body, method = body ? 'POST' : 'GET') {
+        const response = await fetch(base + route, { method, signal: AbortSignal.timeout(20000), headers: {
+            'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + actor.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+        const result = await response.json(); assert(response.ok && result.success, route + ': ' + response.status + ' ' + result.message); return result.data;
+    }
+    function open(actor, purpose, result) {
+        const bytes = Buffer.from(result.payload, 'base64'), decipher = createDecipheriv('aes-256-gcm', Buffer.from(actor.wire.receiveKey, 'base64'), bytes.subarray(0, 12));
+        decipher.setAAD(Buffer.from(purpose)); decipher.setAuthTag(bytes.subarray(-16));
+        return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString());
+    }
+    async function wire(actor, route, purpose, body) {
+        const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', Buffer.from(actor.wire.sendKey, 'base64'), iv); cipher.setAAD(Buffer.from(purpose));
+        const bytes = Buffer.concat([cipher.update(JSON.stringify(body)), cipher.final()]);
+        return open(actor, purpose, await api(actor, route, { session: actor.wire.id, payload: Buffer.concat([iv, bytes, cipher.getAuthTag()]).toString('base64') }));
+    }
+    try {
+        for (let i = 0; ; i++) {
+            if (host.exitCode !== null) throw Error('Isolated API exited');
+            try { if ((await fetch(base + '/api/auth/github/status')).ok) break; } catch {}
+            assert(i < 120, 'API startup timeout'); await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const owner = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '媒体验收', clientType: 'pc' });
+        const peer = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '图片发送者', clientType: 'pc' });
+        const ownerName = (await api(owner, '/api/users/me')).username;
+        peer.wire = await api(peer, '/api/messages/session');
+        const group = await api(owner, '/api/conversations/group', { title: 'GIF 与最新消息验收', initialMembers: [peer.userId] });
+        const second = await api(owner, '/api/conversations/group', { title: '切换会话验收', initialMembers: [peer.userId] });
+        await wire(peer, '/api/messages', 'send', { conversationId: second.id, messageType: 1, content: '会话切换' });
+        const root = path.resolve(process.env.IM_TEST_CHAT_WEB_ROOT || path.resolve(__dirname, '../../frontend/chat/dist/build/h5'));
+        web = http.createServer(async (request, response) => {
+            const name = new URL(request.url, base).pathname;
+            if (name.startsWith('/api/') || name.startsWith('/hubs/')) {
+                const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => { response.writeHead(remote.statusCode, remote.headers); remote.pipe(response); });
+                upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); if (!response.destroyed) response.end(); }); request.pipe(upstream); return;
+            }
+            if (name === '/static/runtime-config.js') { response.setHeader('Content-Type', 'text/javascript'); response.end('window.__IMAPP_CONFIG__={baseUrl:"",allowInsecureHttp:true}'); return; }
+            const file = path.resolve(root, name === '/' ? 'index.html' : '.' + decodeURIComponent(name));
+            if (!file.startsWith(root + path.sep)) { response.writeHead(403); response.end(); return; }
+            try { const bytes = await fs.readFile(file); response.setHeader('Content-Type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif', '.json': 'application/json' })[path.extname(file)] || 'application/octet-stream'); response.end(bytes); }
+            catch { response.writeHead(404); response.end(); }
+        });
+        web.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+        web.on('upgrade', (request, socket, head) => {
+            const upstream = http.request(base + request.url, { headers: { ...request.headers, host: new URL(base).host } });
+            upstream.on('upgrade', (response, remote, data) => {
+                socket.write('HTTP/1.1 101 Switching Protocols\r\n' + Object.entries(response.headers).map(([key, value]) => key + ': ' + value).join('\r\n') + '\r\n\r\n');
+                if (head.length) remote.write(head); if (data.length) socket.write(data); socket.pipe(remote); remote.pipe(socket);
+                socket.on('error', () => remote.destroy()); remote.on('error', () => socket.destroy());
+            });
+            upstream.on('error', () => socket.destroy()); upstream.end();
+        });
+        await new Promise(resolve => web.listen(0, '127.0.0.1', resolve));
+        const appEnv = { ...process.env, IM_DESKTOP_SERVER_URL: 'http://127.0.0.1:' + web.address().port }; delete appEnv.ELECTRON_RUN_AS_NODE;
+        application = await electron.launch({ executablePath: require('electron'), args: [path.resolve(__dirname, '..'), '--user-data-dir=' + path.join(work, 'profile')], env: appEnv });
+        await application.evaluate(async ({ clipboard, ClipboardItem }) => {
+            process.__qaClipboard = [];
+            for (const item of await clipboard.read()) { const data = {}; for (const type of item.types) data[type] = await item.getType(type); process.__qaClipboard.push(new ClipboardItem(data)); }
+        });
+        const page = await application.firstWindow(); page.setDefaultTimeout(20000);
+        await page.locator('uni-input[aria-label="用户名"] input').waitFor();
+        const generated = await page.evaluate(() => {
+            const canvas = document.createElement('canvas'); canvas.width = 240; canvas.height = 120; const context = canvas.getContext('2d');
+            context.fillStyle = '#2055cc'; context.fillRect(0, 0, 240, 120); context.fillStyle = '#ea8c22'; context.fillRect(24, 24, 180, 60);
+            return ['image/png', 'image/jpeg', 'image/webp'].map(type => ({ type, data: canvas.toDataURL(type).split(',')[1] }));
+        });
+        const gif = await fs.readFile(path.resolve(__dirname, '../../frontend/chat/static/stickers/2340617ab6ab7b26896249ec755ae5fbb49df59b.gif'));
+        const samples = [...generated.map(({ type, data }) => ({ type, bytes: Buffer.from(data, 'base64') })),
+            { type: 'image/gif', bytes: gif }, { type: 'image/gif', bytes: Buffer.concat([gif, Buffer.from([0, 0])]) }];
+        for (let i = 0; i < 32; i++) await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 1, content: '布局与历史 ' + i });
+        for (const [index, sample] of samples.entries()) {
+            const form = new FormData(); form.append('file', new Blob([sample.bytes], { type: sample.type }), 'image-' + index + '.' + sample.type.split('/')[1]);
+            const response = await fetch(base + '/api/messages/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + peer.token }, body: form });
+            const envelope = await response.json(); assert(envelope.success); const media = open(peer, 'upload', envelope.data);
+            await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 2, content: media.mediaReference });
+        }
+        await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 1, content: '这是最新消息' });
+        await page.locator('uni-input[aria-label="用户名"] input').fill(ownerName);
+        await page.locator('uni-input[aria-label="密码"] input').fill(password); await page.locator('.submit-btn').click();
+        await page.locator('.conversation-row').filter({ hasText: group.title }).click();
+        await page.setViewportSize({ width: 1180, height: 2000 });
+        await page.waitForFunction(() => document.querySelectorAll('.message-image.is-loaded').length === 5);
+        await page.setViewportSize({ width: 1180, height: 780 });
+        console.log('PASS UI: native cache renders PNG, JPEG, WebP, animated GIF and GIF with trailing data');
+        const opening = application.waitForEvent('window'); await page.locator('.message-image').last().click();
+        const viewer = await opening; await viewer.waitForFunction(() => !document.querySelector('#picture').hidden && document.querySelector('#picture').naturalWidth > 0);
+        const native = await application.browserWindow(viewer); await native.evaluate(window => window.maximize());
+        await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+        await page.waitForTimeout(350); assert(!viewer.isClosed(), 'Native maximize occlusion must not close the protected preview');
+        await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+        await page.waitForTimeout(350); assert(!viewer.isClosed(), 'Revalidating the foreground main window must not close a still-authorized preview');
+        const closed = viewer.waitForEvent('close'); await native.evaluate(window => window.close()); await closed;
+        console.log('PASS UI: native maximize plus real App visibility/retention handlers keep the image preview open');
+        await application.evaluate(({ ipcMain }) => { ipcMain.removeHandler('chat:cache-image'); ipcMain.handle('chat:cache-image', () => { throw Error('Legacy cache decoder unavailable'); }); });
+        await page.locator('.conversation-row').filter({ hasText: second.title }).click();
+        await page.locator('.conversation-row').filter({ hasText: group.title }).click();
+        await page.setViewportSize({ width: 1180, height: 2000 });
+        await page.waitForFunction(() => document.querySelectorAll('.message-image.is-loaded').length === 5);
+        await page.setViewportSize({ width: 1180, height: 780 });
+        console.log('PASS UI: legacy-client cache failures fall back to currently authorized server images');
+        await page.waitForFunction(() => { const el = document.querySelector('.native-scroll'); return el && el.scrollHeight - el.clientHeight - el.scrollTop <= 2; });
+        await page.addStyleTag({ content: '.message-row:last-child { min-height: 900px !important; }' });
+        await page.waitForFunction(() => { const el = document.querySelector('.native-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 2; });
+        await page.waitForTimeout(250);
+        assert(await page.locator('.message-row').last().getByText('这是最新消息').isVisible());
+        const scroll = await page.locator('.native-scroll').boundingBox(); await page.mouse.move(scroll.x + scroll.width / 2, scroll.y + scroll.height / 2); await page.mouse.wheel(0, -650); await page.waitForTimeout(180);
+        const before = await page.locator('.native-scroll').evaluate(el => el.scrollTop);
+        await page.addStyleTag({ content: '.message-row:last-child { min-height: 1250px !important; }' }); await page.waitForTimeout(180);
+        const after = await page.locator('.native-scroll').evaluate(el => el.scrollTop);
+        assert(Math.abs(before - after) <= 2, 'Delayed content growth must not pull a history reader back to the bottom');
+        console.log('PASS UI: delayed content stays pinned to latest on entry; deliberate history scrolling stops following');
+        await page.screenshot({ path: path.join(work, 'chat-media-latest.png'), animations: 'disabled' });
+        const peerWindow = application.waitForEvent('window');
+        await application.evaluate(async ({ BrowserWindow }, url) => {
+            const window = new BrowserWindow({ width: 1180, height: 800, webPreferences: { partition: 'video-progress-test', contextIsolation: true, nodeIntegration: false } });
+            await window.loadURL(url);
+        }, new URL(page.url()).origin);
+        const peerPage = await peerWindow;
+        await peerPage.locator('uni-input[aria-label="用户名"] input').fill((await api(peer, '/api/users/me')).username);
+        await peerPage.locator('uni-input[aria-label="密码"] input').fill(password); await peerPage.locator('.submit-btn').click();
+        await peerPage.locator('.conversation-row').filter({ hasText: group.title }).click();
+        await page.locator('.new-message-pill').click().catch(() => {});
+        const draft = page.locator('.chat-composer-editor');
+        await draft.focus();
+        await page.evaluate(async () => {
+            const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180;
+            const stream = canvas.captureStream(10), recorder = new MediaRecorder(stream, { mimeType: 'video/webm' }), chunks = [];
+            const ready = new Promise(resolve => { recorder.ondataavailable = event => chunks.push(event.data); recorder.onstop = resolve; });
+            recorder.start(); let step = 0;
+            const timer = setInterval(() => { const ctx = canvas.getContext('2d'); ctx.fillStyle = step++ % 2 ? '#3388cc' : '#22aa77'; ctx.fillRect(0, 0, 320, 180); }, 80);
+            await new Promise(resolve => setTimeout(resolve, 750)); recorder.stop(); await ready; clearInterval(timer); stream.getTracks().forEach(track => track.stop());
+            const data = new DataTransfer(); data.items.add(new File(chunks, 'pasted-video.webm', { type: 'video/webm' }));
+            window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+            window.__qaVideo = new Blob(chunks, { type: 'video/webm' });
+        });
+        await page.locator('.pending-video-card').waitFor();
+        assert.equal(await page.locator('.message-video').count(), 0, 'Pasting video must wait for explicit send');
+        const cdp = await page.context().newCDPSession(page); await cdp.send('Network.enable');
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 10, downloadThroughput: -1, uploadThroughput: 4096 });
+        await page.locator('.send-btn').click();
+        await peerPage.locator('.video-upload-row').waitFor();
+        await page.waitForFunction(() => [...document.querySelectorAll('.video-progress-ring')].some(node => { const value = parseInt(node.textContent); return value > 0 && value < 100; }));
+        await peerPage.waitForFunction(() => [...document.querySelectorAll('.video-progress-ring')].some(node => { const value = parseInt(node.textContent); return value > 0 && value < 100; }));
+        await peerPage.screenshot({ path: path.join(work, 'recipient-video-progress.png'), animations: 'disabled' });
+        await page.locator('.message-video').waitFor({ timeout: 30000 }); await peerPage.locator('.message-video').waitFor({ timeout: 30000 });
+        await page.waitForFunction(() => !document.querySelector('.video-upload-row') && !document.querySelector('.pending-video-card'));
+        await peerPage.waitForFunction(() => !document.querySelector('.video-upload-row'));
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        console.log('PASS UI: pasted video waits for send; sender and recipient show real percentage rings; final video replaces both temporary cards');
+        await (await application.browserWindow(page)).evaluate(window => { window.show(); window.focus(); });
+        const voice = page.locator('.message-video'); await voice.click({ button: 'right' });
+        await page.getByText('复制', { exact: true }).last().click();
+        await draft.focus(); await page.keyboard.press('Control+V');
+        await page.locator('.pending-video-card').waitFor(); await page.locator('.send-btn').click();
+        await page.waitForFunction(() => document.querySelectorAll('.message-video').length === 2);
+        await peerPage.waitForFunction(() => document.querySelectorAll('.message-video').length === 2);
+        console.log('PASS UI: right-click video copy, paste and confirmed resend produce a playable video message for both accounts');
+        const sample = Buffer.from(await page.evaluate(async () => {
+            const data = new Uint8Array(await window.__qaVideo.arrayBuffer()); let text = ''; for (const byte of data) text += String.fromCharCode(byte); return btoa(text);
+        }), 'base64');
+        const largeFile = path.join(work, 'large-video.webm'), paddingSize = 106 * 1024 * 1024;
+        const voidHeader = Buffer.alloc(9); voidHeader[0] = 0xec; voidHeader.writeBigUInt64BE((1n << 56n) | BigInt(paddingSize), 1);
+        await fs.writeFile(largeFile, Buffer.concat([sample, voidHeader])); await fs.truncate(largeFile, sample.length + voidHeader.length + paddingSize);
+        await application.evaluate(async ({ clipboard, ClipboardItem }, file) => clipboard.write([new ClipboardItem({ 'electron application/osclipboard;format="FileNameW"': new Blob([Buffer.from(file + '\0', 'utf16le')]) })]), largeFile);
+        await draft.focus(); await page.keyboard.press('Control+V'); await page.locator('.pending-video-card').waitFor();
+        assert.equal(await page.locator('.message-video').count(), 2);
+        let interrupted = false;
+        await page.route('**/api/messages/upload/chunks/*/1', async route => { if (!interrupted) { interrupted = true; await route.abort('failed'); } else await route.continue(); });
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 8 * 1024 * 1024 });
+        await page.locator('.send-btn').click();
+        await peerPage.locator('.video-upload-row').waitFor();
+        await peerPage.waitForFunction(() => [...document.querySelectorAll('.video-progress-ring')].some(node => parseInt(node.textContent) > 0));
+        await page.waitForFunction(() => document.querySelectorAll('.message-video').length === 3, undefined, { timeout: 120000 });
+        await peerPage.waitForFunction(() => document.querySelectorAll('.message-video').length === 3, undefined, { timeout: 120000 });
+        assert(interrupted, 'Large video must use the real chunk upload path and retry a failed part');
+        await page.unroute('**/api/messages/upload/chunks/*/1');
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        const url = await peerPage.locator('.message-video').last().locator('video').getAttribute('src');
+        const response = await fetch(new URL(url, peerPage.url()), { signal: AbortSignal.timeout(30000) }); assert.equal(response.status, 200);
+        const { createHash } = require('node:crypto'), remoteHash = createHash('sha256'), localHash = createHash('sha256');
+        for await (const chunk of response.body) remoteHash.update(chunk);
+        for await (const chunk of require('node:fs').createReadStream(largeFile)) localHash.update(chunk);
+        assert.equal(remoteHash.digest('hex'), localHash.digest('hex'));
+        console.log('PASS UI: copied 106 MB video uses bounded native reads, real chunk upload, transient retry, shared progress and byte-identical download');
+        await page.evaluate(() => { const data = new DataTransfer(); data.items.add(new File([window.__qaVideo], 'drag-video.webm', { type: 'video/webm' })); document.querySelector('.chat-shell').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); });
+        await page.locator('.file-drop-send').click();
+        await peerPage.waitForFunction(() => document.querySelectorAll('.message-video').length === 4);
+        console.log('PASS UI: dropping a video, confirming send and receiving an inline video');
+        await draft.focus();
+        await page.evaluate(() => {
+            const size = 1024 * 1024, header = new Uint8Array(9); header[0] = 0xec; new DataView(header.buffer).setBigUint64(1, (1n << 56n) | BigInt(size));
+            const data = new DataTransfer(); data.items.add(new File([window.__qaVideo, header, new Uint8Array(size)], 'cancel-and-retry.webm', { type: 'video/webm' }));
+            window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        });
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 4096 });
+        await page.locator('.send-btn').click(); await page.locator('.video-upload-cancel').click();
+        await page.waitForFunction(() => !document.querySelector('.video-upload-row'));
+        await peerPage.waitForFunction(() => !document.querySelector('.video-upload-row'));
+        assert.equal(await peerPage.locator('.message-video').count(), 4);
+        assert(await page.locator('.pending-video-card').isVisible(), 'Cancel must preserve the selected file for explicit retry');
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await page.locator('.send-btn').click(); await peerPage.waitForFunction(() => document.querySelectorAll('.message-video').length === 5);
+        await peerPage.locator('.message-video').last().locator('video').evaluate(async video => { await video.play(); });
+        await peerPage.waitForFunction(() => { const video = [...document.querySelectorAll('.message-video video')].at(-1); return video.videoWidth === 320 && video.currentTime > 0; });
+        console.log('PASS UI: cancellation clears both progress cards without a message; explicit retry creates one decodable video');
+        await page.waitForFunction(() => [...document.querySelectorAll('.message-video video, video.message-video')].some(video => video.readyState >= 1));
+        console.log('PASS: isolated chat media/latest/native preview acceptance; evidence ' + work);
+    } catch (error) {
+        const page = application?.windows().find(page => page.url().startsWith('http'));
+        if (page && !page.isClosed()) {
+            await page.screenshot({ path: path.join(work, 'failure.png') }).catch(() => {});
+            console.error('Media diagnostics:', JSON.stringify(await page.locator('.message-image').evaluateAll(elements => elements.map(element => ({
+                className: element.className, width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
+                decoded: element.querySelector('img')?.naturalWidth, error: element.querySelector('.progressive-retry')?.textContent
+            }))).catch(() => [])));
+        }
+        console.error('Evidence: ' + work); throw error;
+    } finally {
+        if (application) await application.evaluate(async ({ clipboard }) => { if (process.__qaClipboard) await clipboard.write(process.__qaClipboard); delete process.__qaClipboard; }).catch(() => {});
+        if (application) await application.close().catch(() => {});
+        for (const socket of sockets) socket.destroy();
+        if (web) await new Promise(resolve => web.close(resolve));
+        if (host.exitCode === null) { const ended = new Promise(resolve => host.once('exit', resolve)); host.kill(); await ended; }
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -31,6 +31,14 @@ contextBridge.exposeInMainWorld('imDesktop', {
     },
     previewImages: selection => ipcRenderer.invoke('chat:preview-images', selection),
     closeImageViewer: () => ipcRenderer.send('chat:close-image-viewer'),
+    copyVideoReference: value => ipcRenderer.invoke('chat:copy-video-reference', value),
+    copiedVideoPart: (id, start, end) => ipcRenderer.invoke('chat:copied-video-part', id, start, end),
+    releaseCopiedVideo: id => ipcRenderer.send('chat:release-copied-video', id),
+    onPasteVideo: callback => {
+        const listener = (_event, value) => callback(value);
+        ipcRenderer.on('chat:paste-video', listener);
+        return () => ipcRenderer.removeListener('chat:paste-video', listener);
+    },
     chatCache: {
         open: token => ipcRenderer.invoke('chat:cache-open', token),
         reset: () => ipcRenderer.invoke('chat:cache-reset'),

@@ -28,10 +28,11 @@ function render() {
     offsetX = Math.max(-limitX, Math.min(limitX, offsetX));
     offsetY = Math.max(-limitY, Math.min(limitY, offsetY));
     // Image geometry never contributes to viewport size or native scroll offsets.
-    picture.style.width = `${width}px`;
-    picture.style.height = `${height}px`;
-    picture.style.left = `${(size.width - width) / 2 + offsetX}px`;
-    picture.style.top = `${(size.height - height) / 2 + offsetY}px`;
+    // Keep the decoded image at its intrinsic size. Native window transitions
+    // change only its transform, rather than repeatedly resizing the image layer.
+    picture.style.width = `${picture.naturalWidth}px`;
+    picture.style.height = `${picture.naturalHeight}px`;
+    picture.style.transform = `translate3d(${(size.width - width) / 2 + offsetX}px, ${(size.height - height) / 2 + offsetY}px, 0) scale(${scale})`;
     canvas.classList.toggle('can-pan', limitX > 0 || limitY > 0);
     scaleLabel.textContent = `${Math.round(scale * 100)}%`;
 }
@@ -119,6 +120,7 @@ document.querySelector('#save').onclick = async () => {
     finally { saving = false; button.disabled = !ready; }
 };
 window.addEventListener('resize', scheduleLayout);
+window.imImageViewer.onViewportChange?.(scheduleLayout);
 new ResizeObserver(scheduleLayout).observe(canvas);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLayout(); });
 canvas.addEventListener('wheel', event => {

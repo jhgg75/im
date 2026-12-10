@@ -126,3 +126,26 @@ test('WebP cache reads bounded container dimensions when nativeImage cannot deco
     const cached=await controller.image(handle,image);assert.equal(cached.width,32);assert.equal(cached.height,24);assert(cached.dataUrl.startsWith('data:image/webp;base64,'));
     assert.equal((await controller.image(handle,image)).cacheHit,true);
 });
+
+test('Browser-readable GIFs with trailing metadata retain original bytes when nativeImage cannot decode animation',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-gif-cache-')),user=randomUUID();
+    const bytes=Buffer.concat([Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'),Buffer.from([0,0])]);
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://one.test',
+        nativeImage:{createFromBuffer:()=>({getSize:()=>({width:0,height:0})})},fetch:async url=>url.endsWith('/api/users/me')
+            ?Response.json({success:true,data:{id:user}}):new Response(bytes,{headers:{'content-type':'image/gif'}})});
+    const handle=await controller.open('gif-token-'.repeat(5));
+    const result=await controller.image(handle,{key:'moment:gif',url:'https://one.test/api/moments/media/gif'});
+    assert.equal(result.width,1);assert.equal(result.height,1);
+    assert.deepEqual(Buffer.from(result.dataUrl.split(',')[1],'base64'),bytes,'GIF frames and trailing data must remain unchanged');
+});
+
+test('A cache decoder limitation returns a remote-render fallback while revoked media remains rejected',async()=>{
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'im-decoder-cache-')),user=randomUUID();let denied=false;
+    const controller=createDesktopChatCache({root,safeStorage,getOrigin:()=> 'https://one.test',
+        nativeImage:{createFromBuffer:()=>{throw Error('unsupported decoder');}},fetch:async url=>url.endsWith('/api/users/me')
+            ?Response.json({success:true,data:{id:user}}):new Response(Buffer.from('browser image fixture'),{status:denied?403:200,headers:{'content-type':'image/png'}})});
+    const handle=await controller.open('fallback-token-'.repeat(5));
+    const descriptor={key:'moment:fallback',url:'https://one.test/api/moments/media/fallback'};
+    assert.equal(await controller.image(handle,descriptor),null);
+    denied=true;await assert.rejects(controller.image(handle,descriptor),/不可访问或已撤回/);
+});

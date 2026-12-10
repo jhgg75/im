@@ -34,7 +34,7 @@ function fixture() {
     const options = vm.runInNewContext('(function(){' + script.replace(/^import .*$/mg, '').replace('export default', 'return') + '})()', context);
     const instance = { conversationId: 'chat', active: true, disposed: false, chatUnavailable: false, messageMenu: null,
         voiceAudio: null, voiceMessageId: '', playingVoiceMessageId: '', voicePlaybackRevision: 0, messages: [], replyingTo: null,
-        ensureMediaLink: async () => true };
+        favoriteImages: [], clearVideoUploads() {}, ensureMediaLink: async () => true };
     for (const name of ['stopVoicePlayback','releaseVoiceAudio','playVoiceMessage','handleMessageRecalled']) instance[name] = options.methods[name].bind(instance);
     return { instance, options, context, audios, notices, timers };
 }
@@ -134,6 +134,25 @@ test('forced media renewal bypasses the cached expiry and coalesces concurrent r
     const first=ensure(item,{force:true}),second=ensure(item,{force:true});
     assert.equal(requests,1);resolve({url:'/fresh',expiresAt:new Date(Date.now()+180000).toISOString()});
     assert.deepEqual(await Promise.all([first,second]),[true,true]);assert.equal(item.content,'/fresh');assert.equal(item.pendingMediaLink,null);
+});
+
+test('only definitive missing sticker responses remove favorites; transient failures keep them retryable', async () => {
+    for (const status of [404, 410, 401, 500, undefined]) {
+        const f = fixture(), item = { reference: 'media1.old', messageId: 'old' }; let saves = 0;
+        f.instance.favoriteImages = [item]; f.instance.saveFavoriteImages = () => saves++;
+        f.context.messageApi.saveFavoriteImage = async () => { throw Object.assign(Error('unavailable'), { statusCode: status }); };
+        const available = await f.options.methods.ensureMediaLink.call(f.instance, item, { force: true });
+        assert.equal(available, false); assert.equal(f.instance.favoriteImages.length, [404,410].includes(status) ? 0 : 1);
+        assert.equal(saves, [404,410].includes(status) ? 1 : 0);
+    }
+});
+
+test('a legacy saved sticker is migrated to its independent account-owned asset', async () => {
+    const f = fixture(), item = { reference: 'media1.old', messageId: 'old' }; let saves = 0;
+    f.instance.favoriteImages = [item]; f.instance.saveFavoriteImages = () => saves++;
+    f.context.messageApi.saveFavoriteImage = async () => ({ reference: 'file1.independent', url: '/favorite', expiresAt: new Date(Date.now()+120000).toISOString() });
+    assert.equal(await f.options.methods.ensureMediaLink.call(f.instance, item), true);
+    assert.equal(item.independent, true); assert.equal(item.reference, 'file1.independent'); assert.equal(item.content, '/favorite'); assert.equal(saves, 1);
 });
 
 function recorderFixture(){

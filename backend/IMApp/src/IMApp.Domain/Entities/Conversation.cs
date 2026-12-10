@@ -123,6 +123,21 @@ public class Conversation : Entity<Guid>, IAuditableEntity, ISoftDeletable, IHas
     public bool IsAdministrativelyRestrictedAt(DateTime utcNow) =>
         IsPermanentlyRestricted || AdministrativeRestrictionUntil > utcNow;
 
+    public ConversationMember GetSendingMember(Guid userId, DateTime utcNow)
+    {
+        if (IsDeleted)
+        {
+            throw new InvalidOperationException("会话已解散");
+        }
+        var member = Members.FirstOrDefault(item => item.UserId == userId && !item.IsDeleted)
+            ?? throw new IMApp.Domain.Exceptions.ForbiddenException("当前用户不在会话中");
+        if (GetSpeechRestriction(member, utcNow) is { } restriction)
+        {
+            throw new IMApp.Domain.Exceptions.ForbiddenException(restriction);
+        }
+        return member;
+    }
+
     public string? GetSpeechRestriction(ConversationMember member, DateTime utcNow)
     {
         if (Type == ConversationType.Group && IsAdministrativelyRestrictedAt(utcNow))

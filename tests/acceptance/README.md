@@ -1,5 +1,13 @@
 # IM API 验收
 
+## 图片预览、视频进度与收藏表情
+
+构建 Release API 和聊天 H5 后，运行 `node desktop/tests/chat-media-latest-smoke.cjs`，验证 PNG/JPEG/WebP/GIF、旧缓存回退、主窗口被最大化预览遮挡后的授权校验、首次进入贴底及主动翻历史。该脚本还在两个隔离窗口中检查视频粘贴待发送、限速上传的双方百分比圆环、最终视频替换及右键复制再发送。
+
+`node tests/acceptance/video-progress-acceptance.mjs` 验证私聊及群聊进度接收范围、真实发送者、限流、字节边界、取消、不生成未读和解散群拒绝上报。`node tests/acceptance/chat-retention-acceptance.mjs` 同时验证独立收藏在真实 Worker 清理、重启及重新登录后仍可读取和发送，原消息仍不可访问，其他账号不能使用收藏引用。
+
+`npm --prefix desktop test` 包含上传终态竞态、旧收藏迁移、仅清除服务器确认失效的收藏及网络错误保留的回归用例。
+
 ## 聊天保留任务、在线状态与缓存
 
 先构建当前 Release Host、聊天 H5 和 Vben 管理台，在仓库根执行：

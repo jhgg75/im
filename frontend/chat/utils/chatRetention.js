@@ -5,6 +5,7 @@ import { getTimeValue } from './time.js';
 import { tokenSessionId } from './clientSession.js';
 
 let owner = '', verified = false, expiresAt = 0, cutoff = 0, epoch = 0, pending, timer, renewal;
+let previewExpiresAt = 0, previewTimer;
 const superseded = Symbol('chat-retention-superseded');
 const monotonicNow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
 const identity = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}:${tokenSessionId(getToken()) || getToken()}`;
@@ -15,7 +16,7 @@ function syncOwner() {
     if (current !== owner) {
         owner = current; verified = false; expiresAt = 0; pending = null; epoch++;
         cutoff = Number(uni.getStorageSync(metadataKey())) || 0;
-        clearTimeout(timer); clearTimeout(renewal);
+        clearTimeout(timer); clearTimeout(renewal); clearTimeout(previewTimer); previewExpiresAt = 0;
     }
     return current;
 }
@@ -25,7 +26,13 @@ export function isChatHistoryVerified() {
     return !!getToken() && verified && monotonicNow() < expiresAt;
 }
 
-export function lockChatHistory(reason = '') {
+function closeImagePreview() {
+    clearTimeout(previewTimer); previewExpiresAt = 0;
+    if (typeof window !== 'undefined') window.imDesktop?.closeImageViewer?.();
+    uni.closePreviewImage?.({ fail: () => {} });
+}
+
+export function lockChatHistory(reason = '', { preservePreview = false } = {}) {
     syncOwner(); verified = false; expiresAt = 0; epoch++;
     clearTimeout(timer); clearTimeout(renewal); resetLiveHistory();
     // Conversation previews are decrypted in-memory data, too.
@@ -35,9 +42,12 @@ export function lockChatHistory(reason = '') {
     }
     conversationCache.dirty = true; conversationCache.revision++;
     uni.$emit('chat-history-access-changed', { ready: false, purgedBefore: cutoff, error: reason });
-    if (typeof window !== 'undefined') window.imDesktop?.closeImageViewer?.();
-    // Closing an already-closed uni preview reports failure; it is an expected no-op here.
-    uni.closePreviewImage?.({ fail: () => {} });
+    // A maximized native preview occludes the chat window. Keep its existing
+    // authorization only until that lease expires or the replacement check fails.
+    clearTimeout(previewTimer);
+    const remaining = previewExpiresAt - monotonicNow();
+    if (preservePreview && remaining > 0) previewTimer = setTimeout(closeImagePreview, remaining);
+    else closeImagePreview();
 }
 
 export function filterRetainedMessages(messages = []) {
@@ -102,6 +112,7 @@ async function verifyChatRetention(requestOwner, force) {
         if (current.epoch !== epoch) throw superseded;
         expiresAt = current.startedAt + Math.max(1, deadline - serverTime - 1000);
         if (expiresAt <= monotonicNow()) throw superseded;
+        previewExpiresAt = expiresAt; clearTimeout(previewTimer);
         verified = true;
         if (!wasVerified || cutoffChanged) resetLiveHistory(true);
         clearTimeout(timer); clearTimeout(renewal);
