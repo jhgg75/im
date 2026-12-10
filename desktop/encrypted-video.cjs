@@ -8,7 +8,7 @@ async function writeEncryptedVideo(path, body, size, seal, signal, progress) {
     const file = await fs.open(path, 'wx', 0o600);
     try {
         const block = Buffer.allocUnsafe(blockSize);
-        let received = 0, used = 0, index = 0, percent = -1;
+        let received = 0, used = 0, index = 0, percent = -1, lastUpdate = 0;
         for await (const value of body) {
             signal.throwIfAborted();
             received += value.byteLength;
@@ -24,7 +24,11 @@ async function writeEncryptedVideo(path, body, size, seal, signal, progress) {
                 }
             }
             const next = Math.min(99, Math.floor(received / size * 100));
-            if (next !== percent) { percent = next; progress(next); }
+            if (next !== percent || Date.now() - lastUpdate >= 500) {
+                percent = next;
+                lastUpdate = Date.now();
+                progress(next, received);
+            }
         }
         signal.throwIfAborted();
         if (received !== size) throw Error('视频下载不完整，请重试');

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
+const { Transform } = require('node:stream');
 const { spawn } = require('node:child_process');
 const { randomBytes, createCipheriv, createDecipheriv, createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
@@ -29,6 +30,12 @@ const { _electron: electron } = require('playwright');
     let application, web;
     const sockets = new Set();
     const videoRequests = [];
+    let nextDownload;
+    function holdNextDownload() {
+        const gate = Promise.withResolvers();
+        nextDownload = gate;
+        return gate.resolve;
+    }
     async function api(actor, route, body, method = body ? 'POST' : 'GET') {
         const response = await fetch(base + route, { method, signal: AbortSignal.timeout(20000), headers: {
             'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + actor.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -66,6 +73,22 @@ const { _electron: electron } = require('playwright');
                 const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => {
                     if (name.startsWith('/api/messages/media/') && remote.headers['content-type']?.startsWith('video/')) {
                         videoRequests.push({ method: request.method, range: request.headers.range, status: remote.statusCode });
+                        if (nextDownload && request.method === 'GET' && !request.headers.range) {
+                            const gate = nextDownload;
+                            nextDownload = null;
+                            let sent = 0;
+                            const throttle = new Transform({ transform(chunk, encoding, done) {
+                                sent += chunk.length;
+                                this.push(chunk);
+                                if (sent >= 32000) gate.promise.then(() => done(), done);
+                                else done();
+                            } });
+                            response.writeHead(remote.statusCode, remote.headers);
+                            response.once('close', () => { gate.resolve(); remote.destroy(); throttle.destroy(); });
+                            remote.on('error', () => response.destroy());
+                            remote.pipe(throttle).pipe(response);
+                            return;
+                        }
                     }
                     response.writeHead(remote.statusCode, remote.headers);
                     remote.pipe(response);
@@ -98,6 +121,9 @@ const { _electron: electron } = require('playwright');
         const page = await application.firstWindow(); page.setDefaultTimeout(20000);
         page.on('console', message => { if (message.type() === 'error') console.log('ISOLATED UI ERROR: ' + message.text().slice(0, 220)); });
         await page.locator('uni-input[aria-label="用户名"] input').waitFor();
+        await page.evaluate(() => localStorage.setItem('im-appearance', 'dark'));
+        await page.reload();
+        await page.waitForFunction(() => document.documentElement.dataset.imTheme === 'dark');
         const generated = await page.evaluate(() => {
             const canvas = document.createElement('canvas'); canvas.width = 240; canvas.height = 120; const context = canvas.getContext('2d');
             context.fillStyle = '#2055cc'; context.fillRect(0, 0, 240, 120); context.fillStyle = '#ea8c22'; context.fillRect(24, 24, 180, 60);
@@ -175,14 +201,21 @@ const { _electron: electron } = require('playwright');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 10, downloadThroughput: -1, uploadThroughput: 262144 });
         await page.locator('.send-btn').click();
         await peerPage.locator('.video-upload-row').waitFor();
-        await page.waitForFunction(() => [...document.querySelectorAll('.video-progress-ring')].some(node => { const value = parseInt(node.textContent); return value > 0 && value < 100; }));
-        await peerPage.waitForFunction(() => [...document.querySelectorAll('.video-progress-ring')].some(node => { const value = parseInt(node.textContent); return value > 0 && value < 100; }));
+        for (const target of [page, peerPage]) {
+            await target.waitForFunction(() => [...document.querySelectorAll('.video-upload-row .transfer-percent')].some(node => {
+                const value = parseInt(node.textContent);
+                return value > 0 && value < 100 && node.textContent.trim() === value + '%';
+            }));
+            const card = target.locator('.video-upload-row .video-transfer').last();
+            assert(await card.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 115));
+            await card.screenshot({ path: path.join(work, target === page ? 'upload-dark.png' : 'upload-light.png') });
+        }
         await peerPage.screenshot({ path: path.join(work, 'recipient-video-progress.png'), animations: 'disabled' });
         await page.locator('.message-video').waitFor({ timeout: 30000 }); await peerPage.locator('.message-video').waitFor({ timeout: 30000 });
         await page.waitForFunction(() => !document.querySelector('.video-upload-row') && !document.querySelector('.pending-video-card'));
         await peerPage.waitForFunction(() => !document.querySelector('.video-upload-row'));
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-        console.log('PASS UI: pasted video waits for send; sender and recipient show real percentage rings; final video replaces both temporary cards');
+        console.log('PASS UI: dark and light upload cards show real numeric progress and fit without clipping');
         await (await application.browserWindow(page)).evaluate(window => { window.show(); window.focus(); });
         const voice = page.locator('.message-video'); await voice.click({ button: 'right' });
         await page.getByText('复制', { exact: true }).last().click();
@@ -195,10 +228,47 @@ const { _electron: electron } = require('playwright');
         const player = page.locator('.message-video').last();
         assert.equal(await page.locator('.message-video video[src]').count(), 0, 'Chat history must not preload videos');
         assert.equal(videoRequests.length, 0, 'Unread and unplayed videos must not request media');
+        const waitForTransfer = () => page.waitForFunction(() => {
+            const element = [...document.querySelectorAll('.message-video .video-transfer')].at(-1);
+            const percent = Number(element?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'));
+            return percent > 0 && percent < 100 && element.querySelector('.transfer-percent').textContent.trim() === percent + '%' &&
+                element.querySelector('.transfer-bytes').textContent.includes('/');
+        });
+        const cacheRoot = path.join(work, 'profile', 'chat-cache');
+        async function waitForCache(complete) {
+            for (let attempt = 0; attempt < 150; attempt++) {
+                const names = await fs.readdir(cacheRoot, { recursive: true });
+                if (!names.some(name => name.endsWith('.enc.part')) && names.some(name => /Video_[a-f0-9]+\.enc$/.test(name)) === complete) return;
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            throw Error('Encrypted video did not reach expected on-disk state');
+        }
+        const releaseCanceled = holdNextDownload();
+        await player.getByRole('button', { name: '播放视频', exact: true }).click();
+        await waitForTransfer();
+        await player.getByRole('button', { name: '取消下载', exact: true }).click();
+        releaseCanceled();
+        await player.getByRole('button', { name: '播放视频', exact: true }).waitFor();
+        await waitForCache(false);
+        const releaseBackground = holdNextDownload();
+        await player.getByRole('button', { name: '播放视频', exact: true }).click();
+        await waitForTransfer();
+        await page.locator('.conversation-row').filter({ hasText: second.title }).click();
+        await page.locator('.conversation-row').filter({ hasText: group.title }).click();
+        await waitForTransfer();
+        await player.locator('.video-transfer').screenshot({ path: path.join(work, 'download-dark.png') });
+        const mainWindow = await application.browserWindow(page);
+        await mainWindow.evaluate(window => window.close());
+        assert.equal(await mainWindow.evaluate(window => window.isVisible()), false);
+        releaseBackground();
+        await waitForCache(true);
+        assert.equal(await page.locator('.message-video video[src]').count(), 0, 'A tray download must not autoplay');
+        await mainWindow.evaluate(window => { window.show(); window.focus(); });
+        console.log('PASS UI: explicit cancel cleans partial bytes; switching chats and closing the real window to tray preserves the download until encrypted commit');
         await player.getByRole('button', { name: '播放视频', exact: true }).click();
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].at(-1).videoWidth > 0);
         assert.match(await player.locator('video').getAttribute('src'), /^im-video:\/\/local\//);
-        assert.deepEqual(videoRequests.filter(request => request.method === 'GET'), [{ method: 'GET', range: undefined, status: 200 }]);
+        assert.deepEqual(videoRequests.filter(request => request.method === 'GET'), Array.from({ length: 2 }, () => ({ method: 'GET', range: undefined, status: 200 })));
         await player.getByRole('button', { name: '全屏', exact: true }).click();
         await page.waitForFunction(() => !!document.fullscreenElement);
         assert(await (await application.browserWindow(page)).evaluate(window => window.isFullScreen()));
@@ -210,7 +280,7 @@ const { _electron: electron } = require('playwright');
         const replay = page.locator('.message-video:visible').last();
         await replay.getByRole('button', { name: '播放视频', exact: true }).click();
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].some(video => video.videoWidth > 0));
-        assert.equal(videoRequests.filter(request => request.method === 'GET').length, 1, 'Reopening a cached video must not download its body again');
+        assert.equal(videoRequests.filter(request => request.method === 'GET').length, 2, 'Reopening a cached video must not download its body again');
         assert(videoRequests.filter(request => request.method === 'HEAD').length >= 2, 'Reuse must verify the media link');
         console.log('PASS UI: desktop downloads once, enters native fullscreen, and cache replay verifies permission without another video download');
 
@@ -255,7 +325,7 @@ const { _electron: electron } = require('playwright');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 8 * 1024 * 1024 });
         await page.locator('.send-btn').click();
         await peerPage.locator('.video-upload-row').waitFor();
-        await peerPage.waitForFunction(() => [...document.querySelectorAll('.video-progress-ring')].some(node => parseInt(node.textContent) > 0));
+        await peerPage.waitForFunction(() => [...document.querySelectorAll('.video-upload-row .transfer-percent')].some(node => parseInt(node.textContent) > 0));
         await page.waitForFunction(() => document.querySelectorAll('.message-video').length === 3, undefined, { timeout: 120000 });
         await peerPage.waitForFunction(() => document.querySelectorAll('.message-video').length === 3, undefined, { timeout: 120000 });
         assert(interrupted, 'Large video must use the real chunk upload path and retry a failed part');
@@ -330,7 +400,7 @@ const { _electron: electron } = require('playwright');
             window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
         });
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 4096 });
-        await page.locator('.send-btn').click(); await page.locator('.video-upload-cancel').click();
+        await page.locator('.send-btn').click(); await page.locator('.video-upload-row').getByRole('button', { name: '取消上传' }).click();
         await page.waitForFunction(() => !document.querySelector('.video-upload-row'));
         await peerPage.waitForFunction(() => !document.querySelector('.video-upload-row'));
         assert.equal(await peerPage.locator('.message-video').count(), expectedBeforeRetry);

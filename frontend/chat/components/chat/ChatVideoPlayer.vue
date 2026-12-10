@@ -1,158 +1,164 @@
 <template>
-    <div ref="stage" class="message-video" @fullscreenchange="syncFullscreen">
-        <component :is="'video'" ref="player" class="video-stream" preload="none" playsinline
-            :controls="started" controlslist="nofullscreen" @error="handleMediaError" />
-        <div v-if="loading" class="video-loading">
-            <span role="status">{{ $ui(localDownload ? '下载中 {n0}%' : '加载中…', { n0: percent }) }}</span>
-            <component :is="'button'" v-if="localDownload" type="button" class="video-cancel" @click.stop="stop">
-                {{ $ui('取消下载') }}
-            </component>
-        </div>
-        <component :is="'button'" v-else-if="!started" type="button" class="video-start"
-            :aria-label="$ui(failed ? '重试播放视频' : '播放视频')" @click.stop="start">
-            <span v-if="!failed" class="video-play-icon" aria-hidden="true" />
-            <span v-else>{{ $ui('重试播放') }}</span>
+    <div ref="stage" class="message-video" :class="{ 'video-compact': !hasSource }" @fullscreenchange="syncFullscreen">
+        <component :is="'video'" v-show="hasSource" ref="player" class="video-stream" preload="none" playsinline
+            :controls="hasSource" controlslist="nofullscreen" @loadeddata="mediaReady" @error="handleMediaError" />
+        <VideoTransferProgress v-if="download" :label="download.percent == null ? '准备下载视频' : '正在下载视频'"
+            :percent="download.percent" :received="download.received" :total="download.total || size" cancel-label="取消下载" @cancel="cancelDownload" />
+        <VideoTransferProgress v-else-if="busy && !hasSource" label="正在打开视频" />
+        <component :is="'button'" v-else-if="!hasSource" type="button" class="video-card"
+            :aria-label="$ui(failure ? '重试播放视频' : '播放视频')" @click.stop="start">
+            <span class="video-glyph" aria-hidden="true"><span class="play-triangle" /></span>
+            <span class="video-card-copy">
+                <span class="video-title">{{ $ui(failure ? '重试播放' : '视频') }}</span>
+                <span v-if="failure || details" class="video-detail">{{ failure ? $ui(failure) : details }}</span>
+            </span>
         </component>
-        <component :is="'button'" type="button" class="video-fullscreen" @click.stop="toggleFullscreen">
-            {{ $ui(fullscreen ? '退出全屏' : '全屏') }}
+        <component :is="'button'" v-if="hasSource" type="button" class="video-fullscreen" :class="{ expanded: fullscreen }"
+            :aria-label="$ui(fullscreen ? '退出全屏' : '全屏')" :title="$ui(fullscreen ? '退出全屏' : '全屏')" @click.stop="toggleFullscreen">
+            <span aria-hidden="true" />
         </component>
     </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { showToast } from '@/utils/request.js';
-import { desktopVideoSupported } from '@/utils/desktopCache.js';
+import { formatFileSize } from '@/utils/fileSize.js';
+import { cancelDesktopVideoDownload, desktopVideoSupported, getDesktopVideoDownload } from '@/utils/desktopCache.js';
+import VideoTransferProgress from './VideoTransferProgress.vue';
 
 const props = defineProps({
-    active: Boolean,
-    expiresAt: String,
+    messageId: { type: String, required: true }, active: Boolean, expiresAt: String, duration: Number, size: Number,
     resolveSource: { type: Function, required: true }
 });
-const stage = ref(null);
-const player = ref(null);
-const started = ref(false);
-const loading = ref(false);
-const failed = ref(false);
-const fullscreen = ref(false);
-const percent = ref(0);
+const stage = ref(null), player = ref(null);
+const hasSource = ref(false), busy = ref(false), failure = ref(''), fullscreen = ref(false);
 const localDownload = desktopVideoSupported();
-let attempt = 0;
-let resumeTime = 0;
-let preparing, releaseSource;
+const download = computed(() => localDownload ? getDesktopVideoDownload(props.messageId) : null);
+const details = computed(() => {
+    const seconds = Math.round(props.duration || 0);
+    const time = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+    return [time, props.size > 0 ? formatFileSize(props.size) : ''].filter(Boolean).join(' · ');
+});
+let attempt = 0, resumeTime = 0, openTimer, preparing, releaseSource;
 
-async function start() {
-    const video = player.value;
-    if (!props.active || loading.value || !video) return;
-    const current = ++attempt;
-    const refresh = failed.value;
-    const controller = new AbortController();
-    preparing = controller;
-    percent.value = 0;
-    loading.value = true;
-    failed.value = false;
-    try {
-        const source = await props.resolveSource(refresh, controller.signal, progress => {
-            if (current === attempt) percent.value = progress;
-        });
-        if (current !== attempt || !props.active) { source?.release?.(); return; }
-        if (!source) throw Error('视频已不可用');
-        releaseSource?.();
-        releaseSource = source.release;
-        video.src = source.url;
-        if (resumeTime > 0) video.currentTime = resumeTime;
-        try { await video.play(); }
-        catch (error) {
-            if (error.name !== 'AbortError' || video.error) throw error;
-        }
-        if (current === attempt) started.value = true;
-    } catch (error) {
-        if (current === attempt) {
-            releaseSource?.();
-            releaseSource = undefined;
-            started.value = false;
-            failed.value = true;
-            if (localDownload) showToast(error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
-        }
-    } finally {
-        if (current === attempt) { preparing = undefined; loading.value = false; }
-    }
-}
+function mediaReady() { clearTimeout(openTimer); }
 
-function handleMediaError() {
-    if (!started.value || loading.value || !props.active) return;
-    resumeTime = player.value.currentTime;
-    started.value = false;
-    failed.value = true;
-    if (localDownload) { releaseSource?.(); releaseSource = undefined; }
-    else if (Date.parse(props.expiresAt) <= Date.now()) void start();
-}
-
-function syncFullscreen() {
-    fullscreen.value = document.fullscreenElement === stage.value;
-}
-
-async function toggleFullscreen() {
-    try {
-        if (document.fullscreenElement === stage.value) await document.exitFullscreen();
-        else if (document.fullscreenEnabled && stage.value.requestFullscreen) await stage.value.requestFullscreen();
-        else if (player.value.webkitEnterFullscreen) player.value.webkitEnterFullscreen();
-        else showToast('当前设备无法进入视频全屏');
-    } catch { showToast('当前设备无法进入视频全屏'); }
-}
-
-function stop() {
-    ++attempt;
-    preparing?.abort();
-    preparing = undefined;
+function clearMedia() {
+    mediaReady();
+    hasSource.value = false;
     const video = player.value;
     if (video?.hasAttribute('src')) {
         video.pause();
         video.removeAttribute('src');
         video.load();
     }
-    if (document.fullscreenElement === stage.value) void document.exitFullscreen().catch(() => {});
     releaseSource?.();
     releaseSource = undefined;
-    resumeTime = 0;
-    loading.value = false;
-    failed.value = false;
-    started.value = false;
+    if (document.fullscreenElement === stage.value && stage.value) void document.exitFullscreen().catch(() => {});
 }
-watch(() => props.active, active => { if (!active) stop(); });
-onBeforeUnmount(stop);
+
+function describeFailure(error) {
+    const message = String(error?.message || '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+    if (/ENOSPC/.test(message)) return '磁盘空间不足，请清理后重试';
+    if (/EACCES|EPERM|EROFS/.test(message)) return '无法写入视频缓存，请检查存储目录';
+    if (error?.name === 'TimeoutError' || /timeout/i.test(message)) return '视频下载超时，请重试';
+    if (/[\u3400-\u9fff]/.test(message)) return message;
+    return hasSource.value ? '视频无法播放，请重试' : '视频下载中断，请重试';
+}
+
+async function start() {
+    if (!props.active || busy.value || download.value || !player.value) return;
+    const current = ++attempt;
+    const refresh = !!failure.value;
+    const controller = new AbortController();
+    preparing = controller;
+    busy.value = true;
+    failure.value = '';
+    try {
+        const source = await props.resolveSource(refresh, controller.signal);
+        if (current !== attempt || !props.active || document.hidden) { source?.release?.(true); return; }
+        if (!source?.url) throw Error('视频已撤回或不可用');
+        releaseSource = source.release;
+        hasSource.value = true;
+        await nextTick();
+        if (current !== attempt) return;
+        const video = player.value;
+        video.src = source.url;
+        if (resumeTime > 0) video.currentTime = resumeTime;
+        if (localDownload) openTimer = setTimeout(() => {
+            if (current === attempt && video.readyState < 2) handleMediaError();
+        }, 15000);
+        try { await video.play(); }
+        catch (error) {
+            if (video.error || !['AbortError', 'NotAllowedError'].includes(error.name)) throw error;
+        }
+    } catch (error) {
+        if (current === attempt) {
+            if (error.name !== 'AbortError') failure.value = describeFailure(error);
+            clearMedia();
+        }
+    } finally {
+        if (current === attempt) { preparing = undefined; busy.value = false; }
+    }
+}
+
+function handleMediaError() {
+    if (!hasSource.value || !props.active || !player.value?.hasAttribute('src')) return;
+    resumeTime = player.value.currentTime || 0;
+    ++attempt;
+    busy.value = false;
+    failure.value = '视频无法播放，请重试';
+    clearMedia();
+    if (!localDownload && Date.parse(props.expiresAt) <= Date.now()) void start();
+}
+
+function syncFullscreen() { fullscreen.value = document.fullscreenElement === stage.value; }
+async function toggleFullscreen() {
+    try {
+        if (fullscreen.value) await document.exitFullscreen();
+        else if (document.fullscreenEnabled && stage.value.requestFullscreen) await stage.value.requestFullscreen();
+        else if (player.value.webkitEnterFullscreen) player.value.webkitEnterFullscreen();
+        else showToast('当前设备无法进入视频全屏');
+    } catch { showToast('当前设备无法进入视频全屏'); }
+}
+
+function leavePlayer() {
+    ++attempt;
+    preparing?.abort();
+    preparing = undefined;
+    busy.value = false;
+    failure.value = '';
+    resumeTime = 0;
+    clearMedia();
+}
+
+function cancelDownload() {
+    cancelDesktopVideoDownload(props.messageId);
+    leavePlayer();
+}
+
+watch(() => props.active, active => { if (!active) leavePlayer(); });
+onBeforeUnmount(leavePlayer);
 </script>
 
 <style scoped>
 .message-video { position: relative; }
-.message-video:fullscreen { width: 100vw !important; height: 100vh !important; border-radius: 0; }
+.message-video.video-compact { width: min(222px, 61vw); height: auto; overflow: visible; background: transparent; }
+.message-video:fullscreen { width: 100vw !important; height: 100vh !important; border-radius: 0; background: #111; }
 .video-stream { display: block; width: 100%; height: 100%; object-fit: contain; }
-.video-start, .video-fullscreen {
-    position: absolute;
-    display: grid;
-    place-items: center;
-    margin: 0;
-    padding: 0 10px;
-    border: 0;
-    color: #fff;
-    background: rgb(0 0 0 / 64%);
-    font-size: 12px;
-    line-height: 1;
-    cursor: pointer;
-}
-.video-start { inset: 50% auto auto 50%; min-width: 46px; height: 46px; border-radius: 24px; transform: translate(-50%, -50%); }
-.video-fullscreen { top: 8px; right: 8px; height: 28px; border-radius: 4px; }
-.video-play-icon { margin-left: 3px; border: solid transparent; border-width: 8px 0 8px 12px; border-left-color: #fff; }
-.video-loading {
-    position: absolute;
-    inset: 50% auto auto 50%;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    transform: translate(-50%, -50%);
-    white-space: nowrap;
-    color: #fff;
-    font-size: 12px;
-}
-.video-cancel { padding: 5px 8px; border: 1px solid #656565; border-radius: 4px; color: #fff; background: #272727; cursor: pointer; }
+.video-card { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 66px; margin: 0; padding: 12px 14px; border: 1px solid var(--wx-line); border-radius: 9px; background: var(--wx-card); color: var(--wx-text); font: inherit; text-align: start; cursor: pointer; }
+.video-card:hover { background: var(--wx-card-muted); }
+.video-card:focus-visible, .video-fullscreen:focus-visible { outline: 2px solid var(--wx-brand); outline-offset: -2px; }
+.video-glyph { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 1px solid var(--wx-line); border-radius: 50%; background: var(--wx-card-muted); color: var(--wx-text-2); }
+.play-triangle { width: 0; height: 0; margin-inline-start: 2px; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent currentColor; }
+.video-card-copy { display: grid; gap: 3px; min-width: 0; }
+.video-title { font-size: 14px; font-weight: 500; line-height: 20px; }
+.video-detail { color: var(--wx-text-2); font-size: 11px; line-height: 16px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.video-fullscreen { display: grid; place-items: center; position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 6px; color: white; background: rgb(0 0 0 / 55%); cursor: pointer; }
+.video-fullscreen span { position: relative; display: block; width: 14px; height: 14px; }
+.video-fullscreen span::before, .video-fullscreen span::after { position: absolute; width: 6px; height: 6px; content: ''; }
+.video-fullscreen span::before { top: 0; left: 0; border-top: 2px solid; border-left: 2px solid; }
+.video-fullscreen span::after { bottom: 0; right: 0; border-bottom: 2px solid; border-right: 2px solid; }
+.video-fullscreen.expanded span::before, .video-fullscreen.expanded span::after { transform: rotate(180deg); }
 </style>

@@ -1,8 +1,10 @@
 import { getBaseUrl, getToken, getUserInfo, normalizeResponseAvatars } from './request.js';
+import { shallowReactive } from 'vue';
 
 let session, stateOwner = '';
 const recalls = new Map(), revisions = new Map();
 const livePages = new Map();
+const videoDownloads = shallowReactive(new Map());
 let liveReady = false, liveEpoch = 0, liveBytes = 0;
 let validateCacheRead = async () => {};
 export function setCacheReadValidator(validator) { validateCacheRead = validator; }
@@ -12,7 +14,7 @@ const host = () => typeof window !== 'undefined' ? window.imDesktop?.chatCache :
 const identity = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}:${getToken()}`;
 function syncOwner() {
     const owner = identity();
-    if (owner !== stateOwner) { stateOwner = owner; recalls.clear(); revisions.clear(); livePages.clear(); liveBytes = 0; liveReady = false; liveEpoch++; }
+    if (owner !== stateOwner) { cancelVideoDownloads(); stateOwner = owner; recalls.clear(); revisions.clear(); livePages.clear(); liveBytes = 0; liveReady = false; liveEpoch++; }
     return owner;
 }
 
@@ -88,6 +90,7 @@ export async function desktopCacheContext() {
 }
 
 export async function resetDesktopCacheSession() {
+    cancelVideoDownloads();
     session = null; recalls.clear(); revisions.clear(); resetLiveHistory();
     try { await host()?.reset(); } catch (error) { console.warn('重置缓存会话失败', error.message); }
 }
@@ -190,15 +193,42 @@ export async function saveDesktopCachedFile(message, url) {
 
 export const desktopVideoSupported = () => typeof host()?.video === 'function';
 
-export async function prepareDesktopVideo(message, url, signal, progress) {
+function cancelVideoDownloads() {
+    for (const job of videoDownloads.values()) job.controller.abort();
+    videoDownloads.clear();
+}
+
+export function getDesktopVideoDownload(messageId) {
+    const job = videoDownloads.get(messageId);
+    return job?.owner === identity() ? job.state : null;
+}
+
+export function cancelDesktopVideoDownload(messageId) {
+    const job = videoDownloads.get(messageId);
+    if (job?.owner === identity()) {
+        job.controller.abort();
+        videoDownloads.delete(messageId);
+    }
+}
+
+async function downloadDesktopVideo(message, resolveUrl, job) {
+    const signal = job.controller.signal;
     await validateCacheRead();
     const context = await desktopCacheContext();
-    if (!context) throw Error('本地视频缓存不可用');
+    if (!context || context.owner !== job.owner) throw Error('本地视频缓存不可用');
     signal.throwIfAborted();
+    const url = await resolveUrl();
+    signal.throwIfAborted();
+    if (!url || context.owner !== identity()) throw Error('视频已撤回或不可用');
     const id = crypto.randomUUID();
-    const release = () => { void context.api.cancelVideo(id).catch(() => {}); };
-    const unsubscribe = context.api.onVideoProgress(id, progress);
-    signal.addEventListener('abort', release, { once: true });
+    const release = (background = false) => { void context.api.cancelVideo(id, background).catch(() => {}); };
+    const cancel = () => release();
+    const unsubscribe = context.api.onVideoProgress(id, (percent, received, total) => {
+        job.state.percent = percent;
+        job.state.received = received;
+        job.state.total = total;
+    });
+    signal.addEventListener('abort', cancel, { once: true });
     try {
         const { url: localUrl } = await context.api.video(context.handle, id, fileCacheDescriptor(message, url));
         signal.throwIfAborted();
@@ -206,9 +236,34 @@ export async function prepareDesktopVideo(message, url, signal, progress) {
         return { url: localUrl, release };
     } catch (error) {
         release();
+        signal.throwIfAborted();
         throw error;
     } finally {
         unsubscribe();
-        signal.removeEventListener('abort', release);
+        signal.removeEventListener('abort', cancel);
     }
+}
+
+// A chat card can disappear during a tray transition or history revalidation.
+// The account owns the download. Cards only own their resulting playback leases.
+export async function prepareDesktopVideo(message, resolveUrl) {
+    const owner = syncOwner();
+    let job = videoDownloads.get(message.id);
+    if (!job) {
+        job = { owner, controller: new AbortController(), viewers: 0,
+            state: shallowReactive({ percent: null, received: undefined, total: undefined }) };
+        videoDownloads.set(message.id, job);
+        const started = job;
+        job.task = downloadDesktopVideo(message, resolveUrl, job).finally(() => {
+            if (videoDownloads.get(message.id) === started) videoDownloads.delete(message.id);
+        });
+    }
+    job.viewers++;
+    const source = await job.task;
+    let released = false;
+    return { url: source.url, release(background = false) {
+        if (released) return;
+        released = true;
+        if (--job.viewers === 0) source.release(background);
+    } };
 }

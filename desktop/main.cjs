@@ -471,11 +471,11 @@ else {
         cacheHandler('file', (handle, descriptor) => localChatCache.file(handle, descriptor));
         ipcMain.handle('chat:cache-video', (event, handle, id, descriptor) => {
             if (!trustedChatSender(event)) throw Error('无效的视频请求');
-            return localChatCache.video(handle, id, descriptor, percent => {
-                if (trustedChatSender(event)) event.sender.send('chat:video-download-progress', id, percent);
+            return localChatCache.video(handle, id, descriptor, (percent, received, total) => {
+                if (trustedChatSender(event)) event.sender.send('chat:video-download-progress', id, percent, received, total);
             });
         });
-        cacheHandler('cancel-video', id => localChatCache.cancelVideo(id));
+        cacheHandler('cancel-video', (id, keepForPlayback) => localChatCache.cancelVideo(id, keepForPlayback));
         cacheHandler('storage', handle => localChatCache.storage(handle));
         cacheHandler('configure-storage', (handle, value) => localChatCache.configureStorage(handle, value));
         let directoryPickerOpen = false;

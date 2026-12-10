@@ -4,10 +4,45 @@ const fs=require('node:fs/promises');
 const os=require('node:os');const path=require('node:path');
 const {randomUUID,randomBytes,createCipheriv,createDecipheriv}=require('node:crypto');
 const {createLocalChatCache,createDesktopChatCache}=require('../local-chat-cache.cjs');
+const {createVideoPlayback}=require('../video-playback.cjs');
 const protector=randomBytes(32);
 const protectKey=text=>{const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',protector,iv);return Buffer.concat([iv,cipher.update(text),cipher.final(),cipher.getAuthTag()]);};
 const unprotectKey=bytes=>{const cipher=createDecipheriv('aes-256-gcm',protector,bytes.subarray(0,12));cipher.setAuthTag(bytes.subarray(-16));return Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]).toString();};
 const safeStorage={encryptString:protectKey,decryptString:unprotectKey,isEncryptionAvailable:()=>true};
+
+test('an over-quota video completed in the tray survives until the next authorized play', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'im-tray-video-'));
+    const origin = 'https://video-cache.test';
+    const store = createLocalChatCache({ root, protectKey, unprotectKey, maxBytes: 128 }).open(origin, randomUUID());
+    const context = { origin, handle: randomUUID(), store };
+    const descriptor = { id: randomUUID(), conversationId: randomUUID(), url: origin + '/api/messages/media/large' };
+    const bytes = randomBytes(16384);
+    const methods = [];
+    const playback = createVideoPlayback({ validate: async () => {}, isActive: () => true,
+        fetch: async (url, { method = 'GET' }) => {
+            methods.push(method);
+            return new Response(method === 'HEAD' ? null : bytes, {
+                headers: { 'Content-Length': String(bytes.length), 'Content-Type': 'video/mp4', ETag: '"original"' }
+            });
+        }
+    });
+    try {
+        const background = randomUUID();
+        const first = await playback.prepare(context, background, descriptor, () => {});
+        playback.cancel(background, true);
+        assert.equal(playback.serve(new Request(first.url)).status, 404);
+        const reopened = randomUUID();
+        const second = await playback.prepare(context, reopened, descriptor, () => {});
+        assert.deepEqual(methods, ['HEAD', 'GET', 'HEAD']);
+        assert.deepEqual(Buffer.from(await playback.serve(new Request(second.url)).arrayBuffer()), bytes);
+        playback.cancel(reopened);
+        await store.stats();
+        assert.deepEqual(await fs.readdir(path.join(store.folder, 'FileStorage', 'Video')), []);
+    } finally {
+        playback.revoke(context);
+        await fs.rm(root, { recursive: true, force: true });
+    }
+});
 
 test('local video playback downloads once, rechecks permission, and reads only the requested encrypted cache blocks', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'im-local-video-'));
