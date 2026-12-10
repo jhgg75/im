@@ -34,8 +34,8 @@ function fixture() {
     const options = vm.runInNewContext('(function(){' + script.replace(/^import .*$/mg, '').replace('export default', 'return') + '})()', context);
     const instance = { conversationId: 'chat', active: true, disposed: false, chatUnavailable: false, messageMenu: null,
         voiceAudio: null, voiceMessageId: '', playingVoiceMessageId: '', voicePlaybackRevision: 0, messages: [], replyingTo: null,
-        favoriteImages: [], clearVideoUploads() {}, ensureMediaLink: async () => true };
-    for (const name of ['stopVoicePlayback','releaseVoiceAudio','playVoiceMessage','handleMessageRecalled']) instance[name] = options.methods[name].bind(instance);
+        favoriteImages: [], droppedFiles: [], clearVideoUploads() {}, ensureMediaLink: async () => true };
+    for (const name of ['stopVoicePlayback','releaseVoiceAudio','playVoiceMessage','handleMessageRecalled','clearDroppedFiles']) instance[name] = options.methods[name].bind(instance);
     return { instance, options, context, audios, notices, timers };
 }
 const message = id => ({ id, content: '/voice/' + id, type: 4 });

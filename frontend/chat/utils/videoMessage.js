@@ -4,15 +4,6 @@ export function videoContentType(file) {
     const ext = String(file?.name || '').split('.').pop().toLowerCase();
     return videoTypes[ext] || (/^video\/(webm|mp4|quicktime)/i.test(file?.type || '') ? file.type : '');
 }
-export async function nativeVideoFile(value) {
-    const { id, name, type, size } = value;
-    const slice = (start, end) => ({ arrayBuffer: async () => new Uint8Array(await window.imDesktop.copiedVideoPart(id, start, end)).buffer });
-    if (size > 8 * 1024 * 1024) return { name, type, size, slice };
-    const chunks = [];
-    for (let start = 0; start < size; start += 4 * 1024 * 1024) chunks.push(await slice(start, Math.min(size, start + 4 * 1024 * 1024)).arrayBuffer());
-    window.imDesktop.releaseCopiedVideo(id);
-    return new File(chunks, name, { type });
-}
 export function readVideoDuration(file) {
     return new Promise(resolve => {
         const video = document.createElement('video'), url = URL.createObjectURL(file);

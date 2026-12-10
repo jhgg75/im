@@ -3,7 +3,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
-const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
+const { randomBytes, createCipheriv, createDecipheriv, createHash } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const { _electron: electron } = require('playwright');
 
 (async () => {
@@ -22,10 +23,12 @@ const { _electron: electron } = require('playwright');
     const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production', ASPNETCORE_URLS: base, DatabaseProvider: 'SQLite',
         Networking__InsecureHttpOrigin: base, ConnectionStrings__DefaultConnection: 'Data Source=' + path.join(work, 'test.db'),
         ChatEncryption__MediaPath: path.join(work, 'media'), ChatEncryption__Key: randomBytes(32).toString('base64'), Jwt__Key: randomBytes(48).toString('base64') };
-    const host = spawn('dotnet', [path.resolve(__dirname, '../../backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll')],
+    const apiDll = process.env.IM_TEST_API_DLL || path.resolve(__dirname, '../../backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll');
+    const host = spawn('dotnet', [apiDll],
         { cwd: work, env, windowsHide: true, stdio: 'ignore' });
     let application, web;
     const sockets = new Set();
+    const videoRequests = [];
     async function api(actor, route, body, method = body ? 'POST' : 'GET') {
         const response = await fetch(base + route, { method, signal: AbortSignal.timeout(20000), headers: {
             'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + actor.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -50,6 +53,7 @@ const { _electron: electron } = require('playwright');
         const owner = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '媒体验收', clientType: 'pc' });
         const peer = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '图片发送者', clientType: 'pc' });
         const ownerName = (await api(owner, '/api/users/me')).username;
+        const peerName = (await api(peer, '/api/users/me')).username;
         peer.wire = await api(peer, '/api/messages/session');
         const group = await api(owner, '/api/conversations/group', { title: 'GIF 与最新消息验收', initialMembers: [peer.userId] });
         const second = await api(owner, '/api/conversations/group', { title: '切换会话验收', initialMembers: [peer.userId] });
@@ -59,7 +63,13 @@ const { _electron: electron } = require('playwright');
             const name = new URL(request.url, base).pathname;
             if (name === '/__qa/video.mp4') { response.setHeader('Content-Type', 'video/mp4'); response.end(videoSample); return; }
             if (name.startsWith('/api/') || name.startsWith('/hubs/')) {
-                const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => { response.writeHead(remote.statusCode, remote.headers); remote.pipe(response); });
+                const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => {
+                    if (name.startsWith('/api/messages/media/') && remote.headers['content-type']?.startsWith('video/')) {
+                        videoRequests.push({ range: request.headers.range, status: remote.statusCode });
+                    }
+                    response.writeHead(remote.statusCode, remote.headers);
+                    remote.pipe(response);
+                });
                 upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); if (!response.destroyed) response.end(); }); request.pipe(upstream); return;
             }
             if (name === '/static/runtime-config.js') { response.setHeader('Content-Type', 'text/javascript'); response.end('window.__IMAPP_CONFIG__={baseUrl:"",allowInsecureHttp:true}'); return; }
@@ -145,7 +155,7 @@ const { _electron: electron } = require('playwright');
             await window.loadURL(url);
         }, new URL(page.url()).origin);
         const peerPage = await peerWindow;
-        await peerPage.locator('uni-input[aria-label="用户名"] input').fill((await api(peer, '/api/users/me')).username);
+        await peerPage.locator('uni-input[aria-label="用户名"] input').fill(peerName);
         await peerPage.locator('uni-input[aria-label="密码"] input').fill(password); await peerPage.locator('.submit-btn').click();
         await peerPage.locator('.conversation-row').filter({ hasText: group.title }).click();
         if (await page.locator('.new-message-pill').isVisible()) await page.locator('.new-message-pill').click();
@@ -183,23 +193,53 @@ const { _electron: electron } = require('playwright');
         console.log('PASS UI: right-click video copy, paste and confirmed resend produce a playable video message for both accounts');
         await (await application.browserWindow(page)).evaluate(window => { window.show(); window.focus(); });
         const player = page.locator('.message-video').last();
-        await player.locator('video').evaluate(video => video.play());
-        await player.hover();
-        const fullscreen = player.locator('.uni-video-fullscreen');
-        await fullscreen.click();
+        assert.equal(await page.locator('.message-video video[src]').count(), 0, 'Chat history must not preload videos');
+        assert.equal(videoRequests.length, 0, 'Unread and unplayed videos must not request media');
+        await player.getByRole('button', { name: '播放视频', exact: true }).click();
+        await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].at(-1).videoWidth > 0);
+        assert(videoRequests.some(request => request.status === 206 && request.range), 'Chromium should play protected video using HTTP ranges');
+        await player.getByRole('button', { name: '全屏', exact: true }).click();
         await page.waitForFunction(() => !!document.fullscreenElement);
         assert(await (await application.browserWindow(page)).evaluate(window => window.isFullScreen()));
+        assert(await player.evaluate(element => element.clientWidth === innerWidth && element.clientHeight === innerHeight));
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.fullscreenElement);
         console.log('PASS UI: real video fullscreen control enters native fullscreen, Escape returns to chat and video stays decoded');
+
+        const copyFile = file => application.evaluate(async ({ clipboard, ClipboardItem }, uri) => {
+            await clipboard.write([new ClipboardItem({ 'text/uri-list': uri })]);
+        }, pathToFileURL(file).href);
+        const ordinaryFile = path.join(work, '复制 文件.txt');
+        const ordinaryContents = Buffer.from('Explorer 文件粘贴验收');
+        await fs.writeFile(ordinaryFile, ordinaryContents);
+        await copyFile(ordinaryFile);
+        await draft.focus();
+        await page.keyboard.press('Control+V');
+        const confirmation = page.getByRole('dialog', { name: '发送文件', exact: true });
+        await confirmation.getByText(path.basename(ordinaryFile), { exact: true }).waitFor();
+        assert.equal(await peerPage.locator('.file-message').count(), 0, 'Pasting a file must not send it');
+        await confirmation.locator('.file-drop-send').click();
+        await peerPage.locator('.file-message-name').filter({ hasText: path.basename(ordinaryFile) }).waitFor();
+        const mobilePeer = await api(null, '/api/auth/login', { username: peerName, password, clientType: 'mobile' });
+        mobilePeer.wire = await api(mobilePeer, '/api/messages/session');
+        const history = await wire(mobilePeer, '/api/messages/history', 'history', { conversationId: group.id, count: 10 });
+        const ordinaryMessage = history.messages.find(item => Number(item.type) === 3);
+        const ordinaryDownload = await fetch(new URL(ordinaryMessage.content, base));
+        assert.equal(ordinaryDownload.status, 200);
+        assert.deepEqual(Buffer.from(await ordinaryDownload.arrayBuffer()), ordinaryContents);
+        console.log('PASS UI: native Windows file copy and Ctrl+V queue an ordinary file, confirm the recipient, and preserve its bytes');
         if (!process.env.IM_TEST_SKIP_LARGE_VIDEO) {
         const sample = Buffer.from(await page.evaluate(async () => {
             const data = new Uint8Array(await window.__qaVideo.arrayBuffer()); let text = ''; for (const byte of data) text += String.fromCharCode(byte); return btoa(text);
         }), 'base64');
-        const largeFile = path.join(work, 'large-video.mp4'), paddingSize = 106 * 1024 * 1024;
-        const voidHeader = Buffer.alloc(8); voidHeader.writeUInt32BE(paddingSize + 8, 0); voidHeader.write('free', 4, 'ascii');
-        await fs.writeFile(largeFile, Buffer.concat([sample, voidHeader])); await fs.truncate(largeFile, sample.length + voidHeader.length + paddingSize);
-        await application.evaluate(async ({ clipboard, ClipboardItem }, file) => clipboard.write([new ClipboardItem({ 'electron application/osclipboard;format="FileNameW"': new Blob([Buffer.from(file + '\0', 'utf16le')]) })]), largeFile);
+        const largeFile = process.env.IM_TEST_LARGE_VIDEO || path.join(work, 'large-video.mp4');
+        if (!process.env.IM_TEST_LARGE_VIDEO) {
+            const paddingSize = 106 * 1024 * 1024;
+            const voidHeader = Buffer.alloc(8); voidHeader.writeUInt32BE(paddingSize + 8, 0); voidHeader.write('free', 4, 'ascii');
+            await fs.writeFile(largeFile, Buffer.concat([sample, voidHeader]));
+            await fs.truncate(largeFile, sample.length + voidHeader.length + paddingSize);
+        }
+        await copyFile(largeFile);
         await draft.focus(); await page.keyboard.press('Control+V'); await page.locator('.pending-video-card').waitFor();
         assert.equal(await page.locator('.message-video').count(), 2);
         let interrupted = false;
@@ -213,13 +253,42 @@ const { _electron: electron } = require('playwright');
         assert(interrupted, 'Large video must use the real chunk upload path and retry a failed part');
         await page.unroute('**/api/messages/upload/chunks/*/1');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-        const url = await peerPage.locator('.message-video').last().locator('video').getAttribute('src');
+        const streamed = peerPage.locator('.message-video').last();
+        await streamed.getByRole('button', { name: '播放视频', exact: true }).click();
+        await peerPage.waitForFunction(() => {
+            const video = [...document.querySelectorAll('.message-video video')].at(-1);
+            return video.videoWidth > 0 && Number.isFinite(video.duration);
+        });
+        const streamInfo = await streamed.locator('video').evaluate(async video => {
+            video.pause();
+            const target = video.duration * 0.8;
+            const sought = new Promise(resolve => video.addEventListener('seeked', resolve, { once: true }));
+            video.currentTime = target;
+            await sought;
+            return { url: video.currentSrc, width: video.videoWidth, height: video.videoHeight, duration: video.duration, position: video.currentTime, target };
+        });
+        assert(Math.abs(streamInfo.position - streamInfo.target) < 0.2);
+        const url = streamInfo.url;
+        const localFile = await fs.open(largeFile, 'r');
+        try {
+            const size = (await localFile.stat()).size;
+            const start = 4 * 1024 * 1024 - 513, end = start + 8191;
+            const partial = await fetch(url, { headers: { Range: 'bytes=' + start + '-' + end } });
+            assert.equal(partial.status, 206);
+            assert.equal(partial.headers.get('content-range'), 'bytes ' + start + '-' + end + '/' + size);
+            const expected = Buffer.alloc(end - start + 1);
+            assert.equal((await localFile.read(expected, 0, expected.length, start)).bytesRead, expected.length);
+            assert.deepEqual(Buffer.from(await partial.arrayBuffer()), expected);
+            const invalid = await fetch(url, { headers: { Range: 'bytes=' + size + '-' } });
+            assert.equal(invalid.status, 416);
+        } finally { await localFile.close(); }
         const response = await fetch(new URL(url, peerPage.url()), { signal: AbortSignal.timeout(30000) }); assert.equal(response.status, 200);
-        const { createHash } = require('node:crypto'), remoteHash = createHash('sha256'), localHash = createHash('sha256');
+        const remoteHash = createHash('sha256'), localHash = createHash('sha256');
         for await (const chunk of response.body) remoteHash.update(chunk);
         for await (const chunk of require('node:fs').createReadStream(largeFile)) localHash.update(chunk);
         assert.equal(remoteHash.digest('hex'), localHash.digest('hex'));
-        console.log('PASS UI: copied 106 MB video uses bounded native reads, real chunk upload, transient retry, shared progress and byte-identical download');
+        console.log('PASS UI: native video clipboard, retried chunk upload, ' + streamInfo.width + 'x' + streamInfo.height +
+            ' playback, seek to ' + streamInfo.position.toFixed(2) + 's, and byte-identical partial/full downloads');
         }
         await page.evaluate(() => { const data = new DataTransfer(); data.items.add(new File([window.__qaVideo], 'drag-video.mp4', { type: 'video/mp4' })); document.querySelector('.chat-shell').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); });
         await page.locator('.file-drop-send').click();
@@ -241,7 +310,7 @@ const { _electron: electron } = require('playwright');
         await page.waitForFunction(() => document.querySelector('.send-btn')?.textContent.trim() === '发送');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
         await page.locator('.send-btn').click(); await peerPage.waitForFunction(count => document.querySelectorAll('.message-video').length === count, expectedBeforeRetry + 1);
-        await peerPage.locator('.message-video').last().locator('video').evaluate(async video => { await video.play(); });
+        await peerPage.locator('.message-video').last().getByRole('button', { name: '播放视频', exact: true }).click();
         await peerPage.waitForFunction(() => { const video = [...document.querySelectorAll('.message-video video')].at(-1); return video.videoWidth > 0 && video.currentTime > 0; });
         console.log('PASS UI: cancellation clears both progress cards without a message; explicit retry creates one decodable video');
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video, video.message-video')].some(video => video.readyState >= 1));

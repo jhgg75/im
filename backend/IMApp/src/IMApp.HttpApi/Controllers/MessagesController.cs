@@ -213,6 +213,11 @@ public class MessagesController : ControllerBase
 
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
+        if (source.Category == "videos")
+        {
+            // Let a browser cancel a partial stream when it seeks or leaves the conversation.
+            Response.Headers["X-Accel-Buffering"] = "no";
+        }
         if (source.Category == "files")
         {
             return File(source.Stream, "application/octet-stream", source.DownloadName ?? "文件", enableRangeProcessing: true);
