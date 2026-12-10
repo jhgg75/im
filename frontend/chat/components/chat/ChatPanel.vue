@@ -124,7 +124,7 @@
                                     @contextmenu.prevent="handleMessageContextMenu($event, item)"
                                 >
                                     <text v-if="item.recalledAt">{{ formatMessageContent(item) }}</text>
-                                    <text v-else-if="isMediaMessage(item) && !item.content">{{ $ui('附件不可用') }}</text>
+                                    <text v-else-if="isMissingMedia(item)">{{ $ui('附件不可用') }}</text>
                                     <ProgressiveImage
                                         v-else-if="Number(item.type) === 2"
                                         class="message-image"
@@ -141,9 +141,12 @@
                                     <!-- #ifdef H5 -->
                                     <ChatVideoPlayer
                                         v-else-if="Number(item.type) === 5"
+                                        :message-id="item.id"
+                                        :size="Number(getMessageExtra(item).fileSize) || 0"
+                                        :duration="Number(getMessageExtra(item).duration) || 0"
                                         :active="active && !disposed"
                                         :expires-at="item.mediaExpiresAt"
-                                        :resolve-source="(force, signal, progress) => resolveVideoSource(item, force, signal, progress)"
+                                        :resolve-source="(force, signal) => resolveVideoSource(item, force, signal)"
                                     />
                                     <!-- #endif -->
                                     <!-- #ifndef H5 -->
@@ -223,11 +226,10 @@
 
                     <view v-for="upload in videoUploads" :key="upload.senderId + upload.uploadId" class="message-row video-upload-row" :class="{ mine: upload.senderId === currentUserId }">
                         <view v-if="upload.senderId !== currentUserId" class="avatar"><image v-if="upload.senderAvatar" class="message-avatar-image" :src="upload.senderAvatar" mode="aspectFill" /><text v-else>{{ getAvatarText(upload.senderName) }}</text></view>
-                        <view class="video-upload-bubble" :class="{ mine: upload.senderId === currentUserId }" role="status" :aria-label="$ui('视频上传中 {n0}%', { n0: upload.percent })">
-                            <view class="video-progress-ring" :style="{ background: `conic-gradient(var(--im-accent, #15ac70) ${upload.percent * 3.6}deg, var(--border-color, #c6c6c6) 0)` }"><text>{{ upload.percent }}%</text></view>
-                            <text>{{ upload.stage === 1 ? $ui('正在处理视频') : $ui('视频上传中') }}</text>
-                            <button v-if="upload.senderId === currentUserId && currentVideoJob?.uploadId === upload.uploadId" class="video-upload-cancel" :aria-label="$ui('取消上传')" @click="currentVideoJob.cancel()">×</button>
-                        </view>
+                        <VideoTransferProgress :label="upload.stage === 1 ? '正在处理视频' : '视频上传中'" :percent="upload.stage === 1 ? 100 : upload.percent"
+                            :received="upload.uploadedBytes" :total="upload.totalBytes"
+                            :cancel-label="upload.senderId === currentUserId && currentVideoJob?.uploadId === upload.uploadId ? '取消上传' : undefined"
+                            @cancel="currentVideoJob?.cancel()" />
                         <view v-if="upload.senderId === currentUserId" class="avatar mine-avatar"><text>{{ getAvatarText(upload.senderName) }}</text></view>
                     </view>
                     <view v-if="!messages.length && !videoUploads.length && !historyLoading && !historyError" class="empty-card">
@@ -653,6 +655,7 @@
 <script>
 import { showLoading, showModal, showActionSheet } from '@/utils/request.js';
 import { translateUi } from '@/utils/i18n.js';
+import { formatFileSize } from '@/utils/fileSize.js';
 import { isChatHistoryVerified } from '@/utils/chatRetention.js';
 
 import ContextMenu from '@/components/ContextMenu.vue';
@@ -666,6 +669,7 @@ import FavoriteCollectionDialog from '@/components/FavoriteCollectionDialog.vue'
 import CreateGroupDialog from '@/components/CreateGroupDialog.vue';
 import StickerPanel from '@/components/StickerPanel.vue';
 import StickerLibraryDialog from '@/components/StickerLibraryDialog.vue';
+import VideoTransferProgress from './VideoTransferProgress.vue';
 // #ifdef H5
 import ChatComposerInput from './ChatComposerInput.vue';
 import ChatVideoPlayer from './ChatVideoPlayer.vue';
@@ -703,6 +707,7 @@ export default {
         CreateGroupDialog,
         StickerPanel,
         StickerLibraryDialog,
+        VideoTransferProgress,
         // #ifdef H5
         ChatComposerInput,
         ChatVideoPlayer,
@@ -2826,13 +2831,7 @@ export default {
             return String(this.getMessageExtra(item).fileName || '文件').replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').slice(0, 180);
         },
 
-        formatFileSize(value) {
-            const size = Number(value);
-            if (!Number.isFinite(size) || size < 0) return translateUi('文件');
-            if (size < 1024) return `${size} B`;
-            if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-            return size < 1024 ** 3 ? `${(size / 1024 ** 2).toFixed(1)} MB` : `${(size / 1024 ** 3).toFixed(1)} GB`;
-        },
+        formatFileSize,
 
         async downloadFileMessage(item) {
             if (item.recalledAt || this.downloadingFileId || !item.mediaReference) return;
@@ -4300,10 +4299,18 @@ export default {
             return [2, 3, 4, 5].includes(Number(item.type));
         },
 
+        isMissingMedia(item) {
+            // #ifdef H5
+            if (Number(item.type) === 5 && item.mediaReference) return false;
+            // #endif
+            return this.isMediaMessage(item) && !item.content;
+        },
+
         getMessageExtra(item) {
             if (!item?.extraData) {
                 return {};
             }
+            if (typeof item.extraData === 'object') return item.extraData;
 
             try {
                 return JSON.parse(item.extraData);
@@ -4344,11 +4351,18 @@ export default {
             return item.pendingMediaLink;
         },
 
-        async resolveVideoSource(item, force, signal, progress) {
+        async resolveVideoSource(item, force, signal) {
             if (!this.active || this.disposed || item.recalledAt) return null;
+            if (desktopVideoSupported()) {
+                return prepareDesktopVideo(item, async () => {
+                    if (item.recalledAt) return null;
+                    if (!item.mediaReference || (!force && item.content && Date.parse(item.mediaExpiresAt) > Date.now() + 60000)) return item.content;
+                    return (await messageApi.renewMedia(item.mediaReference)).url;
+                });
+            }
             if (item.mediaReference && !await this.ensureMediaLink(item, { force, minimumValidityMs: 60000 })) return null;
             if (!this.active || this.disposed || item.recalledAt || signal.aborted || !item.content) return null;
-            return desktopVideoSupported() ? prepareDesktopVideo(item, item.content, signal, progress) : { url: item.content };
+            return { url: item.content };
         },
 
         stopVoicePlayback() {

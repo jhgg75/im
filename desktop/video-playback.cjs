@@ -3,9 +3,12 @@ const { encryptedVideoSize, videoResponse } = require('./encrypted-video.cjs');
 
 const scheme = 'im-video';
 const guid = value => typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
+class VideoResponseError extends Error {}
+
+const mediaType = response => response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
 
 function readMetadata(response) {
-    const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    const type = mediaType(response);
     const size = Number(response.headers.get('content-length'));
     const tag = response.headers.get('etag') || '';
     if (!/^video\/[\w.+-]+$/.test(type || '') || !Number.isSafeInteger(size) || size < 1 ||
@@ -13,10 +16,74 @@ function readMetadata(response) {
     return { type, size, tag };
 }
 
-function createVideoPlayback({ fetch, validate, isActive }) {
-    const requests = new Map(), leases = new Map(), transfers = new Map();
+function checkDownloadResponse(response, info, offset) {
+    if ([401, 403, 404, 410].includes(response.status)) throw new VideoResponseError('视频已撤回或不可用');
+    if (response.status >= 500) throw Error('视频下载暂时中断');
+    const length = response.headers.get('content-length');
+    if (response.status !== (offset ? 206 : 200) || !response.body || mediaType(response) !== info.type ||
+        (response.headers.get('etag') || '') !== info.tag || (length !== null && Number(length) !== info.size - offset) ||
+        (offset && response.headers.get('content-range') !== `bytes ${offset}-${info.size - 1}/${info.size}`)) {
+        throw new VideoResponseError('视频下载信息已变化，请重试');
+    }
+}
 
-    function close(view) {
+async function* downloadBytes(fetch, target, info, signal, idleTimeoutMs) {
+    let offset = 0;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        signal.throwIfAborted();
+        const idle = new AbortController();
+        const requestSignal = AbortSignal.any([signal, idle.signal]);
+        let timer, reader, response;
+        const watch = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => idle.abort(), idleTimeoutMs);
+        };
+        const cancelRead = () => { void reader?.cancel().catch(() => {}); };
+        try {
+            watch();
+            const headers = offset ? { Range: `bytes=${offset}-`, 'If-Range': info.tag } : undefined;
+            response = await fetch(target, { headers, cache: 'no-store', redirect: 'error', signal: requestSignal });
+            checkDownloadResponse(response, info, offset);
+            reader = response.body.getReader();
+            requestSignal.addEventListener('abort', cancelRead, { once: true });
+            while (offset < info.size) {
+                requestSignal.throwIfAborted();
+                watch();
+                const { done, value } = await reader.read();
+                clearTimeout(timer);
+                requestSignal.throwIfAborted();
+                if (done) throw Error('视频下载暂时中断');
+                if (offset + value.byteLength > info.size) throw new VideoResponseError('视频下载信息已变化，请重试');
+                offset += value.byteLength;
+                yield value;
+            }
+            return;
+        } catch (error) {
+            signal.throwIfAborted();
+            if (error instanceof VideoResponseError) throw error;
+            // Only append bytes from a verified version of the same resource.
+            if (attempt || (offset && (!info.tag || info.tag.startsWith('W/')))) {
+                throw Error(idle.signal.aborted ? '视频下载超时，请重试' : '视频下载中断，请重试');
+            }
+        } finally {
+            clearTimeout(timer);
+            requestSignal.removeEventListener('abort', cancelRead);
+            if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+            else if (response?.body) await response.body.cancel().catch(() => {});
+        }
+    }
+}
+
+function createVideoPlayback({ fetch, validate, isActive, idleTimeoutMs = 30000 }) {
+    const requests = new Map(), leases = new Map(), transfers = new Map();
+    let backgroundVideo;
+
+    function releaseBackgroundVideo() {
+        backgroundVideo?.asset.release();
+        backgroundVideo = undefined;
+    }
+
+    function close(view, keepForPlayback = false) {
         if (requests.get(view.id) !== view) return;
         requests.delete(view.id);
         leases.delete(view.lease);
@@ -26,7 +93,11 @@ function createVideoPlayback({ fetch, validate, isActive }) {
         if (!transfer.views.size) {
             if (transfers.get(transfer.key) === transfer) transfers.delete(transfer.key);
             transfer.controller.abort();
-            transfer.asset?.release();
+            if (keepForPlayback && transfer.asset?.oversized && isActive(transfer.context)) {
+                // Keep the last over-quota background download until its next authorized playback.
+                releaseBackgroundVideo();
+                backgroundVideo = { key: transfer.key, context: transfer.context, conversationId: view.conversationId, asset: transfer.asset };
+            } else transfer.asset?.release();
         }
     }
 
@@ -55,20 +126,16 @@ function createVideoPlayback({ fetch, validate, isActive }) {
             transfer.asset = cached;
         } else {
             check();
-            const response = await fetch(target, { cache: 'no-store', redirect: 'error', signal });
-            try {
-                if (response.status !== 200 || !response.body) throw Error('视频下载失败，请重试');
-                const current = readMetadata(response);
-                if (current.size !== info.size || current.type !== info.type || current.tag !== info.tag) throw Error('视频已变化，请重新打开');
-                transfer.asset = await store.saveVideo(info, response.body, transfer.revision, signal, percent => {
-                    for (const view of transfer.views) view.progress(percent);
-                });
-            } finally {
-                if (!response.bodyUsed) await response.body?.cancel().catch(() => {});
-            }
+            const progress = (percent, received = 0) => {
+                for (const view of transfer.views) view.progress(percent, received, info.size);
+            };
+            progress(0);
+            transfer.asset = await store.saveVideo(info, downloadBytes(fetch, target, info, signal, idleTimeoutMs),
+                transfer.revision, signal, progress);
         }
         try { check(); }
         catch (error) { transfer.asset.release(); throw error; }
+        if (backgroundVideo?.key === transfer.key) releaseBackgroundVideo();
     }
 
     return {
@@ -104,11 +171,12 @@ function createVideoPlayback({ fetch, validate, isActive }) {
                 throw error;
             }
         },
-        cancel(requestId) {
+        cancel(requestId, keepForPlayback) {
             const view = requests.get(requestId);
-            if (view) close(view);
+            if (view) close(view, keepForPlayback === true && !!view.lease);
         },
         revoke(context, conversationId) {
+            if (backgroundVideo && backgroundVideo.context === context && (!conversationId || backgroundVideo.conversationId === conversationId)) releaseBackgroundVideo();
             for (const view of requests.values()) {
                 if (view.transfer.context === context && (!conversationId || view.conversationId === conversationId)) close(view);
             }

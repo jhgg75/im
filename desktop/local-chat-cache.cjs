@@ -139,6 +139,7 @@ function createLocalChatCache({ root, protectKey, unprotectKey, maxBytes = 300 *
             return {
                 size: record.length,
                 type: record.type,
+                oversized: record.temporary && !!record.tag,
                 read(start, end, signal) {
                     return readEncryptedVideo(file, record.length, start, end,
                         (bytes, block) => open(bytes, videoPurpose(record.file, block)), signal,
@@ -388,7 +389,7 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
             if (moving) throw Error('正在迁移缓存，请稍候');
             return operation(() => videos.prepare(active(handle), id, descriptor, progress));
         },
-        cancelVideo: id => videos.cancel(id),
+        cancelVideo: (id, keepForPlayback) => videos.cancel(id, keepForPlayback),
         serveVideo: request => videos.serve(request),
         image(handle,image) { return operation(async()=>{
             const {key,url,createdAt,conversationId}=image;
