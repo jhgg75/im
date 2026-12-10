@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
 const { Transform } = require('node:stream');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { randomBytes, createCipheriv, createDecipheriv, createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { _electron: electron } = require('playwright');
@@ -30,6 +30,7 @@ const { _electron: electron } = require('playwright');
     let application, web;
     const sockets = new Set();
     const videoRequests = [];
+    const posterResponses = [];
     let nextDownload;
     function holdNextDownload() {
         const gate = Promise.withResolvers();
@@ -71,6 +72,9 @@ const { _electron: electron } = require('playwright');
             if (name === '/__qa/video.mp4') { response.setHeader('Content-Type', 'video/mp4'); response.end(videoSample); return; }
             if (name.startsWith('/api/') || name.startsWith('/hubs/')) {
                 const upstream = http.request(base + request.url, { method: request.method, headers: { ...request.headers, host: new URL(base).host } }, remote => {
+                    if (name.startsWith('/api/messages/media/') && name.endsWith('/poster')) {
+                        posterResponses.push({ status: remote.statusCode, type: remote.headers['content-type'] });
+                    }
                     if (name.startsWith('/api/messages/media/') && remote.headers['content-type']?.startsWith('video/')) {
                         videoRequests.push({ method: request.method, range: request.headers.range, status: remote.statusCode });
                         if (nextDownload && request.method === 'GET' && !request.headers.range) {
@@ -216,6 +220,17 @@ const { _electron: electron } = require('playwright');
         await peerPage.waitForFunction(() => !document.querySelector('.video-upload-row'));
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
         console.log('PASS UI: dark and light upload cards show real numeric progress and fit without clipping');
+        for (const target of [page, peerPage]) {
+            const cover = target.locator('.message-video .video-card.with-poster').last();
+            await target.locator('.message-video').last().getByRole('button', { name: '播放视频', exact: true }).scrollIntoViewIfNeeded();
+            await cover.waitFor({ timeout: 20000 });
+            const dimensions = await cover.locator('img').evaluate(img => [img.naturalWidth, img.naturalHeight]);
+            assert(Math.min(...dimensions) > 0 && Math.max(...dimensions) <= 480);
+            await cover.screenshot({ path: path.join(work, target === page ? 'poster-dark.png' : 'poster-light.png') });
+        }
+        assert(posterResponses.filter(item => item.status === 200 && item.type === 'image/jpeg').length >= 2);
+        assert.equal(videoRequests.length, 0, 'Seeing posters on both accounts must transfer zero video bytes');
+        console.log('PASS UI: both accounts see real JPEG frames before playback, with zero video requests');
         await (await application.browserWindow(page)).evaluate(window => { window.show(); window.focus(); });
         const voice = page.locator('.message-video'); await voice.click({ button: 'right' });
         await page.getByText('复制', { exact: true }).last().click();
@@ -332,6 +347,8 @@ const { _electron: electron } = require('playwright');
         await page.unroute('**/api/messages/upload/chunks/*/1');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
         const localVideo = page.locator('.message-video:visible').last();
+        await localVideo.scrollIntoViewIfNeeded();
+        await localVideo.locator('.video-card.with-poster').waitFor();
         await localVideo.getByRole('button', { name: '播放视频', exact: true }).click();
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video')].at(-1).videoWidth > 0);
         const localSeek = await localVideo.locator('video').evaluate(async video => {
@@ -412,6 +429,37 @@ const { _electron: electron } = require('playwright');
         await peerPage.waitForFunction(() => { const video = [...document.querySelectorAll('.message-video video')].at(-1); return video.videoWidth > 0 && video.currentTime > 0; });
         console.log('PASS UI: cancellation clears both progress cards without a message; explicit retry creates one decodable video');
         await page.waitForFunction(() => [...document.querySelectorAll('.message-video video, video.message-video')].some(video => video.readyState >= 1));
+        const legacyForm = new FormData();
+        const portraitPath = path.join(work, 'portrait.mp4');
+        execFileSync(process.env.VideoPosters__FfmpegPath || 'ffmpeg',
+            ['-nostdin', '-loglevel', 'error', '-i', fixturePath, '-an', '-vf', 'transpose=clock', '-t', '0.5', '-c:v', 'mpeg4', portraitPath],
+            { windowsHide: true });
+        legacyForm.append('file', new Blob([await fs.readFile(portraitPath)], { type: 'video/mp4' }), 'old-video.mp4');
+        const upload = await fetch(base + '/api/messages/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + mobilePeer.token }, body: legacyForm });
+        const legacyUpload = await upload.json();
+        assert(upload.ok && legacyUpload.success, 'History fixture upload failed: ' + upload.status);
+        const legacyAsset = open(mobilePeer, 'upload', legacyUpload.data);
+        const legacy = await wire(mobilePeer, '/api/messages', 'send', { conversationId: second.id, messageType: 5, content: legacyAsset.mediaReference });
+        const beforeHistory = videoRequests.length;
+        await page.locator('.conversation-row').filter({ hasText: second.title }).click();
+        const historic = page.locator('.message-video .video-card.with-poster img').last();
+        await historic.waitFor();
+        assert(await historic.evaluate(img => img.naturalHeight > img.naturalWidth && img.clientHeight > img.clientWidth));
+        const historicUrl = new URL(await historic.getAttribute('src'), page.url());
+        const response = await fetch(historicUrl);
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('cache-control'), /no-store/);
+        const posterBytes = Buffer.from(await response.arrayBuffer());
+        assert(posterBytes.length < 128 * 1024 && posterBytes.subarray(0, 2).equals(Buffer.from([255, 216])));
+        const disk = path.join(work, 'media', 'video-posters');
+        const stored = await fs.readdir(disk);
+        assert(stored.length >= 1);
+        for (const file of stored) assert(!(await fs.readFile(path.join(disk, file))).includes(posterBytes.subarray(0, 96)));
+        assert.equal(videoRequests.length, beforeHistory);
+        assert.equal((await fetch(base + '/api/messages/media/not-a-ticket/poster')).status, 404);
+        await wire(mobilePeer, '/api/messages/recall', 'recall', { messageId: legacy.id });
+        assert.equal((await fetch(historicUrl)).status, 404);
+        console.log('PASS UI: history with no cover metadata loads only a thumbnail; encrypted storage, invalid tickets and recall verified');
         console.log('PASS: isolated chat media/latest/native preview acceptance; evidence ' + work);
     } catch (error) {
         const page = application?.windows().find(page => page.url().startsWith('http'));

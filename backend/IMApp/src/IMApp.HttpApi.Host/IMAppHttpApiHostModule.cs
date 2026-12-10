@@ -86,6 +86,7 @@ public class IMAppHttpApiHostModule : AbpModule
         services.AddTransient<ChatSessionHubFilter>();
         services.AddSignalR(options => options.AddFilter<ChatSessionHubFilter>());
         services.AddSingleton<MessageMediaStore>();
+        services.AddSingleton<IVideoPosterStore, VideoPosterStore>();
         services.AddSingleton<StickerLibraryStore>();
         services.AddSingleton<IStickerAssetStore, StickerAssetStore>();
         services.AddHttpClient("StickerSource", client => client.Timeout = TimeSpan.FromSeconds(45))

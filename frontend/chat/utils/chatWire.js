@@ -65,6 +65,12 @@ export function absoluteMediaUrl(url) {
     return url?.startsWith('/api/messages/media/') ? getBaseUrl() + url : '';
 }
 
+export function videoPosterUrl(url) {
+    const base = getBaseUrl();
+    const path = base && url?.startsWith(base + '/') ? url.slice(base.length) : url;
+    return /^\/api\/messages\/media\/[a-zA-Z0-9_.~-]+$/.test(path || '') ? base + path + '/poster' : '';
+}
+
 export function normalizeChatMessage(message) {
     if (message?.mediaReference) message.content = absoluteMediaUrl(message.content);
     return message;

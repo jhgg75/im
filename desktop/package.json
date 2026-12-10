@@ -1,10 +1,10 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.55",
+  "version": "1.0.56",
   "description": "IM Windows 客户端",
   "desktopReleaseNotes": [
-    "视频上传和下载显示实际百分比和传输大小，可在卡片上取消传输。",
-    "Windows 客户端收起到托盘或切换会话后继续下载视频，网络中断时自动尝试续传。"
+    "打开会话即可看到视频的真实画面封面，之前发送的视频也支持预览。",
+    "浏览聊天只加载小尺寸封面，点击播放后才下载原视频到本机。"
   ],
   "author": "IMApp",
   "private": true,

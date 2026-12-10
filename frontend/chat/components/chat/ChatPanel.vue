@@ -146,18 +146,21 @@
                                         :duration="Number(getMessageExtra(item).duration) || 0"
                                         :active="active && !disposed"
                                         :expires-at="item.mediaExpiresAt"
+                                        :resolve-poster="() => resolveVideoPoster(item)"
                                         :resolve-source="(force, signal) => resolveVideoSource(item, force, signal)"
                                     />
                                     <!-- #endif -->
                                     <!-- #ifndef H5 -->
-                                    <video
-                                        v-else-if="Number(item.type) === 5"
-                                        class="message-video"
-                                        :src="item.content"
-                                        controls
-                                        object-fit="contain"
-                                        @error="ensureMediaLink(item)"
-                                    />
+                                    <template v-else-if="Number(item.type) === 5">
+                                        <video v-if="nativeVideoId === item.id" class="message-video" :src="item.content"
+                                            autoplay controls object-fit="contain" @error="ensureMediaLink(item)" />
+                                        <view v-else class="message-video native-video-cover" role="button" :aria-label="$ui('播放视频')"
+                                            @tap.stop="openNativeVideo(item)">
+                                            <image v-if="active && !disposed" :src="videoPosterUrl(item.content)" mode="aspectFit"
+                                                lazy-load class="native-video-poster" @error="ensureMediaLink(item)" />
+                                            <view class="native-video-play"><view /></view>
+                                        </view>
+                                    </template>
                                     <!-- #endif -->
                                     <template v-else-if="Number(item.type) === 4">
                                         <!-- #ifdef H5 -->
@@ -656,6 +659,7 @@
 import { showLoading, showModal, showActionSheet } from '@/utils/request.js';
 import { translateUi } from '@/utils/i18n.js';
 import { formatFileSize } from '@/utils/fileSize.js';
+import { videoPosterUrl } from '@/utils/chatWire.js';
 import { isChatHistoryVerified } from '@/utils/chatRetention.js';
 
 import ContextMenu from '@/components/ContextMenu.vue';
@@ -869,6 +873,7 @@ export default {
             voiceAudio: null,
             voiceMessageId: '',
             playingVoiceMessageId: '',
+            nativeVideoId: '',
             voicePlaybackRevision: 0,
             voicePlaybackTimer: null,
             pasteHandler: null,
@@ -1063,6 +1068,7 @@ export default {
     },
     watch: {
         conversationId() {
+            this.nativeVideoId = '';
             this.stopVoicePlayback();
         },
         historyLoading(loading) {
@@ -1093,6 +1099,7 @@ export default {
                 this.queueMarkAllRead();
             }
             if (!visible) {
+                this.nativeVideoId = '';
                 this.clearVideoUploads();
                 this.stopVoicePlayback();
                 this.fileDragDepth = 0;
@@ -4349,6 +4356,22 @@ export default {
                 });
             }
             return item.pendingMediaLink;
+        },
+
+        videoPosterUrl,
+
+        async openNativeVideo(item) {
+            const conversation = this.conversationId;
+            if (item.mediaReference && !await this.ensureMediaLink(item)) return;
+            if (this.active && !this.disposed && !item.recalledAt && this.conversationId === conversation) {
+                this.nativeVideoId = item.id;
+            }
+        },
+
+        async resolveVideoPoster(item) {
+            if (!this.active || this.disposed || item.recalledAt) return '';
+            if (item.mediaReference && !await this.ensureMediaLink(item, { minimumValidityMs: 15000 })) return '';
+            return this.active && !this.disposed && !item.recalledAt ? videoPosterUrl(item.content) : '';
         },
 
         async resolveVideoSource(item, force, signal) {
