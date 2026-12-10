@@ -49,6 +49,13 @@ contextBridge.exposeInMainWorld('imDesktop', {
         clear: handle => ipcRenderer.invoke('chat:cache-clear', handle),
         stats: handle => ipcRenderer.invoke('chat:cache-stats', handle),
         file: (handle, descriptor) => ipcRenderer.invoke('chat:cache-file', handle, descriptor),
+        video: (handle, id, descriptor) => ipcRenderer.invoke('chat:cache-video', handle, id, descriptor),
+        cancelVideo: id => ipcRenderer.invoke('chat:cache-cancel-video', id),
+        onVideoProgress: (id, callback) => {
+            const listener = (_event, requestId, percent) => { if (id === requestId) callback(percent); };
+            ipcRenderer.on('chat:video-download-progress', listener);
+            return () => ipcRenderer.removeListener('chat:video-download-progress', listener);
+        },
         storage: handle => ipcRenderer.invoke('chat:cache-storage', handle),
         configureStorage: (handle, value) => ipcRenderer.invoke('chat:cache-configure-storage', handle, value),
         chooseDirectory: handle => ipcRenderer.invoke('chat:cache-choose-directory', handle),

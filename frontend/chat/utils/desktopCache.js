@@ -187,3 +187,28 @@ export async function saveDesktopCachedFile(message, url) {
     await storageCall('saveFile', fileCacheDescriptor(message, url));
     return true;
 }
+
+export const desktopVideoSupported = () => typeof host()?.video === 'function';
+
+export async function prepareDesktopVideo(message, url, signal, progress) {
+    await validateCacheRead();
+    const context = await desktopCacheContext();
+    if (!context) throw Error('本地视频缓存不可用');
+    signal.throwIfAborted();
+    const id = crypto.randomUUID();
+    const release = () => { void context.api.cancelVideo(id).catch(() => {}); };
+    const unsubscribe = context.api.onVideoProgress(id, progress);
+    signal.addEventListener('abort', release, { once: true });
+    try {
+        const { url: localUrl } = await context.api.video(context.handle, id, fileCacheDescriptor(message, url));
+        signal.throwIfAborted();
+        if (context.owner !== identity()) throw Error('账号已切换');
+        return { url: localUrl, release };
+    } catch (error) {
+        release();
+        throw error;
+    } finally {
+        unsubscribe();
+        signal.removeEventListener('abort', release);
+    }
+}

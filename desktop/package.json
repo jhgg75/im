@@ -1,8 +1,9 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.53",
+  "version": "1.0.54",
   "description": "IM Windows 客户端",
   "desktopReleaseNotes": [
+    "Windows 视频首次播放前下载到加密本地缓存，同一条视频重复播放复用本机文件，保留全屏和进度条跳播。",
     "支持从 Windows 资源管理器复制文件后粘贴到聊天，发送前可确认文件和接收对象。",
     "聊天视频按需加载，支持拖动进度条跳播和全屏播放。",
     "修复 GIF 和部分图片显示、首次进入聊天未定位到底部，以及图片预览最大化后被意外关闭。",
@@ -54,6 +55,8 @@
       "preload.cjs",
       "chat-preload.cjs",
       "local-chat-cache.cjs",
+      "encrypted-video.cjs",
+      "video-playback.cjs",
       "cache-storage.cjs",
       "image-viewer.cjs",
       "image-viewer-preload.cjs",

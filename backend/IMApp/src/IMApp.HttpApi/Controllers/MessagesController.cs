@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using IMApp.HttpApi.Filters;
 using IMApp.HttpApi.Media;
 using IMApp.Application.DTOs.Requests;
@@ -217,6 +219,9 @@ public class MessagesController : ControllerBase
         {
             // Let a browser cancel a partial stream when it seeks or leaves the conversation.
             Response.Headers["X-Accel-Buffering"] = "no";
+            var identity = Encoding.UTF8.GetBytes(source.Name + ":" + source.Stream.Length);
+            var tag = new EntityTagHeaderValue("\"" + Convert.ToHexString(SHA256.HashData(identity)) + "\"");
+            return File(source.Stream, contentType, lastModified: null, entityTag: tag, enableRangeProcessing: true);
         }
         if (source.Category == "files")
         {
