@@ -1543,6 +1543,11 @@ export default {
             document.addEventListener('pointerdown', this.popoverPointerHandler, true);
             this.popoverKeyHandler = (event) => {
                 if (event.key !== 'Escape') return;
+                if (document.fullscreenElement) {
+                    event.preventDefault();
+                    void document.exitFullscreen().catch(() => {});
+                    return;
+                }
                 this.profilePopover = null;
                 this.showEmojiPanel = false;
                 this.closeMoreSheet();

@@ -24,12 +24,14 @@ function configureSessionPermissions({ session, dialog, getWindow, getOrigin, de
 
     session.setPermissionCheckHandler((requester, permission, origin, details) => {
         if (!trustedFrame(requester, origin, details)) return false;
+        if (permission === 'fullscreen') return true;
         return permission === 'media' && details.mediaType === 'audio' && secureMicrophoneOrigin() &&
             microphoneOrigin === getOrigin();
     });
 
     session.setPermissionRequestHandler((requester, permission, callback, details) => {
         if (!trustedFrame(requester, details?.requestingUrl, details)) { callback(false); return; }
+        if (permission === 'fullscreen') { callback(true); return; }
         if (permission !== 'media' || !secureMicrophoneOrigin() ||
             details.mediaTypes?.length !== 1 || details.mediaTypes[0] !== 'audio') {
             callback(false);
