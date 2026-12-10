@@ -91,3 +91,12 @@ test('system notification permissions stay denied while tray attention uses its 
     assert.equal(await f.request(), false);
     assert.equal(f.prompts(), 0);
 });
+
+test('video fullscreen is allowed only for the trusted main chat frame without microphone access', async () => {
+    const f = fixture();
+    assert.equal(f.check('fullscreen'), true);
+    assert.equal(await f.request('fullscreen'), true);
+    assert.equal(await f.request('fullscreen', { isMainFrame: false }), false);
+    assert.equal(await f.request('fullscreen', { securityOrigin: 'https://other.example.test' }), false);
+    assert.equal(f.check('media'), false); assert.equal(f.prompts(), 0);
+});

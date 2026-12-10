@@ -211,7 +211,16 @@
                         </view>
                     </template>
 
-                    <view v-if="!messages.length && !historyLoading && !historyError" class="empty-card">
+                    <view v-for="upload in videoUploads" :key="upload.senderId + upload.uploadId" class="message-row video-upload-row" :class="{ mine: upload.senderId === currentUserId }">
+                        <view v-if="upload.senderId !== currentUserId" class="avatar"><image v-if="upload.senderAvatar" class="message-avatar-image" :src="upload.senderAvatar" mode="aspectFill" /><text v-else>{{ getAvatarText(upload.senderName) }}</text></view>
+                        <view class="video-upload-bubble" :class="{ mine: upload.senderId === currentUserId }" role="status" :aria-label="$ui('视频上传中 {n0}%', { n0: upload.percent })">
+                            <view class="video-progress-ring" :style="{ background: `conic-gradient(var(--im-accent, #15ac70) ${upload.percent * 3.6}deg, var(--border-color, #c6c6c6) 0)` }"><text>{{ upload.percent }}%</text></view>
+                            <text>{{ upload.stage === 1 ? $ui('正在处理视频') : $ui('视频上传中') }}</text>
+                            <button v-if="upload.senderId === currentUserId && currentVideoJob?.uploadId === upload.uploadId" class="video-upload-cancel" :aria-label="$ui('取消上传')" @click="currentVideoJob.cancel()">×</button>
+                        </view>
+                        <view v-if="upload.senderId === currentUserId" class="avatar mine-avatar"><text>{{ getAvatarText(upload.senderName) }}</text></view>
+                    </view>
+                    <view v-if="!messages.length && !videoUploads.length && !historyLoading && !historyError" class="empty-card">
                         <text class="empty-text">{{ $ui('发一条消息，开始今天的对话吧') }}</text>
                     </view>
 
@@ -495,6 +504,7 @@
 
             <view class="composer-inner">
                 <!-- #ifdef H5 -->
+                <view v-if="pendingVideo" class="pending-video-card"><UiIcon name="file" /><text>{{ pendingVideo.file?.name || $ui('已复制的视频') }}</text><button :disabled="mediaSending" :aria-label="$ui('移除视频')" @click="pendingVideo = null">×</button></view>
                 <view v-if="pendingImages.length" class="pasted-image-list" :aria-label="$ui('待发送图片')">
                     <view v-for="(image, index) in pendingImages" :key="image.url" class="pasted-image">
                         <image :src="image.url" mode="aspectFit" />
@@ -556,7 +566,7 @@
                             <UiIcon :name="isRecording ? 'stop' : 'microphone'" />
                         </button>
                     </view>
-                    <button class="send-btn" :disabled="mediaSending || (textOutbox?.state.running && pendingImages.length > 0) || (!draft.trim() && !pendingImages.length)" @click="sendMessage">
+                    <button class="send-btn" :disabled="mediaSending || (textOutbox?.state.running && (pendingImages.length > 0 || pendingVideo)) || (!draft.trim() && !pendingImages.length && !pendingVideo)" @click="sendMessage">
                         {{ mediaSending ? $ui('发送中') : $ui('发送') }}
                     </button>
                 </view>
@@ -656,6 +666,7 @@ import UserProfilePopover from '@/components/UserProfilePopover.vue';
 // #endif
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
+import { videoContentType, readVideoDuration, readVideoClipboard, copyVideoReference, createVideoUploadJob, nativeVideoFile } from '@/utils/videoMessage.js';
 import { markRaw } from 'vue';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
 import { createClientMessageId, getMessageOutbox } from '@/utils/messageOutbox.js';
@@ -712,6 +723,10 @@ export default {
             textOutbox: null,
             filePicker: null,
             pendingImages: [],
+            pendingVideo: null,
+            videoUploads: [],
+            currentVideoJob: null,
+            finishedVideoUploads: new Set(),
             fileDragDepth: 0,
             droppedFiles: [],
             dropSending: false,
@@ -729,6 +744,7 @@ export default {
             scrollIntoView: '',
             scrollWithAnimation: false,
             initialScrollPending: true,
+            followingLatest: true,
             initialPositionOwner: '',
             bottomAnchorId: 'chat-bottom-anchor-init',
             composerHeight: 118,
@@ -1059,6 +1075,7 @@ export default {
                 this.queueMarkAllRead();
             }
             if (!visible) {
+                this.clearVideoUploads();
                 this.stopVoicePlayback();
                 this.fileDragDepth = 0;
                 if (!this.dropSending) this.droppedFiles = [];
@@ -1105,6 +1122,10 @@ export default {
         signalr.on('ConversationChanged', this.handleConversationChanged);
         signalr.on('ConversationRead', this.handleConversationRead);
         signalr.on('Reconnected', this.handleRealtimeReconnected);
+        signalr.on('MessageUploadProgress', this.handleVideoUploadProgress);
+        signalr.on('Reconnecting', this.clearVideoUploads);
+        signalr.on('Closed', this.clearVideoUploads);
+        this.videoUploadSweep = setInterval(() => { this.videoUploads = this.videoUploads.filter(item => Date.now() - item.receivedAt < 45000); }, 5000);
         uni.$on('chat-history-access-changed', this.handleHistoryAccessChanged);
         this.loadFavoriteImages();
         this.loadFavoriteMessages();
@@ -1131,6 +1152,9 @@ export default {
         this.initPage();
     },
     beforeUnmount() {
+        this.clearVideoUploads();
+        clearInterval(this.videoUploadSweep);
+        this.stopNativeVideoPaste?.();
         clearTimeout(this.historySkeletonTimer);
         // #ifdef H5
         this.pendingImages.forEach(image => URL.revokeObjectURL(image.url));
@@ -1161,6 +1185,9 @@ export default {
         signalr.off('ConversationChanged', this.handleConversationChanged);
         signalr.off('ConversationRead', this.handleConversationRead);
         signalr.off('Reconnected', this.handleRealtimeReconnected);
+        signalr.off('MessageUploadProgress', this.handleVideoUploadProgress);
+        signalr.off('Reconnecting', this.clearVideoUploads);
+        signalr.off('Closed', this.clearVideoUploads);
         uni.$off('chat-history-access-changed', this.handleHistoryAccessChanged);
 
         if (this.layoutTimer) {
@@ -1224,13 +1251,32 @@ export default {
             if (!container) return;
             const scroll = event => this.handleNativeScroll(event);
             const wheel = event => {
+                if (event.deltaY < 0) this.followingLatest = false;
                 if (this.isDesktopLayout && this.active && event.deltaY < 0 && container.scrollTop <= 80 && !this.initialScrollPending && !this.shouldHoldHistoryPosition()) this.loadMore();
+            };
+            const touchMove = () => { this.followingLatest = false; };
+            const pointerDown = event => {
+                if (event.clientX >= container.getBoundingClientRect().right - 14) this.followingLatest = false;
+            };
+            const keyDown = event => {
+                if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) this.followingLatest = false;
             };
             container.addEventListener('scroll', scroll, { passive: true });
             container.addEventListener('wheel', wheel, { passive: true });
+            container.addEventListener('touchmove', touchMove, { passive: true });
+            container.addEventListener('pointerdown', pointerDown, { passive: true });
+            container.addEventListener('keydown', keyDown);
+            const resizeObserver = new ResizeObserver(() => this.handleViewportContentResize());
+            resizeObserver.observe(container);
+            const stack = container.querySelector('.message-stack-wrap');
+            if (stack) resizeObserver.observe(stack);
             this.unbindHistoryScroll = () => {
+                resizeObserver.disconnect();
                 container.removeEventListener('scroll', scroll);
                 container.removeEventListener('wheel', wheel);
+                container.removeEventListener('touchmove', touchMove);
+                container.removeEventListener('pointerdown', pointerDown);
+                container.removeEventListener('keydown', keyDown);
             };
             // #endif
         },
@@ -1297,6 +1343,7 @@ export default {
             const epoch = this.historyEpoch;
             const conversationId = this.conversationId;
             this.initialScrollPending = true;
+            this.followingLatest = true;
             // Details and read progress refresh independently. A validated live
             // history page should become visible without waiting on either.
             void this.loadConversationDetail();
@@ -1393,6 +1440,7 @@ export default {
         },
 
         async jumpToFirstUnread() {
+            this.followingLatest = false;
             if (this.unreadLocating || this.historyLoading || !this.initialUnreadPending) return;
             const epoch = this.historyEpoch;
             const requestVersion = ++this.historyRequestVersion;
@@ -1495,6 +1543,11 @@ export default {
             document.addEventListener('pointerdown', this.popoverPointerHandler, true);
             this.popoverKeyHandler = (event) => {
                 if (event.key !== 'Escape') return;
+                if (document.fullscreenElement) {
+                    event.preventDefault();
+                    void document.exitFullscreen().catch(() => {});
+                    return;
+                }
                 this.profilePopover = null;
                 this.showEmojiPanel = false;
                 this.closeMoreSheet();
@@ -1653,7 +1706,7 @@ export default {
 
         showFavoriteEmojiTab() {
             this.emojiTab = 'favorites';
-            this.favoriteImages.forEach(item => this.ensureMediaLink(item));
+            void this.refreshFavoriteImages();
         },
 
         loadFavoriteImages() {
@@ -1664,26 +1717,39 @@ export default {
             } catch (error) {
                 this.favoriteImages = [];
             }
+            void this.refreshFavoriteImages();
+        },
+
+        async refreshFavoriteImages() {
+            for (const item of this.favoriteImages.slice()) {
+                if (this.disposed) return;
+                await this.ensureMediaLink(item, { force: true });
+            }
         },
 
         saveFavoriteImages() {
-            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, savedAt, lastUsedAt, tags }) => ({ reference, messageId, savedAt, lastUsedAt, tags }));
+            const saved = this.favoriteImages.slice(0, 48).map(({ reference, messageId, independent, savedAt, lastUsedAt, tags }) => ({ reference, messageId, independent, savedAt, lastUsedAt, tags }));
             uni.setStorageSync('favoriteImages:' + this.currentUserId, JSON.stringify(saved));
         },
 
-        addFavoriteImage(item) {
+        async addFavoriteImage(item) {
             if (!item?.mediaReference) {
                 return;
             }
 
             const exists = this.favoriteImages.some((favorite) => favorite.messageId === item.id);
             if (!exists) {
+                let saved;
+                try { saved = await messageApi.saveFavoriteImage(item.mediaReference); }
+                catch (error) { showToast(error.message || '收藏表情失败'); return; }
+                if (this.disposed) return;
                 this.favoriteImages = [
                     {
-                        reference: item.mediaReference,
+                        reference: saved.reference,
+                        independent: true,
                         messageId: item.id,
-                        content: item.content,
-                        mediaExpiresAt: item.mediaExpiresAt,
+                        content: saved.url,
+                        mediaExpiresAt: saved.expiresAt,
                         savedAt: new Date().toISOString()
                     },
                     ...this.favoriteImages
@@ -1711,6 +1777,7 @@ export default {
 
             this.sending = true;
             try {
+                if (!await this.ensureMediaLink(item, { force: true })) throw Error('原图片已清理，旧收藏无法恢复，请重新添加');
                 await this.sendUploadedMediaMessage({
                     mediaReference: item.reference,
                     fileName: 'favorite-image',
@@ -1742,6 +1809,10 @@ export default {
                 }
 
                 const items = Array.from(event.clipboardData?.items || []);
+                const copiedVideo = readVideoClipboard(event.clipboardData?.getData('text/html'), location.origin, this.currentUserId);
+                if (copiedVideo) { event.preventDefault(); this.queueVideo(copiedVideo); return; }
+                const video = Array.from(event.clipboardData?.files || []).find(videoContentType) || items.filter(item => item.kind === 'file').map(item => item.getAsFile()).find(videoContentType);
+                if (video) { event.preventDefault(); this.queueVideo({ file: video }); return; }
                 const imageItem = items.find((item) => item.type?.startsWith('image/'));
                 const file = imageItem?.getAsFile?.();
                 if (!file) {
@@ -1752,14 +1823,18 @@ export default {
                 this.queueClipboardImage(file);
             };
 
-            window.addEventListener('paste', this.pasteHandler, { passive: false });
+            window.addEventListener('paste', this.pasteHandler, { passive: false, capture: true });
+            this.stopNativeVideoPaste = window.imDesktop?.onPasteVideo?.(async value => {
+                if (!this.active || this.disposed || !this.$el.contains(document.activeElement)) return;
+                try { const file = await nativeVideoFile(value); if (this.active && !this.disposed) this.queueVideo({ file: markRaw(file) }); } catch (error) { showToast(error.message || '读取视频失败'); }
+            });
             // #endif
         },
 
         unbindPasteImage() {
             // #ifdef H5
             if (typeof window !== 'undefined' && this.pasteHandler) {
-                window.removeEventListener('paste', this.pasteHandler, { passive: false });
+                window.removeEventListener('paste', this.pasteHandler, { capture: true });
             }
             // #endif
         },
@@ -1773,6 +1848,58 @@ export default {
             this.showEmojiPanel = false;
             this.restoreComposerFocus();
             // #endif
+        },
+
+        queueVideo(video) {
+            if (this.sending || this.speechRestriction || this.disposed) return;
+            if (video.file && (!video.file.size || video.file.size > Number.MAX_SAFE_INTEGER)) return showToast('视频文件大小无效');
+            this.pendingVideo = video;
+            this.showEmojiPanel = false;
+            this.restoreComposerFocus();
+        },
+
+        handleVideoUploadProgress(value) {
+            if (this.disposed || value?.conversationId !== this.conversationId || !value.uploadId || !value.senderId) return;
+            const key = value.senderId + ':' + value.uploadId;
+            if (Number(value.stage) >= 2) {
+                this.finishedVideoUploads.add(key);
+                if (this.finishedVideoUploads.size > 128) this.finishedVideoUploads.delete(this.finishedVideoUploads.values().next().value);
+                this.videoUploads = this.videoUploads.filter(item => item.senderId + ':' + item.uploadId !== key);
+                return;
+            }
+            if (this.finishedVideoUploads.has(key)) return;
+            const previous = this.videoUploads.find(item => item.senderId + ':' + item.uploadId === key);
+            const entry = { ...value, percent: Math.max(previous?.percent || 0, Math.min(99, Math.max(0, Number(value.percent) || 0))), receivedAt: Date.now() };
+            this.videoUploads = [...this.videoUploads.filter(item => item.senderId + ':' + item.uploadId !== key), entry].slice(-32);
+            if (!previous && this.followingLatest) this.ensureBottomVisible(true);
+        },
+
+        clearVideoUploads() {
+            void this.currentVideoJob?.cancel();
+            this.videoUploads = [];
+        },
+
+        async uploadVideo(video) {
+            if (video.reference) return this.sendUploadedMediaMessage({ mediaReference: video.reference, fileName: 'video', contentType: video.contentType }, 5, { duration: video.duration });
+            const file = video.file;
+            if (!file?.size || !Number.isSafeInteger(file.size)) throw Error('视频文件大小无效');
+            const conversationId = this.conversationId;
+            const duration = video.duration ?? (file instanceof Blob ? await readVideoDuration(file) : 0);
+            if (this.disposed || !this.active || conversationId !== this.conversationId) throw Error('上传已取消');
+            const user = getUserInfo();
+            const job = createVideoUploadJob({ conversationId, totalBytes: file.size, duration,
+                report: value => signalr.reportUploadProgress(value),
+                update: value => this.handleVideoUploadProgress({ ...value, senderId: this.currentUserId, senderName: user?.nickname || user?.username, senderAvatar: user?.avatar }) });
+            this.currentVideoJob = markRaw(job);
+            try {
+                await job.start();
+                const uploaded = await messageApi.uploadMediaFile(file, { contentType: videoContentType(file), signal: job.signal, onProgress: job.progress });
+                if (job.signal.aborted || this.disposed || !this.active || conversationId !== this.conversationId) throw Error('上传已取消');
+                const result = await this.sendUploadedMediaMessage(uploaded, 5, { duration, uploadId: job.uploadId });
+                await job.finish(4);
+                return result;
+            } catch (error) { await job.finish(job.signal.aborted ? 3 : 2); throw error; }
+            finally { if (this.currentVideoJob === job) this.currentVideoJob = null; }
         },
         removePendingImage(image) {
             // #ifdef H5
@@ -1909,6 +2036,7 @@ export default {
         },
 
         beginHistoryPreserve() {
+            this.followingLatest = false;
             this.historyPreserveActive = true;
             this.historyRestoring = true;
             this.pendingScrollToBottom = false;
@@ -1964,12 +2092,13 @@ export default {
             const draft = this.draft;
             const content = draft.trim();
             const images = this.pendingImages.slice();
+            const video = this.pendingVideo;
             const conversationId = this.conversationId;
-            if ((!content && !images.length) || this.mediaSending || this.speechRestriction || this.disposed || !this.active) {
+            if ((!content && !images.length && !video) || this.mediaSending || this.speechRestriction || this.disposed || !this.active) {
                 return;
             }
 
-            if (!images.length) {
+            if (!images.length && !video) {
                 try {
                     this.enqueueComposerText(content, conversationId);
                     this.clearSubmittedDraft();
@@ -1998,6 +2127,10 @@ export default {
                     if (this.disposed || !this.active || conversationId !== this.conversationId) return;
                     await this.sendUploadedMediaMessage(image.uploaded, 2, { pasted: true, ...dimensions });
                     this.removePendingImage(image);
+                }
+                if (video && !this.disposed && this.active && conversationId === this.conversationId) {
+                    await this.uploadVideo(video);
+                    if (this.pendingVideo === video) this.pendingVideo = null;
                 }
             } catch (error) {
                 console.error('发送消息失败', error);
@@ -2127,7 +2260,7 @@ export default {
                 }
                 actions.push({ id: 'profile', label: '查看资料', icon: 'person' });
             } else {
-                if (Number(item.type) === 1) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
+                if ([1, 5].includes(Number(item.type))) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
                 actions.push({ id: 'quote', label: '引用', icon: 'quote', disabled: !!this.speechRestriction });
                 if ([1, 2, 3, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
                 if (Number(item.type) === 2) actions.push({ id: 'favorite', label: '添加到表情', icon: 'smile' });
@@ -2157,7 +2290,10 @@ export default {
             const { item } = context;
             switch (action) {
                 case 'copy':
-                    uni.setClipboardData({ data: item.content });
+                    if (Number(item.type) === 5) {
+                        try { await copyVideoReference(item, location.origin, this.currentUserId, this.getMessageExtra(item).duration); showToast('已复制'); }
+                        catch (error) { showToast(error.message || '复制失败'); }
+                    } else uni.setClipboardData({ data: item.content });
                     break;
                 case 'quote':
                     if (!this.sending && !this.speechRestriction) {
@@ -2255,6 +2391,8 @@ export default {
             if (payload.conversationId !== this.conversationId) {
                 return;
             }
+            const uploadId = this.getMessageExtra(payload).uploadId;
+            if (uploadId) this.handleVideoUploadProgress({ uploadId, senderId: payload.senderId, conversationId: payload.conversationId, stage: 4 });
 
             const isOwnMessage = payload.senderId === this.currentUserId;
             if (isOwnMessage) this.textOutbox?.acknowledge(payload);
@@ -2303,10 +2441,12 @@ export default {
             if (this.disposed) return;
             this.historyAccessReady = !!payload?.ready;
             if (!payload?.ready) {
+                this.clearVideoUploads();
                 this.stopVoicePlayback();
                 this.historyEpoch++;
                 this.historyRequestVersion++;
                 this.initialScrollPending = true; this.scrollWithAnimation = false;
+                this.followingLatest = true;
                 this.pendingScrollToBottom = false; this.scrollPulse++;
                 this.messages = []; this.historyMessageIds.clear();
                 this.historyLoading = false; this.hasMore = true; this.historyError = payload?.error || '';
@@ -2416,7 +2556,9 @@ export default {
                 return;
             }
 
-            if (!this.initialScrollPending && !this.shouldHoldHistoryPosition() && target.scrollHeight - target.clientHeight - target.scrollTop > 2) {
+            this.viewportHeight = target.clientHeight;
+            if (target.scrollHeight - target.clientHeight - target.scrollTop <= 2 && !this.shouldHoldHistoryPosition()) this.followingLatest = true;
+            if (!this.initialScrollPending && !this.followingLatest && !this.shouldHoldHistoryPosition() && target.scrollHeight - target.clientHeight - target.scrollTop > 2) {
                 this.pendingScrollToBottom = false;
                 clearTimeout(this.followScrollTimer);
                 this.scrollPulse += 1;
@@ -2424,9 +2566,17 @@ export default {
 
             this.updateScrollMetrics(target.scrollHeight || 0, target.scrollTop || 0);
 
-            if (this.active && !this.initialScrollPending && target.scrollTop <= 80 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
+            if (this.active && !this.initialScrollPending && !this.followingLatest && target.scrollTop <= 80 && !this.historyPulling && !this.shouldHoldHistoryPosition()) {
                 this.loadMore();
             }
+        },
+
+        handleViewportContentResize() {
+            if (this.disposed || !this.active || !this.historyAccessReady || this.chatUnavailable || this.shouldHoldHistoryPosition()) return;
+            const container = this.getH5ScrollContainer();
+            if (!container || container.clientHeight <= 0) return;
+            if (this.initialScrollPending) void this.positionInitialHistory();
+            else if (this.followingLatest) this.forceH5ScrollToBottom();
         },
 
         handleHistoryTouchStart(event) {
@@ -2573,6 +2723,12 @@ export default {
 
         async sendFileMessage(file) {
             if (!file || this.sending || this.speechRestriction || this.disposed || !this.active) return false;
+            if (videoContentType(file)) {
+                this.sending = true;
+                try { await this.uploadVideo({ file }); return true; }
+                catch (error) { showToast(error.message || '视频发送失败'); return false; }
+                finally { this.sending = false; }
+            }
             const extension = file.name.split('.').pop().toLowerCase();
             const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
             const videoTypes = { mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm' };
@@ -2751,9 +2907,10 @@ export default {
 
         async sendUploadedMediaMessage(uploadResult, messageType, extra = {}) {
             if (this.speechRestriction) throw new Error(this.speechRestriction);
+            const conversationId = this.conversationId;
             const replyToMessageId = this.replyingTo?.id;
             const result = await messageApi.send({
-                conversationId: this.conversationId,
+                conversationId,
                 messageType,
                 content: uploadResult.mediaReference,
                 replyToMessageId,
@@ -2765,7 +2922,7 @@ export default {
                     ...extra
                 })
             });
-
+            if (this.disposed || conversationId !== this.conversationId) return result;
             this.upsertMessage(result);
             if (this.replyingTo?.id === replyToMessageId) {
                 this.replyingTo = null;
@@ -3063,6 +3220,7 @@ export default {
         },
 
         jumpToLatest() {
+            this.followingLatest = true;
             this.newMessageCount = 0;
             this.ensureBottomVisible(true);
             this.queueMarkAllRead();
@@ -3131,7 +3289,7 @@ export default {
             // #ifdef H5
             this.$nextTick(() => {
                 if (this.disposed || !container?.isConnected) return;
-                if (wasAtBottom && !this.shouldHoldHistoryPosition()) container.scrollTop = container.scrollHeight;
+                if ((this.followingLatest || wasAtBottom) && !this.shouldHoldHistoryPosition()) container.scrollTop = container.scrollHeight;
                 else if (anchor?.isConnected) container.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
             });
             // #endif
@@ -3161,6 +3319,7 @@ export default {
             if (!shouldFollow) {
                 return;
             }
+            this.followingLatest = true;
 
             if (this.followScrollTimer) {
                 clearTimeout(this.followScrollTimer);
@@ -3256,6 +3415,7 @@ export default {
             if (!messageId) {
                 return;
             }
+            this.followingLatest = false;
 
             const { preserveHistoryPosition = false } = options;
             const anchorId = `message-${messageId}`;
@@ -4115,11 +4275,22 @@ export default {
             if (!reference || item.recalledAt) return false;
             if (!force && item.content && Date.parse(item.mediaExpiresAt) > Date.now() + minimumValidityMs) return true;
             if (!item.pendingMediaLink) {
-                item.pendingMediaLink = messageApi.renewMedia(reference).then(({ url, expiresAt }) => {
+                const favorite = this.favoriteImages.includes(item);
+                const renew = favorite ? (item.independent ? messageApi.renewFavoriteImage(reference) : messageApi.saveFavoriteImage(reference)) : messageApi.renewMedia(reference);
+                item.pendingMediaLink = renew.then(({ url, expiresAt, reference: savedReference }) => {
+                    if (this.disposed) return false;
+                    if (favorite && savedReference) { item.reference = savedReference; item.independent = true; this.saveFavoriteImages(); }
                     item.content = url;
                     item.mediaExpiresAt = expiresAt;
                     return !!url;
-                }).catch(() => false).finally(() => {
+                }).catch(error => {
+                    if (!this.disposed && favorite && [404, 410].includes(error.statusCode)) {
+                        // Only a definitive server response removes dead entries; timeouts remain retryable.
+                        this.favoriteImages = this.favoriteImages.filter(candidate => candidate !== item);
+                        this.saveFavoriteImages();
+                    }
+                    return false;
+                }).finally(() => {
                     item.pendingMediaLink = null;
                 });
             }

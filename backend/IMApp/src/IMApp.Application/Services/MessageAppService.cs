@@ -39,17 +39,7 @@ public class MessageAppService : ApplicationService, IMessageService
         var conversation = await _conversationRepository.GetWithMembersAsync(request.ConversationId, cancellationToken)
             ?? throw new InvalidOperationException("会话不存在");
 
-        if (conversation.IsDeleted)
-        {
-            throw new InvalidOperationException("会话已解散");
-        }
-
-        var senderMember = conversation.Members.FirstOrDefault(x => x.UserId == currentUserId && !x.IsDeleted)
-            ?? throw new IMApp.Domain.Exceptions.ForbiddenException("当前用户不在会话中");
-        if (conversation.GetSpeechRestriction(senderMember, DateTime.UtcNow) is { } restriction)
-        {
-            throw new IMApp.Domain.Exceptions.ForbiddenException(restriction);
-        }
+        var senderMember = conversation.GetSendingMember(currentUserId, DateTime.UtcNow);
 
         if (request.ClientMessageId is { } clientMessageId &&
             await _messageRepository.GetByIdAsync(clientMessageId, cancellationToken) is { } existing)
@@ -123,6 +113,25 @@ public class MessageAppService : ApplicationService, IMessageService
         await _realtimeNotifier.SendToUsersAsync(recipientIds, "ReceiveMessage", response, cancellationToken);
 
         return response;
+    }
+
+    public virtual async Task<UploadProgressAudience> PrepareUploadProgressAsync(Guid currentUserId, UploadProgressRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.UploadId == Guid.Empty || request.ConversationId == Guid.Empty || request.TotalBytes is <= 0 or > 9_007_199_254_740_991L ||
+            request.UploadedBytes < 0 || request.UploadedBytes > request.TotalBytes || !Enum.IsDefined(request.Stage) ||
+            !double.IsFinite(request.Duration) || request.Duration is < 0 or > 86400)
+        {
+            throw new InvalidOperationException("上传进度参数无效");
+        }
+        var conversation = await _conversationRepository.GetWithMembersAsync(request.ConversationId, cancellationToken)
+            ?? throw new InvalidOperationException("会话不存在");
+        var now = DateTime.UtcNow;
+        var member = conversation.GetSendingMember(currentUserId, now);
+        var progress = new MessageUploadProgressResponse(request.UploadId, conversation.Id, currentUserId,
+            member.User.Nickname ?? member.User.Username, member.User.Avatar,
+            request.UploadedBytes, request.TotalBytes, (int)Math.Min(99, request.UploadedBytes * 100 / request.TotalBytes),
+            request.Duration, request.Stage, now);
+        return new UploadProgressAudience(conversation.Members.Where(item => !item.IsDeleted).Select(item => item.UserId).ToArray(), progress);
     }
 
     public virtual async Task<OperationResult> RecallAsync(Guid currentUserId, RecallMessageRequest request, CancellationToken cancellationToken = default)

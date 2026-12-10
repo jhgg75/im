@@ -951,5 +951,20 @@
   "文件发送已取消": "File upload canceled",
   "账号已切换，请重新同步聊天记录": "Account changed. Sync chat history again.",
   "聊天缓存校验失败，请重新连接服务器": "Chat cache verification failed. Reconnect to the server.",
-  "聊天缓存状态已变化，请重试": "Chat cache state changed. Please try again."
+  "聊天缓存状态已变化，请重试": "Chat cache state changed. Please try again.",
+  "收藏表情失败": "Unable to save sticker",
+  "实时连接已断开，请重试": "Connection lost. Please retry",
+  "复制失败，请重试": "Unable to copy. Please retry",
+  "原图片已清理，旧收藏无法恢复，请重新添加": "The source image was deleted. Add this older favorite again",
+  "取消上传": "Cancel upload",
+  "上传已取消": "Upload cancelled",
+  "视频上传中": "Uploading video",
+  "移除视频": "Remove video",
+  "读取视频失败": "Unable to read video",
+  "视频上传中 {n0}%": "Uploading video {n0}%",
+  "视频发送失败": "Unable to send video",
+  "视频文件大小无效": "Invalid video file size",
+  "视频已撤回或不可用": "Video was recalled or is unavailable",
+  "已复制的视频": "Copied video",
+  "正在处理视频": "Processing video"
 }

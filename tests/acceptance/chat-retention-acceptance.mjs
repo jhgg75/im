@@ -51,10 +51,11 @@ function open(actor, purpose, envelope) {
   cipher.setAAD(Buffer.from(purpose)); cipher.setAuthTag(bytes.subarray(-16));
   return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString());
 }
-async function wire(actor, route, purpose, body) {
+async function wire(actor, route, purpose, body, status = 200) {
   const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', Buffer.from(actor.wire.sendKey, 'base64'), nonce); cipher.setAAD(Buffer.from(purpose));
   const bytes = Buffer.concat([cipher.update(JSON.stringify(body)), cipher.final()]);
-  return open(actor, purpose, await api(actor, route, { session: actor.wire.id, payload: Buffer.concat([nonce, bytes, cipher.getAuthTag()]).toString('base64') }));
+  const result = await api(actor, route, { session: actor.wire.id, payload: Buffer.concat([nonce, bytes, cipher.getAuthTag()]).toString('base64') }, 'POST', status);
+  return result ? open(actor, purpose, result) : undefined;
 }
 const sqlDate = value => value.toISOString().replace('T', ' ').replace('Z', '');
 function sql(action) { const db = new DatabaseSync(database); try { db.exec('PRAGMA busy_timeout=5000;'); return action(db); } finally { db.close(); } }
@@ -113,6 +114,12 @@ try {
   const media = open(manager, 'upload', uploaded.data);
   const oldImage = await wire(manager, '/api/messages', 'send', { conversationId: group.id, messageType: 2, content: media.mediaReference });
   assert.equal((await fetch(base + oldImage.content)).status, 200);
+  const peerImages = await wire(peer, '/api/messages/history', 'history', { conversationId: group.id, count: 100 });
+  const sourceImage = peerImages.messages.find(item => item.id === oldImage.id);
+  const favorite = await wire(peer, '/api/messages/favorite-images', 'favorite-image', { reference: sourceImage.mediaReference });
+  assert(favorite.reference.startsWith('file1.'));
+  const imageBytes = Buffer.from(await (await fetch(base + favorite.url)).arrayBuffer());
+  await wire(manager, '/api/messages/favorite-images/link', 'favorite-image', { reference: favorite.reference }, 404);
   await stop();
   sql(db => {
     db.prepare('UPDATE Messages SET CreatedAt = ?').run(sqlDate(new Date(Date.now() - 4 * 86400000)));
@@ -195,6 +202,18 @@ try {
     const history = await wire(peer, '/api/messages/history', 'history', { conversationId: dissolved.id });
     assert.equal(history.messages.length, 1);
     assert.equal(history.messages[0].type, 99);
+  });
+  await check('saved stickers survive real cleanup, offline restart and re-login without reviving deleted message access', async () => {
+    const loggedIn = await api(null, '/api/auth/login', { username: peer.username, password, clientType: 'pc' });
+    loggedIn.wire = await api(loggedIn, '/api/messages/session');
+    const link = await wire(loggedIn, '/api/messages/favorite-images/link', 'favorite-image', { reference: favorite.reference });
+    const response = await fetch(base + link.url); assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), imageBytes);
+    await wire(loggedIn, '/api/messages/media', 'media', { reference: sourceImage.mediaReference }, 404);
+    await wire(loggedIn, '/api/messages/favorite-images', 'favorite-image', { reference: sourceImage.mediaReference }, 404);
+    const sent = await wire(loggedIn, '/api/messages', 'send', { conversationId: group.id, messageType: 2, content: favorite.reference });
+    const sentResponse = await fetch(base + sent.content); assert.equal(sentResponse.status, 200);
+    assert.deepEqual(Buffer.from(await sentResponse.arrayBuffer()), imageBytes);
   });
   if (process.argv.includes('--ui')) await require('../../desktop/tests/chat-retention-smoke.cjs')({ base, manager, peer, password, admin, api, wire, sql, taskRoute, work });
   console.log(`PASS: ${checks} isolated chat retention, cache boundary and presence checks`);

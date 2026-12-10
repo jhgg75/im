@@ -75,6 +75,18 @@ function createImageViewer({ getOrigin }) {
                         webPreferences: { preload: path.join(resourceRoot, 'image-viewer-preload.cjs'), partition: 'im-image-viewer', nodeIntegration: false, contextIsolation: true, sandbox: true }
                     });
                     const created = window;
+                    let viewportTimer;
+                    const updateViewport = () => {
+                        clearTimeout(viewportTimer);
+                        if (created.isDestroyed()) return;
+                        created.webContents.send('image-viewer:viewport');
+                        // Windows finishes its native maximize/snap animation later.
+                        viewportTimer = setTimeout(() => {
+                            if (!created.isDestroyed()) created.webContents.send('image-viewer:viewport');
+                        }, 180);
+                    };
+                    for (const event of ['resize', 'maximize', 'unmaximize', 'restore', 'show', 'focus']) created.on(event, updateViewport);
+                    created.on('closed', () => clearTimeout(viewportTimer));
                     created.setMenu(null);
                     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
                     created.webContents.on('will-navigate', event => event.preventDefault());

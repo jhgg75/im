@@ -21,8 +21,11 @@ export default {
         // Revalidate before showing history again after background suspension or a disconnected session.
         // #ifdef H5
         this.retentionVisibilityHandler = () => {
-            if (document.hidden) lockChatHistory();
-            else if (getToken()) { lockChatHistory(); void ensureChatRetention(true).catch(error => console.error('同步聊天保留规则失败', error.message)); }
+            const nativePreview = !!window.imDesktop;
+            lockChatHistory('', { preservePreview: nativePreview });
+            if (getToken() && (!document.hidden || nativePreview)) {
+                void ensureChatRetention(true).catch(error => console.error('同步聊天保留规则失败', error.message));
+            }
         };
         document.addEventListener('visibilitychange', this.retentionVisibilityHandler);
         // #endif

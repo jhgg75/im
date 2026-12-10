@@ -81,14 +81,15 @@ async function uploadChatFile(file, asFile, options = {}) {
         try {
             const existing = await openChatEnvelope('upload', await request.post('/api/messages/upload/check', { ...fingerprint, asFile }, { timeout: 10000 }));
             if (identity !== account()) throw Error('账号已切换，请重新选择文件');
-            if (existing?.mediaReference) return existing;
+            if (existing?.mediaReference) { options.onProgress?.(file.size, file.size); return existing; }
         } catch (error) {
             // Older deployments may not support preflight; the real upload still authenticates and verifies the bytes.
             if (identity !== account()) throw error;
         }
     }
     const header = fingerprint ? { 'X-File-Sha256': fingerprint.sha256, 'X-File-Size': String(fingerprint.size) } : {};
-    const result = await request.uploadBlob('/api/messages/upload' + (asFile ? '?asFile=true' : ''), file, 'file', {}, { header });
+    if (options.signal?.aborted || options.isActive && !options.isActive()) throw Error('上传已取消');
+    const result = await request.uploadBlob('/api/messages/upload' + (asFile ? '?asFile=true' : ''), file, 'file', {}, { ...options, header });
     if (identity !== account()) throw Error('账号已切换，请重新选择文件');
     return openChatEnvelope('upload', result);
 }
@@ -279,6 +280,16 @@ export const messageApi = {
 
     async send(payload) {
         return normalizeChatMessage(await postEncrypted('/api/messages', 'send', payload));
+    },
+
+    async saveFavoriteImage(reference) {
+        const result = await postEncrypted('/api/messages/favorite-images', 'favorite-image', { reference });
+        return { ...result, url: absoluteMediaUrl(result.url) };
+    },
+
+    async renewFavoriteImage(reference) {
+        const result = await postEncrypted('/api/messages/favorite-images/link', 'favorite-image', { reference });
+        return { ...result, url: absoluteMediaUrl(result.url) };
     },
 
     async uploadMedia(filePath) {

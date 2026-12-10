@@ -48,6 +48,7 @@ class SignalRManager {
         this.connection.on('AccountSuspended', (payload) => { resetLiveHistory(); this.emit('AccountSuspended', payload); });
         this.connection.on('SessionReplaced', (payload) => { resetLiveHistory(); this.emit('SessionReplaced', payload); });
         this.connection.on('MessageRecalled', (payload) => { rememberMessageRecall(payload); this.emit('MessageRecalled', payload); });
+        this.connection.on('MessageUploadProgress', payload => this.emit('MessageUploadProgress', payload));
         this.connection.on('ChatHistoryRetentionChanged', () => {
             lockChatHistory();
             void ensureChatRetention(true).catch(error => console.error('同步聊天清理规则失败', error.message));
@@ -116,6 +117,12 @@ class SignalRManager {
             this.started = false;
             this.connection = null;
         }
+    }
+
+    async reportUploadProgress(payload) {
+        await this.start();
+        if (!this.started) throw new Error('实时连接已断开，请重试');
+        return this.connection.invoke('ReportUploadProgress', payload);
     }
 
     on(eventName, callback) {

@@ -10,6 +10,7 @@ public sealed class ProtectedMessageMedia(
     IChatWireProtection wire,
     IMessageMediaStore storage,
     IMessageRepository messages,
+    IUserRepository users,
     IUnitOfWorkManager units) : IProtectedMessageMedia
 {
     private const string FilePrefix = "file1.";
@@ -87,6 +88,16 @@ public sealed class ProtectedMessageMedia(
 
     public async Task<MessageMediaDownload?> OpenAsync(string ticket, CancellationToken cancellationToken)
     {
+        if (wire.ReadReference<FavoriteTicket>("favorite-image-download", ticket) is { } favorite)
+        {
+            using var unit = units.Begin(requiresNew: false, isTransactional: false);
+            var user = await users.GetSessionStateAsync(favorite.Viewer, cancellationToken);
+            await unit.CompleteAsync(cancellationToken);
+            if (favorite.ExpiresAt <= DateTime.UtcNow || user is null || user.IsSuspendedAt(DateTime.UtcNow) ||
+                ReadOwnedImage(favorite.Viewer, favorite.Reference) is not { } image ||
+                storage.Open(image.Category, image.Name) is not { } imageStream) return null;
+            return new MessageMediaDownload(imageStream, image.Category, image.Name);
+        }
         var payload = wire.ReadReference<MediaTicket>("message-download", ticket);
         if (payload is null || payload.ExpiresAt <= DateTime.UtcNow)
         {
@@ -99,6 +110,46 @@ public sealed class ProtectedMessageMedia(
             return null;
         }
         return new MessageMediaDownload(stream, asset.Category, asset.Name, asset.DownloadName);
+    }
+
+    public async Task<FavoriteImageMedia> SaveFavoriteImageAsync(Guid viewer, string reference, CancellationToken cancellationToken)
+    {
+        var image = ReadOwnedImage(viewer, reference);
+        if (image is null)
+        {
+            var source = ReadSource(reference, viewer);
+            image = source is null ? null : await ResolveSourceAsync(source, cancellationToken);
+        }
+        if (image?.Category != "images" || storage.Open(image.Category, image.Name) is not { } stream)
+            throw new NotFoundException("原图片已撤回或已清理，无法保存为表情");
+        await using (stream)
+        {
+            // Create an account-owned encrypted asset, independent of the source message.
+            var saved = await storage.SaveUploadAsync(viewer, "images", Path.GetExtension(image.Name), stream,
+                20 * 1024 * 1024, null, null, cancellationToken);
+            var owned = CreateUploadReference("images", saved.Name);
+            var link = CreateFavoriteLink(viewer, owned);
+            return new FavoriteImageMedia(owned, link.Url, link.ExpiresAt);
+        }
+    }
+
+    public Task<MessageMediaLink> RenewFavoriteImageAsync(Guid viewer, string reference, CancellationToken cancellationToken)
+    {
+        if (ReadOwnedImage(viewer, reference) is not { } image || storage.Open(image.Category, image.Name) is not { } stream)
+            throw new NotFoundException("收藏表情不可用");
+        stream.Dispose();
+        return Task.FromResult(CreateFavoriteLink(viewer, reference));
+    }
+
+    private MediaFile? ReadOwnedImage(Guid viewer, string reference) =>
+        ReadFile(reference) is { Category: "images" } image &&
+        image.Name.StartsWith(viewer.ToString("N") + "_", StringComparison.OrdinalIgnoreCase) ? image : null;
+
+    private MessageMediaLink CreateFavoriteLink(Guid viewer, string reference)
+    {
+        var expires = DateTime.UtcNow.Add(LinkLifetime);
+        return new MessageMediaLink("/api/messages/media/" + wire.ProtectReference("favorite-image-download",
+            new FavoriteTicket(viewer, reference, expires)), expires);
     }
 
     private async Task<MediaFile?> ResolveSourceAsync(MediaSource source, CancellationToken cancellationToken)
@@ -152,4 +203,5 @@ public sealed class ProtectedMessageMedia(
     private sealed record MediaFile(string Category, string Name, string? DownloadName = null);
     private sealed record MediaSource(Guid Viewer, Guid ConversationId, Guid MessageId);
     private sealed record MediaTicket(MediaSource Source, DateTime ExpiresAt);
+    private sealed record FavoriteTicket(Guid Viewer, string Reference, DateTime ExpiresAt);
 }

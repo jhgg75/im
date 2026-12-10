@@ -163,6 +163,7 @@ export default {
             }
         },
         paste(event) {
+            if (event.defaultPrevented) return;
             if ([...event.clipboardData?.items || []].some(item => item.kind === 'file')) return;
             event.preventDefault(); this.insertText((event.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n'));
         },

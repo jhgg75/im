@@ -177,6 +177,24 @@ public class MessagesController : ControllerBase
         return Protect("media", await _protectedMedia.RenewAsync(userId, request.Reference, cancellationToken));
     }
 
+    [HttpPost("favorite-images")]
+    [RequestSizeLimit(16384)]
+    public async Task<ApiResponse<ChatEnvelope>> SaveFavoriteImage(ChatEnvelope envelope, CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        var request = _wire.Open<MessageMediaRequest>(userId, "favorite-image", envelope);
+        return Protect("favorite-image", await _protectedMedia.SaveFavoriteImageAsync(userId, request.Reference, cancellationToken));
+    }
+
+    [HttpPost("favorite-images/link")]
+    [RequestSizeLimit(16384)]
+    public async Task<ApiResponse<ChatEnvelope>> RenewFavoriteImage(ChatEnvelope envelope, CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        var request = _wire.Open<MessageMediaRequest>(userId, "favorite-image", envelope);
+        return Protect("favorite-image", await _protectedMedia.RenewFavoriteImageAsync(userId, request.Reference, cancellationToken));
+    }
+
     [AllowAnonymous]
     [HttpGet("media/{ticket}")]
     [HttpHead("media/{ticket}")]

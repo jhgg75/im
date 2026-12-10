@@ -42,7 +42,11 @@ export default {
             this.started = true; if (!preserve) this.loaded = false; this.failed = false;
             const version = ++this.attempt;
             try {
-                const cached = this.cacheKey ? await resolveCachedImage({ key: this.cacheKey, url: this.src, createdAt: this.createdAt, conversationId: this.conversationId }) : null;
+                let cached = null;
+                if (this.cacheKey) {
+                    try { cached = await resolveCachedImage({ key: this.cacheKey, url: this.src, createdAt: this.createdAt, conversationId: this.conversationId }); }
+                    catch { /* A cache/decoder failure can still use the current protected server URL. */ }
+                }
                 if (this.disposed || version !== this.attempt) return;
                 if (cached) { this.width = cached.width; this.height = cached.height; }
                 this.resolved = cached?.dataUrl || this.src;

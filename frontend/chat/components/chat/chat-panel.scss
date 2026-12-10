@@ -9,6 +9,15 @@
     color: var(--wx-text);
 }
 
+.video-upload-bubble { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 4px; background: var(--wx-card); color: var(--wx-text-2); font-size: 12px; }
+.video-upload-bubble.mine { background: var(--wx-bubble-mine, #95ec69); color: var(--wx-text); }
+.video-progress-ring { width: 36px; height: 36px; padding: 3px; box-sizing: border-box; border-radius: 50%; }
+.video-progress-ring text { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; border-radius: 50%; background: var(--wx-card); color: var(--wx-text); font-size: 10px; }
+.video-upload-cancel { padding: 0 2px; margin: 0; font-size: 20px; color: inherit; background: transparent; line-height: 1; }
+.pending-video-card { display: flex; align-items: center; gap: 9px; max-width: 100%; margin: 6px 0; padding: 8px 10px; border-radius: 4px; border: 1px solid var(--wx-line); color: var(--wx-text); font-size: 12px; }
+.pending-video-card > text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pending-video-card button { margin: 0 0 0 auto; padding: 0 5px; background: transparent; color: var(--wx-text-2); font-size: 20px; }
+
 .file-drop-target { position: absolute; inset: 58px 12px 12px; z-index: 45; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border: 1px dashed var(--wx-text-3); border-radius: 8px; background: var(--wx-card); color: var(--wx-text); font-size: 17px; --ui-icon-size: 38px; }
 .file-drop-hint { color: var(--wx-text-3); font-size: 12px; }
 .file-drop-modal { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--wx-overlay); }

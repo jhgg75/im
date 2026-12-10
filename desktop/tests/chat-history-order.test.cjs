@@ -37,7 +37,7 @@ function fixture() {
         ensureBottomVisible() { this.scrollCount++; },
         getH5ScrollContainer: () => ({ clientHeight: 700 }),
         forceH5ScrollToBottom() { this.positionedWhileHidden = this.initialScrollPending; this.positionCount = (this.positionCount || 0) + 1; },
-        queueMarkAllRead() {}, stopVoicePlayback() {}, closeMentionResults() {}, closeMessageMenu() {},
+        queueMarkAllRead() {}, stopVoicePlayback() {}, clearVideoUploads() {}, closeMentionResults() {}, closeMessageMenu() {},
         captureNativeScrollState: () => null, beginHistoryPreserve() {}, finishHistoryPreserve() { this.finishCount++; },
         loadConversationDetail: async () => {}, loadInitialUnreadBoundary: async () => {}
     };
@@ -137,6 +137,16 @@ test('late group metadata preserves bottom alignment or the current reader ancho
         if (atBottom) assert.equal(state.positionCount, 1);
         else { assert.equal(state.positionCount || 0, 0); assert.equal(state.restoredAnchor, anchor); }
     }
+});
+
+test('a layout-driven scroll cannot cancel bottom following before delayed images have settled', () => {
+    const { state, options } = fixture();
+    Object.assign(state, { followingLatest: true, pendingScrollToBottom: true, viewportHeight: 500, composerHeight: 150,
+        shouldHoldHistoryPosition: () => false, reconcileInitialUnreadVisibility() {} });
+    state.updateScrollMetrics = options.methods.updateScrollMetrics.bind(state);
+    options.methods.handleNativeScroll.call(state, { target: { scrollHeight: 2200, scrollTop: 1000, clientHeight: 700 } });
+    assert.equal(state.pendingScrollToBottom, true, 'A content resize is not user intent to read history');
+    assert.equal(state.viewportHeight, 700, 'Bottom metrics use the actual scroll viewport');
 });
 
 test('a ready event does not reset the cursor of a history request already using the current lease', async () => {

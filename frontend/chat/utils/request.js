@@ -178,12 +178,17 @@ function buildAuthHeader(header = {}) {
 
 function rawRequest(options) {
     return new Promise((resolve, reject) => {
-        uni.request({
+        const { signal, ...parameters } = options;
+        if (signal?.aborted) return reject(new Error('上传已取消'));
+        const abort = () => { task.abort(); reject(new Error('上传已取消')); };
+        const task = uni.request({
             timeout: TIMEOUT,
-            ...options,
+            ...parameters,
             success: resolve,
-            fail: reject
+            fail: reject,
+            complete: () => signal?.removeEventListener('abort', abort)
         });
+        signal?.addEventListener('abort', abort, { once: true });
     });
 }
 
@@ -362,7 +367,8 @@ async function baseRequest({
     withAuth = true,
     retryOnUnauthorized = true,
     responseType = 'text',
-    timeout = TIMEOUT
+    timeout = TIMEOUT,
+    signal
 }) {
     const requestHeader = {
         'Content-Type': 'application/json',
@@ -385,9 +391,11 @@ async function baseRequest({
             data,
             header: requestHeader,
             responseType,
-            timeout
+            timeout,
+            signal
         });
     } catch (error) {
+        if (signal?.aborted) throw new Error('上传已取消');
         console.error('网络请求失败', error);
         throw new Error(normalizeNetworkError(error));
     }
@@ -411,6 +419,7 @@ async function baseRequest({
                 withAuth,
                 responseType,
                 timeout,
+                signal,
                 retryOnUnauthorized: false
             });
         } catch (error) {
@@ -552,10 +561,29 @@ export const request = {
         body.append(name, file, file.name || 'clipboard-image.png');
 
         const controller = new AbortController();
+        const abort = () => controller.abort();
+        if (options.signal?.aborted) throw new Error('上传已取消');
+        options.signal?.addEventListener('abort', abort, { once: true });
         const timer = setTimeout(() => controller.abort(), options.timeout || 180000);
         let response;
         try {
-            response = await fetch(url.startsWith('http') ? url : `${getBaseUrl()}${url}`, {
+            const target = url.startsWith('http') ? url : `${getBaseUrl()}${url}`;
+            response = options.onProgress && typeof XMLHttpRequest !== 'undefined' ? await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                const cancel = () => xhr.abort();
+                xhr.open('POST', target);
+                Object.entries(buildAuthHeader(options.header)).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+                xhr.upload.onprogress = event => {
+                    if (event.lengthComputable) options.onProgress(Math.min(file.size, Math.floor(event.loaded / event.total * file.size)), file.size);
+                };
+                const finish = callback => { controller.signal.removeEventListener('abort', cancel); callback(); };
+                xhr.onload = () => finish(() => resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, json: async () => JSON.parse(xhr.responseText) }));
+                xhr.onerror = () => finish(() => reject(new Error('文件上传失败，请检查网络')));
+                xhr.onabort = () => finish(() => reject(new Error('上传已取消')));
+                controller.signal.addEventListener('abort', cancel, { once: true });
+                if (controller.signal.aborted) return cancel();
+                xhr.send(body);
+            }) : await fetch(target, {
                 method: 'POST',
                 headers: buildAuthHeader(options.header),
                 body,
@@ -563,6 +591,8 @@ export const request = {
             });
         } catch (error) {
             clearTimeout(timer);
+            options.signal?.removeEventListener('abort', abort);
+            if (options.signal?.aborted) throw new Error('上传已取消');
             if (controller.signal.aborted) throw new Error('文件上传超时，请检查网络后重试');
             console.error('文件上传失败', error);
             throw new Error(normalizeNetworkError(error));
@@ -574,7 +604,7 @@ export const request = {
         } catch (error) {
             if (controller.signal.aborted) throw new Error('文件上传超时，请检查网络后重试');
             throw new Error('上传响应解析失败');
-        } finally { clearTimeout(timer); }
+        } finally { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }
 
         if (response.status === 401 && options.retryOnUnauthorized !== false) {
             try {

@@ -12,7 +12,7 @@ const day = value => {
 function webImageSize(bytes, mime) {
     let width = 0, height = 0;
     if (mime === 'image/webp' && bytes.length >= 30 && bytes.toString('ascii',0,4) === 'RIFF' &&
-        bytes.readUInt32LE(4) + 8 === bytes.length && bytes.toString('ascii',8,12) === 'WEBP' && bytes.readUInt32LE(16) <= bytes.length - 20) {
+        bytes.readUInt32LE(4) + 8 <= bytes.length && bytes.toString('ascii',8,12) === 'WEBP' && bytes.readUInt32LE(16) <= bytes.length - 20) {
         const chunk = bytes.toString('ascii',12,16);
         if (chunk === 'VP8X' && bytes.readUInt32LE(16) >= 10) {
             width = 1 + bytes.readUIntLE(24,3); height = 1 + bytes.readUIntLE(27,3);
@@ -21,7 +21,7 @@ function webImageSize(bytes, mime) {
         } else if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 1 && bytes[25] === 0x2a) {
             width = bytes.readUInt16LE(26) & 0x3fff; height = bytes.readUInt16LE(28) & 0x3fff;
         }
-    } else if (mime === 'image/gif' && bytes.length >= 14 && /^GIF8[79]a$/.test(bytes.toString('ascii',0,6)) && bytes.at(-1) === 0x3b) {
+    } else if (mime === 'image/gif' && bytes.length >= 14 && /^GIF8[79]a$/.test(bytes.toString('ascii',0,6))) {
         width = bytes.readUInt16LE(6); height = bytes.readUInt16LE(8);
     }
     return width > 0 && height > 0 && width <= 12000 && height <= 12000 && width * height <= 40000000 ? { width,height } : { width:0,height:0 };
@@ -317,15 +317,16 @@ function createDesktopChatCache({ root, safeStorage, fetch, getOrigin, nativeIma
                 const response=await fetch(target.href,{headers:cached?{Range:'bytes=0-0'}:{},redirect:'error',signal:AbortSignal.timeout(120000)});
                 if(!response.ok){await context.store.removeImage(key);throw Error('图片不可访问或已撤回');}
                 if(cached){await response.body?.cancel();stillActive(context);if(context.store.revision(conversationId)!==imageRevision)throw Error('原消息状态已变化');return {...cached,cacheHit:true};}
-                const mime=(response.headers.get('content-type')||'').split(';')[0];
-                if(!['image/png','image/jpeg','image/gif','image/webp'].includes(mime)) {await response.body?.cancel();throw Error('图片格式无效');}
+                const mime=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+                if(!['image/png','image/jpeg','image/gif','image/webp'].includes(mime)) {await response.body?.cancel();return null;}
                 const reader=response.body.getReader(),parts=[];let length=0;
                 while(true){const {done,value}=await reader.read();if(done)break; length+=value.length;if(length>20*1024*1024){await reader.cancel();throw Error('图片超过缓存上限');}parts.push(Buffer.from(value));}
                 stillActive(context);
                 const bytes=Buffer.concat(parts);
-                let size=nativeImage.createFromBuffer(bytes).getSize();
+                let size={width:0,height:0};
+                try { size=nativeImage.createFromBuffer(bytes).getSize(); } catch { /* The renderer has additional animated/image decoders. */ }
                 if(!size.width||!size.height)size=webImageSize(bytes,mime);
-                if(!size.width||!size.height)throw Error('图片无法解析');
+                if(!size.width||!size.height)return null;
                 cached={dataUrl:`data:${mime};base64,${bytes.toString('base64')}`,width:size.width,height:size.height};
                 const saved=await context.store.putImage(key,createdAt,cached,conversationId,imageRevision);stillActive(context);if(!saved)throw Error('原消息状态已变化');return {...cached,cacheHit:false};
                 } finally {release();}

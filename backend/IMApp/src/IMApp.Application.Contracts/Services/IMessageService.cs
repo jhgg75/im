@@ -10,6 +10,7 @@ namespace IMApp.Application.Services;
 public interface IMessageService : IApplicationService
 {
     Task<MessageResponse> SendAsync(Guid currentUserId, SendMessageRequest request, CancellationToken cancellationToken = default);
+    Task<UploadProgressAudience> PrepareUploadProgressAsync(Guid currentUserId, UploadProgressRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> RecallAsync(Guid currentUserId, RecallMessageRequest request, CancellationToken cancellationToken = default);
     Task<OperationResult> MarkAsReadAsync(Guid currentUserId, MarkMessagesAsReadRequest request, CancellationToken cancellationToken = default);
     Task<MessageListResponse> GetHistoryAsync(Guid currentUserId, GetHistoryMessagesRequest request, CancellationToken cancellationToken = default);

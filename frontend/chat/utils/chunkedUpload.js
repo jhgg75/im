@@ -35,10 +35,10 @@ function checkProgress(progress, size, partSize) {
     }
 }
 
-export async function uploadInParts(file, asFile, { contentType, onProgress, isActive = () => true } = {}) {
+export async function uploadInParts(file, asFile, { contentType, onProgress, signal, isActive = () => true } = {}) {
     const scope = currentScope();
     const ensureActive = () => {
-        if (!isActive()) throw Error('文件发送已取消');
+        if (signal?.aborted || !isActive()) throw Error('文件发送已取消');
         if (!scope || scope !== currentScope()) throw Error('账号已切换，请重新选择文件');
     };
     let session = sessions.get(file);
@@ -49,7 +49,7 @@ export async function uploadInParts(file, asFile, { contentType, onProgress, isA
     const start = () => request.post(UPLOAD_ROUTE, {
         uploadId: session.id, fileName: file.name || 'attachment.bin', contentType: contentType || file.type,
         size: file.size, asFile
-    });
+    }, { signal });
     let progress = await retryTransient(start, ensureActive);
     const partSize = progress?.partSize;
     checkProgress(progress, file.size, partSize);
@@ -60,13 +60,13 @@ export async function uploadInParts(file, asFile, { contentType, onProgress, isA
         const part = progress.nextPart;
         const bytes = await file.slice(progress.receivedBytes, progress.receivedBytes + partSize).arrayBuffer();
         progress = await retryTransient(() => request.put(`${route}/${part}`, bytes, {
-            header: { 'Content-Type': 'application/octet-stream' }, timeout: 120_000
+            header: { 'Content-Type': 'application/octet-stream' }, timeout: 120_000, signal
         }), ensureActive);
         checkProgress(progress, file.size, partSize);
         if (progress.nextPart <= part) throw Error('服务器未确认分片，请重试');
         onProgress?.(progress.receivedBytes, file.size);
     }
-    const envelope = await retryTransient(() => request.post(`${route}/complete`, {}, { timeout: 600_000 }), ensureActive);
+    const envelope = await retryTransient(() => request.post(`${route}/complete`, {}, { timeout: 600_000, signal }), ensureActive);
     ensureActive();
     const upload = await openChatEnvelope('upload', envelope);
     if (!upload?.mediaReference || upload.fileSize !== file.size) throw Error('文件校验失败，请重新上传');
