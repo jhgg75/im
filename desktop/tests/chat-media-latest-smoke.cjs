@@ -32,9 +32,9 @@ const { _electron: electron } = require('playwright');
     const videoRequests = [];
     const posterResponses = [];
     let nextDownload;
-    function holdNextDownload() {
+    function holdNextDownload(afterBytes = 32000) {
         const gate = Promise.withResolvers();
-        nextDownload = gate;
+        nextDownload = { ...gate, afterBytes };
         return gate.resolve;
     }
     async function api(actor, route, body, method = body ? 'POST' : 'GET') {
@@ -84,7 +84,7 @@ const { _electron: electron } = require('playwright');
                             const throttle = new Transform({ transform(chunk, encoding, done) {
                                 sent += chunk.length;
                                 this.push(chunk);
-                                if (sent >= 32000) gate.promise.then(() => done(), done);
+                                if (sent >= gate.afterBytes) gate.promise.then(() => done(), done);
                                 else done();
                             } });
                             response.writeHead(remote.statusCode, remote.headers);
@@ -377,7 +377,7 @@ const { _electron: electron } = require('playwright');
         await localVideo.scrollIntoViewIfNeeded();
         await localVideo.locator('.video-card.with-poster').waitFor();
         const largePreview = await localVideo.locator('.video-card.with-poster').boundingBox();
-        const releaseLarge = holdNextDownload();
+        const releaseLarge = holdNextDownload(4 * 1024 * 1024);
         await localVideo.getByRole('button', { name: '播放视频', exact: true }).click();
         await waitForTransfer();
         await checkDownloadLayout(localVideo, largePreview, 'download-large-video.png');
