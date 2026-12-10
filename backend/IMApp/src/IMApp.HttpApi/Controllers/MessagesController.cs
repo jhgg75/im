@@ -198,6 +198,27 @@ public class MessagesController : ControllerBase
     }
 
     [AllowAnonymous]
+    [HttpGet("media/{ticket}/poster")]
+    public async Task<IActionResult> VideoPoster(string ticket, [FromServices] IVideoPosterStore posters, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        var source = await _protectedMedia.OpenAsync(ticket, cancellationToken);
+        if (source is null) return NotFound();
+        await source.Stream.DisposeAsync();
+        if (source.Category != "videos") return NotFound();
+        if (posters.Open(source.Name) is { } cached) return File(cached, "image/jpeg");
+
+        if (!await posters.GenerateAsync(source.Name, cancellationToken)) return NotFound();
+        // A recall or membership change can arrive while the decoder is running.
+        var current = await _protectedMedia.OpenAsync(ticket, cancellationToken);
+        if (current is null) return NotFound();
+        await current.Stream.DisposeAsync();
+        return current.Category == "videos" && current.Name == source.Name && posters.Open(source.Name) is { } poster
+            ? File(poster, "image/jpeg") : NotFound();
+    }
+
+    [AllowAnonymous]
     [HttpGet("media/{ticket}")]
     [HttpHead("media/{ticket}")]
     public async Task<IActionResult> Download(string ticket, CancellationToken cancellationToken)

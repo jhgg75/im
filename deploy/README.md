@@ -1,5 +1,7 @@
 # HTTP 试用部署
 
+聊天视频的封面由 API 服务使用 FFmpeg 从原视频生成，随原消息执行权限校验，缩略图写入加密媒体目录。两种 API 镜像均固定 Debian Bookworm 的 `ffmpeg` 软件包版本，构建参数为 `IM_FFMPEG_VERSION`。非容器开发环境可通过 `VideoPosters__FfmpegPath` 指定本机 FFmpeg 可执行文件。Debian 构建的许可及源代码信息见包内 `/usr/share/doc/ffmpeg/copyright` 和 [Debian FFmpeg 源码包](https://packages.debian.org/source/bookworm/ffmpeg)。
+
 常规 `docker-compose.yml` 继续要求 HTTPS。用户明确要求暂不使用证书时，单独使用本目录的 HTTP 试用配置。此模式的密码、令牌和消息密钥传输没有 TLS 保护，只使用测试账号和测试内容。浏览器系统通知、麦克风等依赖安全上下文的能力可能不可用。
 
 在仓库根目录执行（将地址替换成实际地址，端口与 `IM_HTTP_PORT` 保持一致）：

@@ -14,8 +14,10 @@ RUN dotnet restore backend/IMApp/src/IMApp.HttpApi.Host/IMApp.HttpApi.Host.cspro
 COPY backend/IMApp/src ./backend/IMApp/src
 RUN dotnet publish backend/IMApp/src/IMApp.HttpApi.Host/IMApp.HttpApi.Host.csproj -c Release -o /app/publish --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim AS runtime
 WORKDIR /app
+ARG IM_FFMPEG_VERSION=7:5.1.9-0+deb12u1
+RUN apt-get update && apt-get install -y --no-install-recommends "ffmpeg=${IM_FFMPEG_VERSION}" && rm -rf /var/lib/apt/lists/*
 
 ENV ASPNETCORE_URLS=http://+:8080
 ENV ASPNETCORE_ENVIRONMENT=Production
