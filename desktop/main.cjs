@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen, clipboard, ClipboardItem } = require('electron');
-const { createVideoClipboard } = require('./video-clipboard.cjs');
-const videoClipboard = createVideoClipboard(clipboard);
+const { createFileClipboard } = require('./file-clipboard.cjs');
+const fileClipboard = createFileClipboard(clipboard);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -100,13 +100,21 @@ function createChatWindow() {
         window.webContents.send('chat:focused');
     });
     const contents = window.webContents;
-    contents.on('before-input-event', (_event, input) => {
+    contents.on('before-input-event', (event, input) => {
         const paste = input.type === 'keyDown' && !input.isAutoRepeat &&
             ((input.control && !input.alt && input.key.toLowerCase() === 'v') || (input.shift && input.key === 'Insert'));
         if (!paste || !window?.isFocused() || !isSameOrigin(contents.getURL(), activeOrigin)) return;
-        void videoClipboard.read().then(value => {
-            if (value && !contents.isDestroyed() && window?.isFocused() && isSameOrigin(contents.getURL(), activeOrigin)) contents.send('chat:paste-video', value);
-        }).catch(() => { /* A stale or unavailable clipboard file is not a chat failure. */ });
+        event.preventDefault();
+        const origin = activeOrigin;
+        const url = contents.getURL();
+        void fileClipboard.read().catch(() => null).then(selection => {
+            if (contents.isDestroyed() || !window?.isFocused() || origin !== activeOrigin || url !== contents.getURL()) {
+                selection?.files?.forEach(file => fileClipboard.release(file.id));
+                return;
+            }
+            if (selection) contents.send('chat:paste-files', selection);
+            else contents.paste();
+        });
     });
     contents.on('page-title-updated', event => { event.preventDefault(); BrowserWindow.fromWebContents(contents)?.setTitle(''); });
     contents.setWindowOpenHandler(({ url }) => {
@@ -408,11 +416,11 @@ else {
             connectionWindow?.setBackgroundColor(dark ? '#1e1e1f' : '#f5f5f5');
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
-        ipcMain.handle('chat:copied-video-part', (event, id, start, end) => {
-            if (!trustedChatSender(event)) throw Error('无效的视频请求');
-            return videoClipboard.part(id, start, end);
+        ipcMain.handle('chat:copied-file-part', (event, id, start, end) => {
+            if (!trustedChatSender(event)) throw Error('无效的文件请求');
+            return fileClipboard.part(id, start, end);
         });
-        ipcMain.on('chat:release-copied-video', (event, id) => { if (trustedChatSender(event)) videoClipboard.release(id); });
+        ipcMain.on('chat:release-copied-file', (event, id) => { if (trustedChatSender(event)) fileClipboard.release(id); });
         ipcMain.handle('chat:copy-video-reference', async (event, value) => {
             if (!trustedChatSender(event) || !window.isFocused() || !value ||
                 typeof value.reference !== 'string' || !/^media1\.[\w-]{1,2048}$/.test(value.reference) ||

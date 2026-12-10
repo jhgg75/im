@@ -4,14 +4,14 @@
         <view v-if="fileDragDepth > 0 && isDesktopLayout" class="file-drop-target" aria-hidden="true">
             <UiIcon name="folder" /><text>{{ $ui('松开发送文件') }}</text><text class="file-drop-hint">{{ $ui('发送前可确认文件和接收对象') }}</text>
         </view>
-        <view v-if="droppedFiles.length && isDesktopLayout" class="file-drop-modal" @keydown.esc.stop="cancelDroppedFiles" @click.self="cancelDroppedFiles">
+        <view v-if="droppedFiles.length" class="file-drop-modal" @keydown.esc.stop="cancelDroppedFiles" @click.self="cancelDroppedFiles">
             <view class="file-drop-dialog" role="dialog" aria-modal="true" aria-labelledby="drop-files-title" tabindex="-1">
                 <text id="drop-files-title" class="file-drop-title">{{ $ui('发送文件') }}</text>
                 <text class="file-drop-recipient">{{ $ui('发送给：{n0}', { n0: (chatTitle) }) }}</text>
                 <view class="file-drop-list">
                     <view v-for="(entry, index) in droppedFiles" :key="index" class="file-drop-entry">
                         <UiIcon name="folder" /><view class="file-drop-meta"><text class="file-drop-name">{{ entry.file.name }}</text><text class="file-drop-hint">{{ formatFileSize(entry.file.size) }} · {{ entry.status === 'sent' ? $ui('已发送') : entry.status === 'sending' ? $ui('发送中…') : entry.status === 'failed' ? $ui('发送失败，可重试') : $ui('待发送') }}</text></view>
-                        <button v-if="!dropSending && entry.status !== 'sent'" class="file-drop-remove" :aria-label="$ui('移除 {n0}', { n0: (entry.file.name) })" @click="droppedFiles.splice(index, 1)">×</button>
+                        <button v-if="!dropSending && entry.status !== 'sent'" class="file-drop-remove" :aria-label="$ui('移除 {n0}', { n0: (entry.file.name) })" @click="removeDroppedFile(index)">×</button>
                     </view>
                 </view>
                 <text v-if="dropError" class="file-drop-error" role="alert">{{ $ui(dropError) }}</text>
@@ -138,6 +138,15 @@
                                         @error="ensureMediaLink(item)"
                                         @tap.stop="previewImageMessage(item)"
                                     />
+                                    <!-- #ifdef H5 -->
+                                    <ChatVideoPlayer
+                                        v-else-if="Number(item.type) === 5"
+                                        :active="active && !disposed"
+                                        :expires-at="item.mediaExpiresAt"
+                                        :resolve-source="force => resolveVideoSource(item, force)"
+                                    />
+                                    <!-- #endif -->
+                                    <!-- #ifndef H5 -->
                                     <video
                                         v-else-if="Number(item.type) === 5"
                                         class="message-video"
@@ -146,6 +155,7 @@
                                         object-fit="contain"
                                         @error="ensureMediaLink(item)"
                                     />
+                                    <!-- #endif -->
                                     <template v-else-if="Number(item.type) === 4">
                                         <!-- #ifdef H5 -->
                                         <!-- Native HTML preserves KeyboardEvent.key; uni-view normalizes it away. -->
@@ -504,7 +514,7 @@
 
             <view class="composer-inner">
                 <!-- #ifdef H5 -->
-                <view v-if="pendingVideo" class="pending-video-card"><UiIcon name="file" /><text>{{ pendingVideo.file?.name || $ui('已复制的视频') }}</text><button :disabled="mediaSending" :aria-label="$ui('移除视频')" @click="pendingVideo = null">×</button></view>
+                <view v-if="pendingVideo" class="pending-video-card"><UiIcon name="file" /><text>{{ pendingVideo.file?.name || $ui('已复制的视频') }}</text><button :disabled="mediaSending" :aria-label="$ui('移除视频')" @click="clearPendingVideo">×</button></view>
                 <view v-if="pendingImages.length" class="pasted-image-list" :aria-label="$ui('待发送图片')">
                     <view v-for="(image, index) in pendingImages" :key="image.url" class="pasted-image">
                         <image :src="image.url" mode="aspectFit" />
@@ -658,6 +668,8 @@ import StickerPanel from '@/components/StickerPanel.vue';
 import StickerLibraryDialog from '@/components/StickerLibraryDialog.vue';
 // #ifdef H5
 import ChatComposerInput from './ChatComposerInput.vue';
+import ChatVideoPlayer from './ChatVideoPlayer.vue';
+import { copiedDesktopFile } from '@/utils/clipboardFiles.js';
 // #endif
 import { emojiList, canonicalEmoji, preloadEmojiAssets } from '@/utils/emoji.js';
 import { desktopSendShortcut } from '@/utils/desktopPreferences.js';
@@ -666,7 +678,7 @@ import UserProfilePopover from '@/components/UserProfilePopover.vue';
 // #endif
 import { subscribeWebLayout } from '@/utils/webLayout.js';
 import signalr from '@/utils/signalr.js';
-import { videoContentType, readVideoDuration, readVideoClipboard, copyVideoReference, createVideoUploadJob, nativeVideoFile } from '@/utils/videoMessage.js';
+import { videoContentType, readVideoDuration, readVideoClipboard, copyVideoReference, createVideoUploadJob } from '@/utils/videoMessage.js';
 import { markRaw } from 'vue';
 import { contactApi, conversationApi, messageApi } from '@/utils/api.js';
 import { createClientMessageId, getMessageOutbox } from '@/utils/messageOutbox.js';
@@ -693,6 +705,7 @@ export default {
         StickerLibraryDialog,
         // #ifdef H5
         ChatComposerInput,
+        ChatVideoPlayer,
         // #endif
         // #ifdef H5
         UserProfilePopover, DesktopResizeHandle
@@ -1078,7 +1091,7 @@ export default {
                 this.clearVideoUploads();
                 this.stopVoicePlayback();
                 this.fileDragDepth = 0;
-                if (!this.dropSending) this.droppedFiles = [];
+                if (!this.dropSending) this.clearDroppedFiles();
                 this.profilePopover = null;
                 this.closeMessageMenu();
                 this.closeMoreSheet();
@@ -1131,7 +1144,7 @@ export default {
         this.loadFavoriteMessages();
         this.loadRecentEmojis();
         this.initVoiceRecorder();
-        this.bindPasteImage();
+        this.bindPasteFiles();
         this.bindPopoverDismiss();
         this.bindKeyboardEvents();
         // #ifdef H5
@@ -1154,7 +1167,9 @@ export default {
     beforeUnmount() {
         this.clearVideoUploads();
         clearInterval(this.videoUploadSweep);
-        this.stopNativeVideoPaste?.();
+        this.stopNativeFilePaste?.();
+        this.clearDroppedFiles();
+        this.clearPendingVideo();
         clearTimeout(this.historySkeletonTimer);
         // #ifdef H5
         this.pendingImages.forEach(image => URL.revokeObjectURL(image.url));
@@ -1210,7 +1225,7 @@ export default {
             clearInterval(this.recordTimer);
         }
 
-        this.unbindPasteImage();
+        this.unbindPasteFiles();
         // #ifdef H5
         if (this.popoverPointerHandler) {
             document.removeEventListener('pointerdown', this.popoverPointerHandler, true);
@@ -1293,16 +1308,8 @@ export default {
                 if (!hasFiles(event)) return;
                 event.preventDefault(); reset();
                 if (!this.isDesktopLayout || !this.active || this.disposed) return;
-                if (this.sending || this.droppedFiles.length) return showToast('请先完成当前文件发送');
-                if (this.speechRestriction) return showToast(this.speechRestriction);
                 if (Array.from(event.dataTransfer.items || []).some(item => item.webkitGetAsEntry?.()?.isDirectory)) return showToast('暂不支持文件夹，请先压缩后发送');
-                const files = Array.from(event.dataTransfer.files || []);
-                if (!files.length) return;
-                if (files.length > 10) return showToast('一次最多发送 10 个文件');
-                if (files.some(file => !file.size)) return showToast('不能发送空文件');
-                this.showEmojiPanel = false; this.dropError = '';
-                this.droppedFiles = files.map(file => ({ file, status: 'pending' }));
-                this.$nextTick(() => root.querySelector('.file-drop-dialog')?.focus({ preventScroll: true }));
+                this.queueDroppedFiles(Array.from(event.dataTransfer.files || []));
             };
             for (const [name, handler] of [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop]]) root.addEventListener(name, handler);
             document.addEventListener('dragover', preventNavigation);
@@ -1314,9 +1321,33 @@ export default {
             };
             // #endif
         },
+        queueDroppedFiles(files) {
+            if (!files.length) return false;
+            if (this.sending || this.droppedFiles.length) { showToast('请先完成当前文件发送'); return false; }
+            if (this.speechRestriction) { showToast(this.speechRestriction); return false; }
+            if (files.length > 10) { showToast('一次最多发送 10 个文件'); return false; }
+            if (files.some(file => !file.size)) { showToast('不能发送空文件'); return false; }
+            this.showEmojiPanel = false;
+            this.dropError = '';
+            this.droppedFiles = files.map(file => ({ file, status: 'pending' }));
+            // #ifdef H5
+            this.$nextTick(() => this.$el.querySelector('.file-drop-dialog')?.focus({ preventScroll: true }));
+            // #endif
+            return true;
+        },
+        removeDroppedFile(index) {
+            this.droppedFiles.splice(index, 1)[0]?.file.release?.();
+            if (!this.droppedFiles.length) this.restoreComposerFocus();
+        },
+        clearDroppedFiles() {
+            this.droppedFiles.forEach(entry => entry.file.release?.());
+            this.droppedFiles = [];
+            this.dropError = '';
+        },
         cancelDroppedFiles() {
             if (this.dropSending) return;
-            this.droppedFiles = []; this.dropError = ''; this.restoreComposerFocus();
+            this.clearDroppedFiles();
+            this.restoreComposerFocus();
         },
         async sendDroppedFiles() {
             if (this.dropSending || this.sending || this.speechRestriction) return;
@@ -1330,8 +1361,9 @@ export default {
                     const sent = await this.sendFileMessage(entry.file);
                     entry.status = sent ? 'sent' : 'failed';
                     if (!sent) { this.dropError = '发送未完成，请重试剩余文件'; break; }
+                    entry.file.release?.();
                 }
-                if (this.droppedFiles.every(entry => entry.status === 'sent')) this.droppedFiles = [];
+                if (this.droppedFiles.every(entry => entry.status === 'sent')) this.clearDroppedFiles();
             } finally { this.dropSending = false; }
         },
         saveComposerHeight() {
@@ -1797,41 +1829,45 @@ export default {
             }
         },
 
-        bindPasteImage() {
+        bindPasteFiles() {
             // #ifdef H5
             if (typeof window === 'undefined') {
                 return;
             }
 
             this.pasteHandler = (event) => {
-                if (!this.active || (this.embedded && !this.$el.contains(document.activeElement))) {
+                if (!this.active || this.disposed || (this.embedded && !this.$el.contains(document.activeElement))) {
                     return;
                 }
 
-                const items = Array.from(event.clipboardData?.items || []);
                 const copiedVideo = readVideoClipboard(event.clipboardData?.getData('text/html'), location.origin, this.currentUserId);
                 if (copiedVideo) { event.preventDefault(); this.queueVideo(copiedVideo); return; }
-                const video = Array.from(event.clipboardData?.files || []).find(videoContentType) || items.filter(item => item.kind === 'file').map(item => item.getAsFile()).find(videoContentType);
-                if (video) { event.preventDefault(); this.queueVideo({ file: video }); return; }
-                const imageItem = items.find((item) => item.type?.startsWith('image/'));
-                const file = imageItem?.getAsFile?.();
-                if (!file) {
-                    return;
-                }
-
+                const clipboard = event.clipboardData;
+                const files = clipboard?.files?.length ? Array.from(clipboard.files)
+                    : Array.from(clipboard?.items || []).filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
+                if (!files.length) return;
                 event.preventDefault();
-                this.queueClipboardImage(file);
+                if (files.length === 1 && videoContentType(files[0])) this.queueVideo({ file: files[0] });
+                else if (files.every(file => file.type?.startsWith('image/'))) files.forEach(this.queueClipboardImage);
+                else this.queueDroppedFiles(files);
             };
 
             window.addEventListener('paste', this.pasteHandler, { passive: false, capture: true });
-            this.stopNativeVideoPaste = window.imDesktop?.onPasteVideo?.(async value => {
+            const receive = ({ files, error }) => {
                 if (!this.active || this.disposed || !this.$el.contains(document.activeElement)) return;
-                try { const file = await nativeVideoFile(value); if (this.active && !this.disposed) this.queueVideo({ file: markRaw(file) }); } catch (error) { showToast(error.message || '读取视频失败'); }
-            });
+                if (error) { showToast(error); return; }
+                const selected = files.map(value => markRaw(copiedDesktopFile(value)));
+                const queued = selected.length === 1 && videoContentType(selected[0])
+                    ? this.queueVideo({ file: selected[0] })
+                    : this.queueDroppedFiles(selected);
+                if (!queued) selected.forEach(file => file.release());
+            };
+            this.stopNativeFilePaste = window.imDesktop?.onPasteFiles?.(receive)
+                || window.imDesktop?.onPasteVideo?.(file => receive({ files: [file] }));
             // #endif
         },
 
-        unbindPasteImage() {
+        unbindPasteFiles() {
             // #ifdef H5
             if (typeof window !== 'undefined' && this.pasteHandler) {
                 window.removeEventListener('paste', this.pasteHandler, { capture: true });
@@ -1850,12 +1886,22 @@ export default {
             // #endif
         },
 
+        clearPendingVideo() {
+            this.pendingVideo?.file?.release?.();
+            this.pendingVideo = null;
+        },
+
         queueVideo(video) {
-            if (this.sending || this.speechRestriction || this.disposed) return;
-            if (video.file && (!video.file.size || video.file.size > Number.MAX_SAFE_INTEGER)) return showToast('视频文件大小无效');
+            if (this.sending || this.speechRestriction || this.disposed) return false;
+            if (video.file && (!video.file.size || video.file.size > Number.MAX_SAFE_INTEGER)) {
+                showToast('视频文件大小无效');
+                return false;
+            }
+            this.clearPendingVideo();
             this.pendingVideo = video;
             this.showEmojiPanel = false;
             this.restoreComposerFocus();
+            return true;
         },
 
         handleVideoUploadProgress(value) {
@@ -2130,7 +2176,7 @@ export default {
                 }
                 if (video && !this.disposed && this.active && conversationId === this.conversationId) {
                     await this.uploadVideo(video);
-                    if (this.pendingVideo === video) this.pendingVideo = null;
+                    if (this.pendingVideo === video) this.clearPendingVideo();
                 }
             } catch (error) {
                 console.error('发送消息失败', error);
@@ -2749,6 +2795,7 @@ export default {
                 let dimensions = {};
                 // A dropped File can have an empty MIME type. Match the supported extension before upload.
                 if (messageType === 2) {
+                    file = file.toFile ? await file.toFile() : file;
                     mediaUrl = URL.createObjectURL(file);
                     dimensions = await this.readImageDimensions(mediaUrl);
                 }
@@ -4295,6 +4342,12 @@ export default {
                 });
             }
             return item.pendingMediaLink;
+        },
+
+        async resolveVideoSource(item, force) {
+            if (!this.active || this.disposed || item.recalledAt) return '';
+            if (!item.mediaReference) return item.content || '';
+            return await this.ensureMediaLink(item, { force, minimumValidityMs: 60000 }) ? item.content : '';
         },
 
         stopVoicePlayback() {

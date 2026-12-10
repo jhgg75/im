@@ -16,6 +16,6 @@ for (const entry of entries) {
 const output = JSON.stringify({ sourceHash: signature.digest('hex'), images }) + '\n';
 const target = path.join(root, 'utils/wechatEmojiAssets.json');
 if (process.argv.includes('--check')) {
-    if (fs.readFileSync(target, 'utf8') !== output) throw Error('Classic emoji assets are outdated; run npm run build:emoji');
+    if (fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n') !== output) throw Error('Classic emoji assets are outdated; run npm run build:emoji');
 } else fs.writeFileSync(target, output);
 console.log('PASS: embedded ' + entries.length + ' original classic emoji (' + total + ' PNG bytes); panel needs no individual image requests');

@@ -72,6 +72,7 @@ async function uploadChatFile(file, asFile, options = {}) {
     if (file.size > CHUNKED_UPLOAD_THRESHOLD && (asFile || contentType.startsWith('video/'))) {
         return uploadInParts(file, asFile, options);
     }
+    if (file.toFile) file = await file.toFile();
     if (contentType && file.type !== contentType) file = new File([file], file.name, { type: contentType });
     const account = () => `${getBaseUrl()}:${getUserInfo()?.id || getUserInfo()?.userId || ''}`;
     const identity = account();
