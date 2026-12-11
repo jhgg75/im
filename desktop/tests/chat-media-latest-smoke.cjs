@@ -3,10 +3,18 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
 const { Transform } = require('node:stream');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn, execFile, execFileSync } = require('node:child_process');
+const { promisify } = require('node:util');
 const { randomBytes, createCipheriv, createDecipheriv, createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { _electron: electron } = require('playwright');
+
+async function pasteFromMenu(application, editor, position) {
+    const processId = await application.evaluate(() => process.pid);
+    const choose = promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive',
+        '-File', path.join(__dirname, 'choose-paste-menu.ps1'), String(processId), '粘贴'], { windowsHide: true, timeout: 20000 });
+    await Promise.all([choose, editor.click({ button: 'right', position })]);
+}
 
 (async () => {
     // MDN CC0 flower sample, pinned so the decoder test always uses the same bytes.
@@ -191,6 +199,24 @@ const { _electron: electron } = require('playwright');
         if (await page.locator('.new-message-pill').isVisible()) await page.locator('.new-message-pill').click();
         const draft = page.locator('.chat-composer-editor');
         await (await application.browserWindow(page)).evaluate(window => { window.show(); window.focus(); });
+        await draft.fill('替换');
+        await draft.press('Control+A');
+        await application.evaluate(async ({ clipboard, ClipboardItem }) => clipboard.write([new ClipboardItem({ 'text/plain': '右键粘贴\r\n🥹' })]));
+        await pasteFromMenu(application, draft, { x: 12, y: 12 });
+        await page.waitForFunction(() => document.querySelector('.chat-composer-editor')?.value === '右键粘贴\n🥹');
+        assert.equal(await peerPage.getByText('右键粘贴', { exact: false }).count(), 0);
+        await page.locator('.send-btn').click();
+        await peerPage.locator('.message-row').getByText('右键粘贴', { exact: false }).waitFor();
+        const peerImages = await peerPage.locator('.message-image').count();
+        await application.evaluate(async ({ clipboard, ClipboardItem }, base64) => clipboard.write([new ClipboardItem({
+            'image/png': new Blob([Buffer.from(base64, 'base64')], { type: 'image/png' })
+        })]), generated[0].data);
+        await pasteFromMenu(application, draft);
+        await page.locator('.pasted-image').waitFor();
+        assert.equal(await peerPage.locator('.message-image').count(), peerImages);
+        await page.locator('.send-btn').click();
+        await peerPage.waitForFunction(count => document.querySelectorAll('.message-image').length === count + 1, peerImages);
+        console.log('PASS UI: native right-click Paste replaces the selection and previews a screenshot; both wait for Send');
         await draft.focus();
         await page.evaluate(async () => {
             const sample = await (await fetch('/__qa/video.mp4')).arrayBuffer();
@@ -334,7 +360,7 @@ const { _electron: electron } = require('playwright');
         await fs.writeFile(ordinaryFile, ordinaryContents);
         await copyFile(ordinaryFile);
         await draft.focus();
-        await page.keyboard.press('Control+V');
+        await pasteFromMenu(application, draft);
         const confirmation = page.getByRole('dialog', { name: '发送文件', exact: true });
         await confirmation.getByText(path.basename(ordinaryFile), { exact: true }).waitFor();
         assert.equal(await peerPage.locator('.file-message').count(), 0, 'Pasting a file must not send it');
@@ -347,7 +373,7 @@ const { _electron: electron } = require('playwright');
         const ordinaryDownload = await fetch(new URL(ordinaryMessage.content, base));
         assert.equal(ordinaryDownload.status, 200);
         assert.deepEqual(Buffer.from(await ordinaryDownload.arrayBuffer()), ordinaryContents);
-        console.log('PASS UI: native Windows file copy and Ctrl+V queue an ordinary file, confirm the recipient, and preserve its bytes');
+        console.log('PASS UI: native Windows file copy and right-click Paste queue a file, confirm the recipient, and preserve its bytes');
         if (!process.env.IM_TEST_SKIP_LARGE_VIDEO) {
         const sample = Buffer.from(await page.evaluate(async () => {
             const data = new Uint8Array(await window.__qaVideo.arrayBuffer()); let text = ''; for (const byte of data) text += String.fromCharCode(byte); return btoa(text);
@@ -360,7 +386,7 @@ const { _electron: electron } = require('playwright');
             await fs.truncate(largeFile, sample.length + voidHeader.length + paddingSize);
         }
         await copyFile(largeFile);
-        await draft.focus(); await page.keyboard.press('Control+V'); await page.locator('.pending-video-card').waitFor();
+        await pasteFromMenu(application, draft); await page.locator('.pending-video-card').waitFor();
         assert.equal(await page.locator('.message-video').count(), 2);
         let interrupted = false;
         await page.route('**/api/messages/upload/chunks/*/1', async route => { if (!interrupted) { interrupted = true; await route.abort('failed'); } else await route.continue(); });

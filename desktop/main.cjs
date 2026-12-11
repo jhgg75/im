@@ -81,6 +81,20 @@ function showConnection(error = '') {
     connectionWindow.loadFile('connection.html');
 }
 
+function pasteChatClipboard(contents, url) {
+    const isTarget = () => !contents.isDestroyed() && window?.webContents === contents && window.isFocused() &&
+        contents.focusedFrame === contents.mainFrame && contents.getURL() === url && isSameOrigin(url, activeOrigin);
+    if (!isTarget()) return;
+    void fileClipboard.read().catch(() => null).then(selection => {
+        if (!isTarget()) {
+            selection?.files?.forEach(file => fileClipboard.release(file.id));
+            return;
+        }
+        if (selection) contents.send('chat:paste-files', selection);
+        else contents.paste();
+    });
+}
+
 function createChatWindow() {
     if (window && !window.isDestroyed()) return;
     activeAppearance = undefined;
@@ -105,18 +119,9 @@ function createChatWindow() {
     contents.on('before-input-event', (event, input) => {
         const paste = input.type === 'keyDown' && !input.isAutoRepeat &&
             ((input.control && !input.alt && input.key.toLowerCase() === 'v') || (input.shift && input.key === 'Insert'));
-        if (!paste || !window?.isFocused() || !isSameOrigin(contents.getURL(), activeOrigin)) return;
+        if (!paste || !window?.isFocused() || contents.focusedFrame !== contents.mainFrame || !isSameOrigin(contents.getURL(), activeOrigin)) return;
         event.preventDefault();
-        const origin = activeOrigin;
-        const url = contents.getURL();
-        void fileClipboard.read().catch(() => null).then(selection => {
-            if (contents.isDestroyed() || !window?.isFocused() || origin !== activeOrigin || url !== contents.getURL()) {
-                selection?.files?.forEach(file => fileClipboard.release(file.id));
-                return;
-            }
-            if (selection) contents.send('chat:paste-files', selection);
-            else contents.paste();
-        });
+        pasteChatClipboard(contents, contents.getURL());
     });
     contents.on('page-title-updated', event => { event.preventDefault(); BrowserWindow.fromWebContents(contents)?.setTitle(''); });
     contents.setWindowOpenHandler(({ url }) => {
@@ -417,6 +422,15 @@ else {
             window.setBackgroundColor(hasWindowMaterial ? '#00000000' : dark ? '#1e1e1f' : mode === 'wecom' ? '#f5f7fa' : '#ededed');
             if (process.platform === 'win32') window.setTitleBarOverlay({ color: hasWindowMaterial ? '#00000000' : dark ? '#252526' : mode === 'wecom' ? '#f5f7fa' : '#dcdde3', symbolColor: dark ? '#ddd' : '#333', height: 30 });
             connectionWindow?.setBackgroundColor(dark ? '#1e1e1f' : '#f5f5f5');
+        });
+        ipcMain.on('chat:composer-paste-menu', (event, language, x, y) => {
+            if (!trustedChatSender(event) || !window.isFocused() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+            const contents = event.sender;
+            const url = contents.getURL();
+            const label = language === 'en' ? 'Paste' : language === 'zh-Hant' ? '貼上' : '粘贴';
+            const menu = Menu.buildFromTemplate([{ label, click: () => pasteChatClipboard(contents, url) }]);
+            const zoom = contents.getZoomFactor();
+            menu.popup({ window, frame: event.senderFrame, x: Math.round(x * zoom), y: Math.round(y * zoom) });
         });
         ipcMain.handle('chat:can-read', (event) => !!trustedChatSender(event) && window.isVisible() && window.isFocused());
         ipcMain.handle('chat:copied-file-part', (event, id, start, end) => {

@@ -1,9 +1,9 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.57",
+  "version": "1.0.58",
   "description": "IM Windows 客户端",
   "desktopReleaseNotes": [
-    "视频下载进度、已下载大小和取消按钮完整显示在封面内，横屏和竖屏视频均保持原有比例。"
+    "聊天输入框支持右键粘贴文字、截图、视频和文件；粘贴后可检查内容，再点击发送。"
   ],
   "author": "IMApp",
   "private": true,

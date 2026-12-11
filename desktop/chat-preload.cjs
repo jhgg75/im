@@ -1,4 +1,14 @@
 const { contextBridge, ipcRenderer } = require('electron');
+
+document.addEventListener('contextmenu', event => {
+    const editor = event.target.closest?.('.chat-composer-editor, textarea.composer-input');
+    if (!event.isTrusted || event.defaultPrevented || !editor ||
+        !(editor.isContentEditable || (editor instanceof HTMLTextAreaElement && !editor.disabled && !editor.readOnly))) return;
+    event.preventDefault();
+    editor.focus({ preventScroll: true });
+    ipcRenderer.send('chat:composer-paste-menu', document.documentElement.lang, event.clientX, event.clientY);
+});
+
 contextBridge.exposeInMainWorld('imDesktop', {
     hasTitleBarOverlay: process.platform === 'win32',
     hasWindowMaterial: process.argv.includes('--im-window-material'),
