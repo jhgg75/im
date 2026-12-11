@@ -63,6 +63,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { translateUi } from '@/utils/i18n.js';
 
 import { friendRequestApi, contactApi } from '@/utils/api.js';
@@ -144,7 +145,7 @@ export default {
             return ({ 0: translateUi('等待通过'), 1: translateUi('已通过'), 2: translateUi('已拒绝'), 3: translateUi('已忽略') })[status] || translateUi('等待通过');
         },
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         },
         goBack() {
             uni.navigateBack();

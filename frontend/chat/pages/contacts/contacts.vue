@@ -221,7 +221,7 @@ import CopyableAccount from '@/components/CopyableAccount.vue';
 import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
 // #endif
 import { contactApi, conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
-import { formatProfileRegion } from '@/utils/userProfile.js';
+import { avatarInitial, formatProfileRegion } from '@/utils/userProfile.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 import signalr from '@/utils/signalr.js';
 import { syncTabBarBadges } from '@/utils/tabbar.js';
@@ -733,7 +733,7 @@ export default {
         },
 
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         }
     }
 };

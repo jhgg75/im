@@ -37,6 +37,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import UiIcon from '@/components/UiIcon.vue';
 import { conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
 import { showToast } from '@/utils/request.js';
@@ -63,7 +64,7 @@ export default {
         this.searchRequest += 1;
     },
     methods: {
-        avatarText(person) { return (person.nickname || person.username || '?').slice(0, 1).toUpperCase(); },
+        avatarText(person) { return avatarInitial(person.nickname || person.username).toUpperCase(); },
         closeDialog() { if (!this.submitting) this.$emit('close'); },
         invalidateSearch() {
             this.searchRequest += 1;

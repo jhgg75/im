@@ -1,6 +1,7 @@
 const list = document.getElementById('conversations');
 let signature = '';
-function initial(name) { return Array.from(name || '?')[0]; }
+const avatarSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+function initial(name) { return avatarSegmenter.segment(name || '?').containing(0).segment; }
 function picture(parent, url, name) {
     parent.textContent = initial(name);
     if (!url) return;

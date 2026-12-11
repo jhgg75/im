@@ -73,6 +73,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { translateUi } from '@/utils/i18n.js';
 
 import UiIcon from '@/components/UiIcon.vue';
@@ -150,7 +151,7 @@ export default {
             else this.loadContacts();
         },
         contactName(person) { return person.alias || person.nickname || person.username || translateUi('好友'); },
-        avatarText(name) { return Array.from(name || '?')[0].toUpperCase(); },
+        avatarText(name) { return avatarInitial(name).toUpperCase(); },
         matches(...values) {
             const keyword = this.keyword.trim().toLocaleLowerCase();
             return !keyword || values.some(value => String(value || '').toLocaleLowerCase().includes(keyword));

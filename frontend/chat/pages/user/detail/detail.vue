@@ -60,7 +60,7 @@ import { translateUi } from '@/utils/i18n.js';
 import { userApi, conversationApi, friendRequestApi } from '@/utils/api.js';
 import CopyableAccount from '@/components/CopyableAccount.vue';
 import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
-import { formatProfileRegion } from '@/utils/userProfile.js';
+import { avatarInitial, formatProfileRegion } from '@/utils/userProfile.js';
 import { getUserInfo, showToast } from '@/utils/request.js';
 
 export default {
@@ -172,7 +172,7 @@ export default {
             }
         },
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         },
         goBack() {
             uni.navigateBack();

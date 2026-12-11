@@ -172,6 +172,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { showActionSheet } from '@/utils/request.js';
 import { translateUi } from '@/utils/i18n.js';
 
@@ -831,7 +832,7 @@ export default {
         },
 
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         }
     }
 };

@@ -48,6 +48,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { showLoading } from '@/utils/request.js';
 // #ifdef H5
 import DesktopRailProfile from '@/components/DesktopRailProfile.vue';
@@ -182,7 +183,7 @@ export default {
         },
 
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         }
     }
 };

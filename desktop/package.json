@@ -1,9 +1,9 @@
 {
   "name": "imapp-desktop",
-  "version": "1.0.58",
+  "version": "1.0.59",
   "description": "IM Windows 客户端",
   "desktopReleaseNotes": [
-    "聊天输入框支持右键粘贴文字、截图、视频和文件；粘贴后可检查内容，再点击发送。"
+    "聊天图片支持右键复制，可粘贴到其他应用或聊天输入框。修复表情昵称在头像中显示问号的问题。"
   ],
   "author": "IMApp",
   "private": true,

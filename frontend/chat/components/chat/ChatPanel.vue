@@ -656,6 +656,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { showLoading, showModal, showActionSheet } from '@/utils/request.js';
 import { translateUi } from '@/utils/i18n.js';
 import { formatFileSize } from '@/utils/fileSize.js';
@@ -678,6 +679,7 @@ import VideoTransferProgress from './VideoTransferProgress.vue';
 import ChatComposerInput from './ChatComposerInput.vue';
 import ChatVideoPlayer from './ChatVideoPlayer.vue';
 import { copiedDesktopFile } from '@/utils/clipboardFiles.js';
+import { copyChatImage, readCopiedChatImage } from '@/utils/imageClipboard.js';
 // #endif
 import { emojiList, canonicalEmoji, preloadEmojiAssets } from '@/utils/emoji.js';
 import { desktopSendShortcut } from '@/utils/desktopPreferences.js';
@@ -1852,7 +1854,10 @@ export default {
                     return;
                 }
 
-                const copiedVideo = readVideoClipboard(event.clipboardData?.getData('text/html'), location.origin, this.currentUserId);
+                const html = event.clipboardData?.getData('text/html');
+                const copiedImage = readCopiedChatImage(html);
+                if (copiedImage) { event.preventDefault(); this.queueClipboardImage(copiedImage); return; }
+                const copiedVideo = readVideoClipboard(html, location.origin, this.currentUserId);
                 if (copiedVideo) { event.preventDefault(); this.queueVideo(copiedVideo); return; }
                 const clipboard = event.clipboardData;
                 const files = clipboard?.files?.length ? Array.from(clipboard.files)
@@ -2318,7 +2323,11 @@ export default {
                 }
                 actions.push({ id: 'profile', label: '查看资料', icon: 'person' });
             } else {
-                if ([1, 5].includes(Number(item.type))) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
+                let canCopy = [1, 5].includes(Number(item.type));
+                // #ifdef H5
+                if (Number(item.type) === 2 && item.mediaReference) canCopy = true;
+                // #endif
+                if (canCopy) actions.push({ id: 'copy', label: '复制', icon: 'copy' });
                 actions.push({ id: 'quote', label: '引用', icon: 'quote', disabled: !!this.speechRestriction });
                 if ([1, 2, 3, 5].includes(Number(item.type))) actions.push({ id: 'collect', label: '收藏', icon: 'favorites' });
                 if (Number(item.type) === 2) actions.push({ id: 'favorite', label: '添加到表情', icon: 'smile' });
@@ -2347,12 +2356,30 @@ export default {
             if (!context || (context.kind === 'message' && context.item.recalledAt)) return;
             const { item } = context;
             switch (action) {
-                case 'copy':
+                case 'copy': {
+                    // #ifdef H5
+                    const copyRequest = Symbol();
+                    this.latestCopyRequest = copyRequest;
+                    if (Number(item.type) === 2) {
+                        const conversation = this.conversationId;
+                        const inConversation = () => this.latestCopyRequest === copyRequest && this.active && !this.disposed && this.conversationId === conversation;
+                        const available = () => inConversation() && this.messages.some(message =>
+                            message.id === item.id && !message.recalledAt && !!message.mediaReference);
+                        try {
+                            await copyChatImage(item.mediaReference, available);
+                            if (available()) showToast('已复制');
+                        } catch (error) {
+                            if (inConversation()) showToast(error.name === 'NotAllowedError' ? '请允许浏览器复制图片后重试' : error.message || '复制失败，请重试');
+                        }
+                        break;
+                    }
+                    // #endif
                     if (Number(item.type) === 5) {
                         try { await copyVideoReference(item, location.origin, this.currentUserId, this.getMessageExtra(item).duration); showToast('已复制'); }
                         catch (error) { showToast(error.message || '复制失败'); }
                     } else uni.setClipboardData({ data: item.content });
                     break;
+                }
                 case 'quote':
                     if (!this.sending && !this.speechRestriction) {
                         this.replyingTo = item;
@@ -4531,7 +4558,7 @@ export default {
         },
 
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         },
 
         showTimestamp(message, index) {

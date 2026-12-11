@@ -31,7 +31,7 @@
                         <text v-else-if="!visiblePeople.length" class="audience-state">{{ keyword ? $ui('没有匹配的好友') : $ui('暂无可选择的好友') }}</text>
                         <button tabindex="0" v-for="person in visiblePeople" :key="person.userId" class="audience-person" role="checkbox" :aria-checked="isChosen(person.userId)" :disabled="!isChosen(person.userId) && chosen.length >= limit" @tap="togglePerson(person)">
                             <view class="audience-checkbox" :class="{ checked: isChosen(person.userId) }"><text v-if="isChosen(person.userId)">✓</text></view>
-                            <view class="audience-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ personName(person).slice(0, 1) }}</text></view><text class="audience-person-name">{{ personName(person) }}</text>
+                            <view class="audience-avatar"><image v-if="person.avatar" :src="person.avatar" mode="aspectFill" /><text v-else>{{ avatarInitial(personName(person)) }}</text></view><text class="audience-person-name">{{ personName(person) }}</text>
                         </button>
                         <view v-if="people.length" class="audience-pagination"><LoadingSkeleton v-if="loading" variant="inline" :rows="1" :label="$ui('正在加载更多好友')" /><button tabindex="0" v-else-if="loadError || hasMore" @tap="loadPeople(false)">{{ loadError ? $ui('加载失败，点击重试') : $ui('加载更多') }}</button></view>
                     </scroll-view>
@@ -49,6 +49,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { translateUi } from '@/utils/i18n.js';
 
 import UiIcon from '@/components/UiIcon.vue';
@@ -83,6 +84,7 @@ export default {
         // #endif
     },
     methods: {
+        avatarInitial,
         personName(person) { return person.alias || person.nickname || person.username || translateUi('好友'); },
         isChosen(id) { return this.chosen.some(person => person.userId === id); },
         openPicker(kind) {
