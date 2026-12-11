@@ -5,6 +5,17 @@ const path = require('node:path');
 const source = fs.readFileSync(path.resolve(__dirname, '../../frontend/chat/utils/avatarUrl.js'), 'utf8');
 const loaded = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
+test('avatar initials keep the first visible grapheme in modern and legacy browsers', async () => {
+    const profile = fs.readFileSync(path.resolve(__dirname, '../../frontend/chat/utils/userProfile.js'), 'utf8');
+    for (const environment of ['', 'const Intl = {};\n']) {
+        const { avatarInitial } = await import('data:text/javascript;base64,' + Buffer.from(environment + profile).toString('base64'));
+        for (const [name, initial] of [['🥚🥚', '🥚'], ['👩🏽‍💻你好', '👩🏽‍💻'], ['🇨🇳用户', '🇨🇳'],
+            ['👨‍👩‍👧‍👦家人', '👨‍👩‍👧‍👦'], ['e\u0301cho', 'e\u0301'], ['张三', '张'], ['alice', 'a'], ['', '?']]) {
+            assert.equal(avatarInitial(name), initial);
+        }
+    }
+});
+
 test('uploaded avatars follow the active service origin after HTTP to HTTPS or port changes', async () => {
     const { normalizeAvatarUrl } = await loaded;
     for (const avatar of ['http://192.0.2.1:8080/uploads/avatars/account_file.jpg',

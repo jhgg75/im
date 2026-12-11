@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, net, safeStorage, screen, clipboard, ClipboardItem, protocol } = require('electron');
-const { createFileClipboard } = require('./file-clipboard.cjs');
+const { createFileClipboard, writeChatImage } = require('./file-clipboard.cjs');
 const fileClipboard = createFileClipboard(clipboard);
 const fs = require('node:fs');
 const os = require('node:os');
@@ -438,6 +438,10 @@ else {
             return fileClipboard.part(id, start, end);
         });
         ipcMain.on('chat:release-copied-file', (event, id) => { if (trustedChatSender(event)) fileClipboard.release(id); });
+        ipcMain.handle('chat:copy-image', (event, png, dataUrl) => {
+            if (!trustedChatSender(event) || !window.isFocused() || event.sender.focusedFrame !== event.sender.mainFrame) throw Error('复制失败，请重试');
+            return writeChatImage(clipboard, ClipboardItem, png, dataUrl);
+        });
         ipcMain.handle('chat:copy-video-reference', async (event, value) => {
             if (!trustedChatSender(event) || !window.isFocused() || !value ||
                 typeof value.reference !== 'string' || !/^media1\.[\w-]{1,2048}$/.test(value.reference) ||

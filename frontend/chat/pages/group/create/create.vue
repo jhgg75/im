@@ -66,6 +66,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { translateUi } from '@/utils/i18n.js';
 
 import { contactApi, conversationApi } from '@/utils/api.js';
@@ -262,7 +263,7 @@ export default {
             return '#';
         },
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         },
         goBack() {
             uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/index/index' }) });

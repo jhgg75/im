@@ -168,6 +168,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { showModal } from '@/utils/request.js';
 import { translateUi } from '@/utils/i18n.js';
 
@@ -780,7 +781,7 @@ export default {
         },
 
         getAvatarText(title) {
-            return (title || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(title).toUpperCase();
         },
 
         formatPreview(item) {

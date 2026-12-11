@@ -12,7 +12,7 @@
                 <view v-else class="settings-account-row">
                     <button class="settings-avatar-button" role="button" tabindex="0" :aria-label="$ui('点击头像更换')" :title="$ui('更换头像')" :disabled="busy || profileLoading" @tap="chooseAvatar">
                         <image v-if="profile.avatar" class="settings-avatar" :src="profile.avatar" mode="aspectFill" />
-                        <text v-else class="settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text>
+                        <text v-else class="settings-avatar-placeholder">{{ profileInitial }}</text>
                     </button>
                     <view class="settings-account-name"><text>{{ profile.nickname || profile.username }}</text><CopyableAccount :account="profile.username || ''" label="" /><AccountProviderBadge :providers="profile.externalProviders || []" /></view>
                     <button class="settings-small-button rail-logout" role="button" tabindex="0" :disabled="busy || loggingOut" @tap="$emit('logout')">{{ loggingOut ? $ui('退出中…') : $ui('退出登录') }}</button>
@@ -20,7 +20,7 @@
                 <view v-if="profileError" class="settings-error" role="alert">{{ $ui(profileError) }}<button class="settings-text-button" role="button" tabindex="0" @tap="loadCurrentProfile">{{ $ui('重新加载') }}</button></view>
                 <view class="settings-row"><text>{{ $ui('个人资料') }}</text><button class="settings-small-button" role="button" tabindex="0" :disabled="busy || profileLoading" @tap="editingProfile ? cancelEdit() : beginEdit()">{{ editingProfile ? $ui('取消编辑') : $ui('编辑资料') }}</button></view>
                 <view v-if="editingProfile" class="settings-profile-form">
-                    <view class="settings-field settings-avatar-field"><text>{{ $ui('头像') }}</text><image v-if="profile.avatar" class="settings-edit-avatar" :src="profile.avatar" mode="aspectFill" /><text v-else class="settings-edit-avatar settings-avatar-placeholder">{{ (profile.nickname || profile.username || '?').slice(0, 1) }}</text><button class="settings-small-button settings-change-avatar" role="button" tabindex="0" :disabled="busy" @tap="chooseAvatar"><UiIcon name="image" /><text>{{ avatarUploading ? $ui('上传中…') : $ui('更换头像') }}</text></button></view>
+                    <view class="settings-field settings-avatar-field"><text>{{ $ui('头像') }}</text><image v-if="profile.avatar" class="settings-edit-avatar" :src="profile.avatar" mode="aspectFill" /><text v-else class="settings-edit-avatar settings-avatar-placeholder">{{ profileInitial }}</text><button class="settings-small-button settings-change-avatar" role="button" tabindex="0" :disabled="busy" @tap="chooseAvatar"><UiIcon name="image" /><text>{{ avatarUploading ? $ui('上传中…') : $ui('更换头像') }}</text></button></view>
                     <label class="settings-field"><text>{{ $ui('昵称') }}</text><input v-model="form.nickname" :aria-label="$ui('昵称')" maxlength="64" :disabled="busy" /></label>
                     <label class="settings-field"><text>{{ $ui('邮箱') }}</text><input v-model="form.email" :aria-label="$ui('邮箱')" maxlength="100" :disabled="busy" /></label>
                     <label class="settings-field settings-location-field"><text>{{ $ui('国家或地区') }}</text><input v-model="form.country" :aria-label="$ui('国家或地区')" :placeholder="$ui('例如：中国')" maxlength="64" :disabled="busy" /></label>
@@ -85,6 +85,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { showModal } from '@/utils/request.js';
 import UiIcon from '@/components/UiIcon.vue';
 import CopyableAccount from '@/components/CopyableAccount.vue';
@@ -121,6 +122,7 @@ export default {
         };
     },
     computed: {
+        profileInitial() { return avatarInitial(this.profile.nickname || this.profile.username); },
         busy() { return this.profileSaving || this.avatarUploading || this.storageBusy || this.passwordBusy; },
         storageSupported: desktopStorageSupported,
         themePreference() { return appearancePreference.value; },

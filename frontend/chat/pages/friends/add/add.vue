@@ -77,6 +77,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { translateUi } from '@/utils/i18n.js';
 
 import { conversationApi, friendRequestApi, userApi } from '@/utils/api.js';
@@ -261,7 +262,7 @@ export default {
             uni.navigateTo({ url: '/pages/user/detail/detail' });
         },
         getAvatarText(name) {
-            return (name || '?').slice(0, 1).toUpperCase();
+            return avatarInitial(name).toUpperCase();
         },
         goBack() {
             uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/contacts/contacts' }) });

@@ -32,6 +32,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import DesktopSettings from '@/components/DesktopSettings.vue';
 import UserProfilePopover from '@/components/UserProfilePopover.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
@@ -49,7 +50,7 @@ export default {
     },
     computed: {
         initial() {
-            return Array.from(this.profile.nickname || this.profile.username || '?')[0]?.toUpperCase();
+            return avatarInitial(this.profile.nickname || this.profile.username).toUpperCase();
         },
         menu() {
             return {

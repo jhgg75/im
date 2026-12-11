@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('imDesktop', {
     },
     previewImages: selection => ipcRenderer.invoke('chat:preview-images', selection),
     closeImageViewer: () => ipcRenderer.send('chat:close-image-viewer'),
+    copyChatImage: (png, dataUrl) => ipcRenderer.invoke('chat:copy-image', png, dataUrl),
     copyVideoReference: value => ipcRenderer.invoke('chat:copy-video-reference', value),
     copiedFilePart: (id, start, end) => ipcRenderer.invoke('chat:copied-file-part', id, start, end),
     releaseCopiedFile: id => ipcRenderer.send('chat:release-copied-file', id),

@@ -35,7 +35,7 @@ async function pasteFromMenu(application, editor, position) {
     const apiDll = process.env.IM_TEST_API_DLL || path.resolve(__dirname, '../../backend/IMApp/src/IMApp.HttpApi.Host/bin/Release/net8.0/IMApp.HttpApi.Host.dll');
     const host = spawn('dotnet', [apiDll],
         { cwd: work, env, windowsHide: true, stdio: 'ignore' });
-    let application, web;
+    let application, browser, web;
     const sockets = new Set();
     const videoRequests = [];
     const posterResponses = [];
@@ -67,7 +67,7 @@ async function pasteFromMenu(application, editor, position) {
             assert(i < 120, 'API startup timeout'); await new Promise(resolve => setTimeout(resolve, 100));
         }
         const owner = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '媒体验收', clientType: 'pc' });
-        const peer = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '图片发送者', clientType: 'pc' });
+        const peer = await api(null, '/api/auth/register', { username: 'img_' + randomBytes(6).toString('hex'), password, nickname: '🥚🥚', clientType: 'pc' });
         const ownerName = (await api(owner, '/api/users/me')).username;
         const peerName = (await api(peer, '/api/users/me')).username;
         peer.wire = await api(peer, '/api/messages/session');
@@ -130,7 +130,14 @@ async function pasteFromMenu(application, editor, position) {
             process.__qaClipboard = [];
             for (const item of await clipboard.read()) { const data = {}; for (const type of item.types) data[type] = await item.getType(type); process.__qaClipboard.push(new ClipboardItem(data)); }
         });
-        const page = await application.firstWindow(); page.setDefaultTimeout(20000);
+        let page = await application.firstWindow();
+        if (process.argv.includes('--browser-image-clipboard')) {
+            await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.hide()));
+            browser = await require('playwright').chromium.launch({ channel: 'chrome', headless: false });
+            page = await browser.newPage();
+            await page.goto(appEnv.IM_DESKTOP_SERVER_URL);
+        }
+        page.setDefaultTimeout(20000);
         page.on('console', message => { if (message.type() === 'error') console.log('ISOLATED UI ERROR: ' + message.text().slice(0, 220)); });
         await page.locator('uni-input[aria-label="用户名"] input').waitFor();
         await page.evaluate(() => localStorage.setItem('im-appearance', 'dark'));
@@ -145,11 +152,12 @@ async function pasteFromMenu(application, editor, position) {
         const samples = [...generated.map(({ type, data }) => ({ type, bytes: Buffer.from(data, 'base64') })),
             { type: 'image/gif', bytes: gif }, { type: 'image/gif', bytes: Buffer.concat([gif, Buffer.from([0, 0])]) }];
         for (let i = 0; i < 32; i++) await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 1, content: '布局与历史 ' + i });
+        const pictures = [];
         for (const [index, sample] of samples.entries()) {
             const form = new FormData(); form.append('file', new Blob([sample.bytes], { type: sample.type }), 'image-' + index + '.' + sample.type.split('/')[1]);
             const response = await fetch(base + '/api/messages/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + peer.token }, body: form });
             const envelope = await response.json(); assert(envelope.success); const media = open(peer, 'upload', envelope.data);
-            await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 2, content: media.mediaReference });
+            pictures.push(await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 2, content: media.mediaReference }));
         }
         await wire(peer, '/api/messages', 'send', { conversationId: group.id, messageType: 1, content: '这是最新消息' });
         await page.locator('uni-input[aria-label="用户名"] input').fill(ownerName);
@@ -159,6 +167,84 @@ async function pasteFromMenu(application, editor, position) {
         await page.waitForFunction(() => document.querySelectorAll('.message-image.is-loaded').length === 5);
         await page.setViewportSize({ width: 1180, height: 780 });
         console.log('PASS UI: native cache renders PNG, JPEG, WebP, animated GIF and GIF with trailing data');
+        const firstAvatar = page.locator('#message-' + pictures[0].id + ' .avatar');
+        assert.equal((await firstAvatar.innerText()).trim(), '🥚');
+        await firstAvatar.click();
+        await page.locator('.profile-card-avatar').getByText('🥚', { exact: true }).waitFor();
+        await page.locator('.profile-card-layer .profile-close').click();
+        const editor = page.locator('.chat-composer-editor');
+        const copyAction = page.getByRole('menuitem', { name: '复制', exact: true });
+        for (let i = 0; i < 4; i++) {
+            await application.evaluate(({ clipboard }) => clipboard.writeText('clipboard-test'));
+            await page.locator('#message-' + pictures[i].id + ' .message-image').click({ button: 'right' });
+            await copyAction.click();
+            for (let attempt = 0; ; attempt++) {
+                if (await application.evaluate(({ clipboard }) => clipboard.has('image/png'))) break;
+                assert(attempt < 60, 'No bitmap on system clipboard: ' + await page.locator('uni-toast').allTextContents());
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            if (i === 0 && process.platform === 'win32') {
+                const probe = 'Add-Type -AssemblyName System.Windows.Forms; $img=[Windows.Forms.Clipboard]::GetImage(); if ($null -eq $img) {exit 2}; try { $p=$img.GetPixel(4,4); Write-Output "$($img.Width) $($img.Height) $($p.R) $($p.G) $($p.B)" } finally { $img.Dispose() }';
+                const read = await promisify(execFile)('powershell.exe', ['-NoProfile', '-STA', '-Command', probe], { windowsHide: true });
+                assert.equal(read.stdout.trim(), '240 120 32 85 204');
+            }
+            await editor.press('Control+v');
+            const preview = page.locator('.pasted-image');
+            await preview.waitFor();
+            await page.waitForFunction(() => {
+                const view = document.querySelector('.pasted-image uni-image > div');
+                return view && getComputedStyle(view).backgroundImage.includes('blob:');
+            });
+            const original = await preview.evaluate(async node => {
+                const image = node.querySelector('uni-image');
+                const source = getComputedStyle(image.firstElementChild).backgroundImage.match(/url\(["']?(blob:[^"')]+)/)[1];
+                const blob = await (await fetch(source)).blob();
+                const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+                return { type: blob.type, hash: [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('') };
+            });
+            assert.equal(original.type, samples[i].type);
+            assert.equal(original.hash, createHash('sha256').update(samples[i].bytes).digest('hex'));
+            assert.equal(await page.locator('.message-image').count(), 5, 'Pasting waits for Send');
+            await preview.getByRole('button').click();
+        }
+        console.log('PASS UI: egg avatar agrees with profile; PNG/JPEG/WebP/animated GIF copy from the message menu and paste intact, external Windows reader verifies bitmap pixels');
+        await application.evaluate(({ clipboard }) => clipboard.writeText('keep-clipboard-on-error'));
+        await page.route('**/api/messages/media', route => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, message: '附件已撤回或不可用' }) }), { times: 1 });
+        await page.locator('#message-' + pictures[0].id + ' .message-image').click({ button: 'right' });
+        await copyAction.click();
+        await page.getByText('附件已撤回或不可用', { exact: true }).waitFor();
+        assert.equal(await application.evaluate(({ clipboard }) => clipboard.readText()), 'keep-clipboard-on-error');
+        if (browser || process.argv.includes('--image-clipboard')) {
+            const delayed = Promise.withResolvers(), resume = Promise.withResolvers();
+            await page.route('**/api/messages/media', async route => { delayed.resolve(); await resume.promise; await route.continue(); }, { times: 1 });
+            await page.locator('#message-' + pictures[0].id + ' .message-image').click({ button: 'right' });
+            await copyAction.click();
+            await delayed.promise;
+            await page.locator('#message-' + pictures[3].id + ' .message-image').click({ button: 'right' });
+            await copyAction.click();
+            await page.getByText('已复制', { exact: true }).waitFor();
+            const earlierImage = page.waitForResponse(response => response.request().method() === 'GET' &&
+                response.url().includes('/api/messages/media/') && response.headers()['content-type']?.startsWith('image/'));
+            resume.resolve();
+            await (await earlierImage).finished();
+            await editor.press('Control+v');
+            await page.locator('.pasted-image').waitFor();
+            await page.locator('.send-btn').click();
+            await page.locator('.message-row.mine .message-image').waitFor();
+            const history = await wire(peer, '/api/messages/history', 'history', { conversationId: group.id, count: 5 });
+            const sent = history.messages.find(message => message.senderId === owner.userId && message.type === 2);
+            assert(sent, 'The other member receives the explicitly sent copy');
+            const link = await wire(peer, '/api/messages/media', 'media', { reference: sent.mediaReference });
+            const received = await fetch(new URL(link.url, base));
+            assert(received.ok && Buffer.from(await received.arrayBuffer()).equals(gif), 'The recipient receives the original GIF bytes');
+            await wire(peer, '/api/messages/recall', 'recall', { messageId: pictures[0].id });
+            const row = page.locator('#message-' + pictures[0].id);
+            await row.getByText('对方撤回了一条消息', { exact: true }).waitFor();
+            await row.locator('.bubble').click({ button: 'right' });
+            assert.equal(await copyAction.count(), 0);
+            console.log('PASS UI: latest copy wins, confirmed GIF arrives byte-for-byte, failed and recalled images do not replace the clipboard');
+            return;
+        }
         const opening = application.waitForEvent('window'); await page.locator('.message-image').last().click();
         const viewer = await opening; await viewer.waitForFunction(() => !document.querySelector('#picture').hidden && document.querySelector('#picture').naturalWidth > 0);
         const native = await application.browserWindow(viewer); await native.evaluate(window => window.maximize());
@@ -543,6 +629,7 @@ async function pasteFromMenu(application, editor, position) {
         }
         console.error('Evidence: ' + work); throw error;
     } finally {
+        if (browser) await browser.close().catch(() => {});
         if (application) await application.evaluate(async ({ clipboard }) => { if (process.__qaClipboard) await clipboard.write(process.__qaClipboard); delete process.__qaClipboard; }).catch(() => {});
         if (application) await application.close().catch(() => {});
         for (const socket of sockets) socket.destroy();

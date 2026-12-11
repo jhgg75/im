@@ -44,7 +44,7 @@ import { translateUi } from '@/utils/i18n.js';
 import UiIcon from '@/components/UiIcon.vue';
 import CopyableAccount from '@/components/CopyableAccount.vue';
 import AccountProviderBadge from '@/components/AccountProviderBadge.vue';
-import { formatProfileRegion } from '@/utils/userProfile.js';
+import { avatarInitial, formatProfileRegion } from '@/utils/userProfile.js';
 import AddFriendDialog from '@/components/AddFriendDialog.vue';
 import { contactApi, conversationApi, momentApi, userApi } from '@/utils/api.js';
 import { getWebLayout, subscribeWebLayout } from '@/utils/webLayout.js';
@@ -64,7 +64,7 @@ export default {
     },
     computed: {
         displayName() { return this.profile.alias || this.profile.nickname || this.profile.username || translateUi('用户'); },
-        initial() { return Array.from(this.displayName)[0]?.toUpperCase(); },
+        initial() { return avatarInitial(this.displayName).toUpperCase(); },
         profileRegion() { return formatProfileRegion(this.profile); },
         thumbnails() { return this.moments.flatMap(moment => moment.images || []).slice(0, 4); },
         momentPreview() { return this.momentsError ? translateUi('动态暂时无法加载') : this.moments[0]?.content || translateUi('暂无可见动态'); },

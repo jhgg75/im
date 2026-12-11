@@ -57,6 +57,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import signalr from '@/utils/signalr.js';
 import GroupAvatar from '@/components/GroupAvatar.vue';
 import { conversationApi } from '@/utils/api.js';
@@ -152,7 +153,7 @@ export default {
             });
         },
         getAvatarText(name) {
-            return (name || '群').slice(0, 1).toUpperCase();
+            return avatarInitial(name || '群').toUpperCase();
         },
         goBack() {
             uni.navigateBack();

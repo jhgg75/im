@@ -76,4 +76,22 @@ function createFileClipboard(clipboard) {
     };
 }
 
-module.exports = { createFileClipboard };
+async function writeChatImage(clipboard, ClipboardItem, png, dataUrl) {
+    const maxPixels = 40000000;
+    const maxOriginalBytes = 20 * 1024 * 1024;
+    if (!(png instanceof ArrayBuffer) || png.byteLength < 24 || png.byteLength > maxPixels * 5 ||
+        typeof dataUrl !== 'string' || dataUrl.length > 4 * Math.ceil(maxOriginalBytes / 3) + 64 ||
+        !/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)) {
+        throw Error('图片格式无法识别');
+    }
+    const header = Buffer.from(png, 0, 24);
+    const width = header.readUInt32BE(16), height = header.readUInt32BE(20);
+    if (header.toString('hex', 0, 8) !== '89504e470d0a1a0a' || header.toString('ascii', 12, 16) !== 'IHDR' ||
+        !width || !height || width * height > maxPixels) throw Error('图片格式无法识别');
+    await clipboard.write([new ClipboardItem({
+        'image/png': new Blob([png], { type: 'image/png' }),
+        'text/html': '<img data-im-chat-image="1" src="' + dataUrl + '">'
+    })]);
+}
+
+module.exports = { createFileClipboard, writeChatImage };

@@ -11,6 +11,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import UiIcon from './UiIcon.vue';
 
 export default {
@@ -35,7 +36,7 @@ export default {
         }
     },
     methods: {
-        initial(person) { return Array.from(person.displayName || person.nickname || person.username || '?')[0]; }
+        initial(person) { return avatarInitial(person.displayName || person.nickname || person.username); }
     }
 };
 </script>

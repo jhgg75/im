@@ -43,6 +43,7 @@
 </template>
 
 <script>
+import { avatarInitial } from '@/utils/userProfile.js';
 import { translateUi } from '@/utils/i18n.js';
 
 import EmojiText from '@/components/EmojiText.vue';
@@ -66,7 +67,7 @@ export default {
     },
     methods: {
         avatarText(item) {
-            return Array.from(item.actorNickname || item.actorUsername || '?')[0].toUpperCase();
+            return avatarInitial(item.actorNickname || item.actorUsername).toUpperCase();
         },
         notificationSummary(item) {
             if (Number(item.type) === 1) return translateUi('赞了这条动态');

@@ -987,5 +987,11 @@
   "服务器返回的视频信息无效": "The server returned invalid video information.",
   "视频不可访问或已撤回": "This video is unavailable or was recalled.",
   "原视频消息状态已变化": "The original video message has changed.",
-  "视频下载不完整，请重试": "The video download was incomplete. Try again."
+  "视频下载不完整，请重试": "The video download was incomplete. Try again.",
+  "图片格式无法识别": "Unrecognized image format",
+  "图片读取失败": "Could not read the image",
+  "当前环境不支持复制图片": "This environment does not support copying images",
+  "请允许浏览器复制图片后重试": "Allow clipboard access in your browser and try again",
+  "附件已撤回或不可用": "The attachment was recalled or is unavailable",
+  "请更新 IM 客户端后复制图片": "Update your IM client to copy images"
 }
