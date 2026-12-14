@@ -33,12 +33,17 @@ sudo /opt/im-certbot/bin/certbot certonly --preferred-profile shortlived \
   --work-dir /var/lib/imapp-letsencrypt-work --logs-dir /var/log/imapp-letsencrypt
 sudo python3 deploy/install-ip-tls.py --ip "$IM_PUBLIC_IP" \
   --lineage /var/lib/imapp-letsencrypt/live/imapp-ip --tls-dir /var/lib/imapp-tls
-python3 deploy/render-ip-https.py --output deploy/.ip-https/nginx.conf
+python3 deploy/render-ip-https.py --ip "$IM_PUBLIC_IP" --https-port "${IM_HTTPS_PORT:-443}" \
+  --output deploy/.ip-https/nginx.conf
 ```
 
 私有 `.env` 增加 `IM_HTTPS_PORT=443`、`IM_TLS_DIRECTORY=/var/lib/imapp-tls`、`IM_HTTPS_NGINX_CONFIG`（上述生成配置的绝对路径）、`IM_TRUSTED_PROXY_IPV4`（现有 IM 网络内为 Web 保留的固定 IPv4）和 `IM_DOCKER_SUBNET`（现有网络的子网）。使用当前容器 Compose labels 中的完整文件列表，追加 `-f deploy/docker-compose.ip-https.yml`；继续加载 `.env`、`.oauth.env`，先运行 `config --quiet`，再 `up -d --no-build api web`。若旧网络使用 Docker 自动分配的子网，需要先确认只连接 IM 容器，在维护窗口以相同 Compose 文件列表执行不带 `-v` 的 `down`，再用 HTTPS 覆盖重建显式子网。不要切换 Compose 项目名、数据库、密钥或数据卷。该覆盖保留旧 HTTP 端口，供旧版客户端发现并下载 HTTPS 新版；新客户端构建不再设置 HTTP 例外。
 
-HTTPS 覆盖复用 `frontend/nginx.conf` 的所有生产路由，共用 HTTP 配置中的 WebSocket upgrade map。API 仅信任固定的 Web 容器发送的 `X-Forwarded-Proto`，不将任意客户端 Header 作为 HTTPS 证明。证书目录整体只读挂载；证书安装器校验系统信任链、IP SAN、有效期及公私钥匹配后原子切换 `current`，Nginx 检查或重载失败则恢复前一代证书。运行 `python3 deploy/test-ip-https.py` 验证配置生成和失败回退规则。
+生成器使用证书对应的公网 IPv4 和 HTTPS 对外端口作为固定目标。浏览器通过旧 HTTP 地址访问聊天入口 `/` 或 `/index.html` 时，Nginx 先返回 302，再由 HTTPS 页面发起 GitHub / Gitee 授权。跳转不携带查询参数，浏览器保留原有的 `#` 路由。旧版 Electron 需要加载原站点才能检查更新，仍使用原入口。该兼容判断只影响页面导航，API、更新下载和 OAuth 同源校验不变。仅部署 HTTP 试用版时不加载这份配置。
+
+升级已有双协议站点时，先备份实际挂载的 HTTPS 配置。若镜像的 HTTP 路由与仓库不同，通过 `--http-source` 指定容器内 `/etc/nginx/conf.d/default.conf` 的副本，核对生成结果并保留站点已有的 HTTPS 路由。检查容器内 `nginx -t` 成功后再重载。验证旧书签打开 HTTPS 登录页、两种授权都能跳转、旧版 Electron 入口仍返回 200、更新清单和分段下载可用。
+
+HTTPS 覆盖复用 `frontend/nginx.conf` 的所有生产路由，共用 HTTP 配置中的 WebSocket upgrade map。API 仅信任固定的 Web 容器发送的 `X-Forwarded-Proto`，不将任意客户端 Header 作为 HTTPS 证明。证书目录整体只读挂载；证书安装器校验系统信任链、IP SAN、有效期及公私钥匹配后原子切换 `current`，Nginx 检查或重载失败则恢复前一代证书。运行 `python3 deploy/test-ip-https.py` 验证配置生成和失败回退规则。若 PATH 包含 Nginx，还会在回环地址启动独立实例验证跳转和兼容行为。
 
 systemd timer 每六小时运行同一组私有目录下的 `certbot renew --quiet`，保留 `Persistent=true`；deploy hook 调用上述安装器并追加 `--reload-container imapp-web`。hook 和安装器应以 root 所有的文件安装到 `/usr/local`，私钥及 ACME 状态目录只允许 root 访问。启用后执行 `certbot renew --dry-run`，并核对 timer 下次运行时间及日志。不能只签发一次后依赖手工续期。
 
