@@ -30,6 +30,7 @@ TestResults/
 .idea/
 .buildcheck/
 .dbg/
+/.codex/journal/
 
 # OS
 Thumbs.db
