@@ -46,7 +46,9 @@ API 脚本使用独立 SQLite、随机账号与密钥，验证管理员认证、
 
 使用 Node.js 20.19 或更高版本，无需安装额外测试依赖。先按仓库根目录 README 启动 API；脚本通过 `IM_TEST_API_URL` 选择目标，默认使用开发地址 `http://localhost:58034`。地址可以带部署路径，不能包含账号、密码、查询参数或片段。
 
-## 跨端已读同步：14 项
+## 跨端已读同步：16 项
+
+与免打扰一起验证时，可使用[临时 SQLite 验收入口](../../.codex/knowledge/pitfalls/验收环境.md)，避免向正在运行的服务写入测试账号。
 
 ```powershell
 node tests/acceptance/conversation-read-sync-acceptance.mjs
